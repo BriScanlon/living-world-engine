@@ -46,8 +46,9 @@ RELIGIONS = [("Old Tide", "Folk"), ("Church of the Lantern", "Organized"), ("Ash
              ("Sky Father", "Organized")]
 
 
-def _name(rng: random.Random, culture: int, parts: int | None = None) -> str:
-    syl = SYLLABLES[culture % len(SYLLABLES)]
+def _name(rng: random.Random, culture: int, parts: int | None = None, table: list[list[str]] | None = None) -> str:
+    table = table or SYLLABLES
+    syl = table[culture % len(table)]
     n = parts or rng.choice([2, 2, 3])
     return "".join(rng.choice(syl) for _ in range(n)).capitalize()
 
@@ -86,7 +87,11 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
              hostility: str = "uneasy", culture_names: list[str] | None = None,
              religion_names: list[tuple[str, str]] | None = None,
              region_km: tuple[float, float] | None = None, cell_km: float = 20.0,
-             max_towns: int = 200, mesh: str = "hex") -> dict[str, Any]:
+             max_towns: int = 200, mesh: str = "hex", centre: tuple[float, float] | None = None,
+             adjust_heights: Any = None, syllables: list[list[str]] | None = None,
+             province_km2: float = PROVINCE_KM2, town_spacing_km: float = TOWN_SPACING_KM,
+             river_threshold: float | None = None, edge_falloff: float | None = None,
+             noise_scale: float = 1.0) -> dict[str, Any]:
     """A world in Azgaar Full JSON shape.
 
     Planet mode (default): the hex grid spans most of an Earth-sized planet (the demo and the tests).
@@ -95,8 +100,18 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     to ``max_towns``), so journeys take days to weeks instead of months to years.
 
     ``mesh="voronoi"`` (the wizard's regions) builds cells and terrain with ``atlas.worldgen`` (Voronoi mesh, fBm
-    heightmap with mountain chains, cleaned coasts) instead of the hex grid and blob heightmap."""
+    heightmap with mountain chains, cleaned coasts) instead of the hex grid and blob heightmap.
+
+    For the world round a region (#74, ``atlas.outer``): ``centre=(lon, lat)`` places a region-mode map there (instead
+    of the climate's latitude, at longitude 0); ``adjust_heights(lon, lat, h) -> h`` (voronoi only) changes the
+    heights after the heightmap, before water and climate (cell centres in degrees; h 0..100, sea below 20); and
+    ``syllables`` gives names another tongue (one syllable list per culture); ``province_km2`` and
+    ``town_spacing_km`` coarsen it (a low-detail world), and ``river_threshold`` (cells of flux) sets how big a stream
+    must be to be a river (by default it grows with the land); ``edge_falloff`` how much the land sinks toward the map's
+    edges (a planet has none: its edges are the poles); ``noise_scale`` how much finer the terrain's noise is than the
+    map's size suggests (see ``worldgen.terrain.heightmap``). Leaving them out changes nothing."""
     rng = random.Random(seed)
+    nm = (lambda r, c, parts=None: _name(r, c, parts, syllables)) if syllables else _name
     region = region_km is not None
     km_px = 0.0
     if region:
@@ -107,17 +122,18 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     n_blobs, blob_r, sea_share = LAND_SHAPES.get(land, LAND_SHAPES["continents"])
     culture_list = (culture_names or CULTURE_NAMES)[:max(1, n_cultures)]
     while len(culture_list) < n_cultures:
-        culture_list = culture_list + [_name(rng, len(culture_list), 2) + "i"]
+        culture_list = culture_list + [nm(rng, len(culture_list), 2) + "i"]
     religion_list = (religion_names or RELIGIONS)[:max(1, n_religions)]
     while len(religion_list) < n_religions:
-        religion_list = religion_list + [(f"Cult of {_name(rng, len(religion_list), 2)}", "Cult")]
+        religion_list = religion_list + [(f"Cult of {nm(rng, len(religion_list), 2)}", "Cult")]
 
     if region:
-        lat0 = REGION_LATITUDE.get(climate, REGION_LATITUDE["whole-world"])
+        lat0 = centre[1] if centre else REGION_LATITUDE.get(climate, REGION_LATITUDE["whole-world"])
+        lon0 = centre[0] if centre else 0.0
         lat_t = hkm / KM_PER_DEG_LAT
         lon_t = wkm / (KM_PER_DEG_LAT * math.cos(math.radians(lat0)))
         coords = {"latT": round(lat_t, 4), "latN": round(lat0 + lat_t / 2, 4), "latS": round(lat0 - lat_t / 2, 4),
-                  "lonT": round(lon_t, 4), "lonW": round(-lon_t / 2, 4), "lonE": round(lon_t / 2, 4)}
+                  "lonT": round(lon_t, 4), "lonW": round(lon0 - lon_t / 2, 4), "lonE": round(lon0 + lon_t / 2, 4)}
     else:
         coords = {**CLIMATES.get(climate, CLIMATES["whole-world"]), "lonT": 300, "lonW": -150, "lonE": 150}
 
@@ -183,7 +199,14 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     if mesh == "voronoi":
         h = wg_terrain.heightmap(centers, nbrs, width, height, nrng, n_blobs=n_blobs, blob_r=blob_r,
                                  sea_share=sea_share, shape=land,
-                                 edge_falloff=0.15 if land in ("continents", "pangea", "old-world") else 0.45)
+                                 edge_falloff=edge_falloff if edge_falloff is not None
+                                 else 0.15 if land in ("continents", "pangea", "old-world") else 0.45,
+                                 noise_scale=noise_scale)
+        if adjust_heights is not None:  # the caller shapes the land (the world round a region carves its sea)
+            cx = np.array([c[0] for c in centers], dtype=float)
+            cy = np.array([c[1] for c in centers], dtype=float)
+            h = [int(v) for v in adjust_heights(coords["lonW"] + cx / width * coords["lonT"],
+                                                coords["latN"] - cy / height * coords["latT"], np.asarray(h))]
         # water: depressions filled or turned into lakes, drainage, rivers with tributaries, harbours (#40)
         from atlas.worldgen import water as wg_water
         frame = lambda x, y: x <= 0.01 or y <= 0.01 or x >= width - 0.01 or y >= height - 0.01  # noqa: E731
@@ -192,7 +215,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         from atlas.worldgen import climate as wg_climate
         cell_lat = wg_climate.latitude_of(centers, height, coords["latN"], coords["latT"])
         rain = wg_climate.precipitation(centers, nbrs, h, cell_lat)
-        hydro = wg_water.hydrology(h, nbrs, edge, precip=[float(x) for x in rain])
+        hydro = wg_water.hydrology(h, nbrs, edge, precip=[float(x) for x in rain], threshold=river_threshold)
         h = hydro.h
         temp = wg_climate.temperature(cell_lat, np.asarray(h, dtype=float))
     else:
@@ -300,8 +323,8 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         cell_km2 = math.sqrt(3) / 2 * (cell_km if region else radius * math.sqrt(3)) ** 2
         pol = wg_pol.build(np.asarray(centers, dtype=float), nbrs, h, biome, hydro.flux, hydro.harbor, rng,
                            n_cultures=len(culture_list), n_states=n_states, expansionism=expansion,
-                           spacing_px=TOWN_SPACING_KM / km_px if region else 5 * radius,
-                           max_towns=max_towns if region else 60, province_cells=PROVINCE_KM2 / cell_km2)
+                           spacing_px=town_spacing_km / km_px if region else 5 * radius,
+                           max_towns=max_towns if region else 60, province_cells=province_km2 / cell_km2)
         cult_centers, culture = pol.culture_centers, pol.culture
         while len(cult_centers) < len(culture_list):  # fewer habitable spots than peoples: share a homeland
             cult_centers = cult_centers + cult_centers[:1]
@@ -329,7 +352,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     states: list[dict[str, Any]] = [{"i": 0, "name": "Neutrals", "diplomacy": [], "removed": False}]
     for k, cap in enumerate(caps):
         cul = culture[cap] or 1
-        base = _name(rng, cul - 1)
+        base = nm(rng, cul - 1)
         form, full = rng.choice(FORMS)
         states.append({"i": k + 1, "name": base, "form": form, "formName": form, "fullName": full.format(base),
                        "capital": 0, "center": cap, "culture": cul, "color": STATE_COLORS[k % 12],
@@ -364,7 +387,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
             s["provinces"] = []
             for c in pol.province_seeds[k]:
                 pid = len(provinces)
-                pname = _name(rng, (s["culture"] - 1))
+                pname = nm(rng, (s["culture"] - 1))
                 form = rng.choice(["Province", "County", "March", "Barony", "Shire"])
                 provinces.append({"i": pid, "state": s["i"], "center": c, "burg": 0, "name": pname,
                                   "formName": form, "fullName": f"{pname} {form}", "color": s["color"]})
@@ -373,7 +396,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         cells = [i for i in land_cells if state[i] == s["i"]]
         if region:  # provinces by area, not a fixed few per realm
             cell_km2 = math.sqrt(3) / 2 * cell_km ** 2
-            k = max(1, min(40, round(len(cells) * cell_km2 / PROVINCE_KM2)))
+            k = max(1, min(40, round(len(cells) * cell_km2 / province_km2)))
         else:
             k = max(2, min(6, len(cells) // 55))
         pcs = farthest([s["center"]] + [c for c in cells if biome[c] != 11], k, [])
@@ -386,7 +409,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         s["provinces"] = []
         for j, c in enumerate(pcs):
             pid = len(provinces)
-            pname = _name(rng, (s["culture"] - 1))
+            pname = nm(rng, (s["culture"] - 1))
             form = rng.choice(["Province", "County", "March", "Barony", "Shire"])
             provinces.append({"i": pid, "state": s["i"], "center": c, "burg": 0, "name": pname,
                               "formName": form, "fullName": f"{pname} {form}", "color": s["color"]})
@@ -401,7 +424,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         if port is None:
             port = 1 if any(not land[b2] for b2 in nbrs[cell]) else 0
         burgs.append({"i": bid, "cell": cell, "x": centers[cell][0], "y": centers[cell][1],
-                      "name": _name(rng, (culture[cell] or 1) - 1), "state": state[cell],
+                      "name": nm(rng, (culture[cell] or 1) - 1), "state": state[cell],
                       "culture": culture[cell], "capital": 1 if capital else 0, "port": port,
                       "population": population if population is not None else
                       round(rng.uniform(8, 40) if capital else rng.uniform(0.5, 9), 2),
@@ -423,7 +446,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         p["burg"] = burg_of[p["center"]] or add_burg(p["center"], False)
     extra = [i for i in habitable if not burg_of[i] and state[i]] if mesh != "voronoi" else []
     cap_towns = max_towns if region else 18 + len(provinces)
-    spacing = TOWN_SPACING_KM / km_px if region else 5 * radius
+    spacing = town_spacing_km / km_px if region else 5 * radius
     for c in sorted(extra, key=lambda c: rng.random()):
         if len(burgs) > cap_towns:
             break
@@ -473,7 +496,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
                  for s in states[1:] for o in s.get("neighbors", []) if o > s["i"]]
         planned = wg_routes.plan(np.asarray(centers, dtype=float), nbrs, h, biome, feature, hydro.flux,
                                  [b["cell"] for b in burgs[1:]], pairs, [b["cell"] for b in burgs[1:] if b["port"]],
-                                 max_link_px=3.5 * TOWN_SPACING_KM / km_px if region else 8 * radius,
+                                 max_link_px=3.5 * town_spacing_km / km_px if region else 8 * radius,
                                  max_sea_px=450 / km_px if region else 30 * radius)
         for r in planned:
             routes.append({"i": len(routes), "group": r["group"],
@@ -506,7 +529,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         for k, r in enumerate(hydro.rivers):
             src = r["source"]
             kind = "River" if r["discharge"] >= 3 * min(x["discharge"] for x in hydro.rivers) else "Stream"
-            rivers.append({"i": k + 1, "name": f"{_name(rng, (culture[src] or 1) - 1)} {kind}", "type": kind,
+            rivers.append({"i": k + 1, "name": f"{nm(rng, (culture[src] or 1) - 1)} {kind}", "type": kind,
                            "source": src, "mouth": r["mouth"], "cells": r["cells"], "discharge": r["discharge"],
                            "parent": (r["parent"] + 1) if r["parent"] is not None else 0})
     springs = [] if mesh == "voronoi" else sorted((i for i in land_cells if h[i] > 55), key=lambda c: rng.random())
@@ -523,7 +546,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
             cells.append(nxt)
         if len(cells) >= 5 and not land[cells[-1]]:
             used.update(cells)
-            rivers.append({"i": len(rivers) + 1, "name": _name(rng, (culture[src] or 1) - 1) + " River",
+            rivers.append({"i": len(rivers) + 1, "name": nm(rng, (culture[src] or 1) - 1) + " River",
                            "type": "River", "source": src, "mouth": cells[-1], "cells": cells})
 
     river_cell = {c: r["i"] for r in rivers for c in r["cells"][:-1]} if mesh == "voronoi" else {}

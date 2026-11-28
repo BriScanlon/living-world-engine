@@ -59,14 +59,14 @@ def test_a_tile_draws_the_land_and_is_cached(world):
     assert render_tile(slug, 6, x, y) == data
 
 
-def test_tiles_far_from_the_region_draw_the_rest_of_the_world(world, monkeypatch):
-    from atlas import outer, parchment
+def test_tiles_outside_the_region_are_transparent_without_a_world_round_it(world):
+    """Tests run without the world round a region (#74; tests/test_outer.py has its own): outside the region, as for
+    a planet map, tiles are transparent so the globe's own sea shows."""
+    from atlas import parchment
     slug, _ = world
-    far = _img(parchment._draw(slug, 4, 3, 5, "colour"))  # half a world away (#74)
-    assert far[..., 3].min() == 255 and far[..., :3].std() > 5  # drawn, all of it: sea and other lands
+    data, final = parchment._draw(slug, 4, 3, 5, "colour")  # half a world away
+    assert final and _img(data)[..., 3].max() == 0
     assert _img(parchment.render_tile(slug, 2, 0, 0))[..., 3].max() == 0  # below the parchment's zooms: nothing
-    monkeypatch.setattr(outer, "load", lambda folder: None)  # a planet map: no world round it
-    assert _img(parchment._draw(slug, 4, 3, 5, "colour"))[..., 3].max() == 0  # outside the region: transparent
 
 
 def test_neighbouring_tiles_meet_without_a_seam(world):
@@ -173,7 +173,7 @@ def test_tiles_above_and_below_each_other_meet_without_a_seam(world):
     try:
         sets = []
         for ty in (y, y + 1):
-            _draw(slug, z, x, ty, "colour")
+            _draw(slug, z, x, ty, "colour")  # (tile, final)
             sets.append(seen["s"])
     finally:
         S.place = real

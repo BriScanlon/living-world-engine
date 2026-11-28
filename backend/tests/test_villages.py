@@ -130,10 +130,10 @@ def test_parchment_tiles_draw_villages_close_in(tmp_path, monkeypatch, world):
         z = parchment.VILLAGES_FROM
         n = 2 ** z
         x, y = int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-        with_v = np.asarray(Image.open(io.BytesIO(parchment._draw("village-tiles", z, x, y, "ink"))).convert("L"), float)
+        with_v = np.asarray(Image.open(io.BytesIO(parchment._draw("village-tiles", z, x, y, "ink")[0])).convert("L"), float)
         (folder / "villages.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": []}))
         parchment._region.cache_clear()
-        without = np.asarray(Image.open(io.BytesIO(parchment._draw("village-tiles", z, x, y, "ink"))).convert("L"), float)
+        without = np.asarray(Image.open(io.BytesIO(parchment._draw("village-tiles", z, x, y, "ink")[0])).convert("L"), float)
         assert np.abs(with_v - without).mean() > 0.05  # the village (and its clearing) is drawn
         assert (with_v < 80).sum() > (without < 80).sum()  # more ink
     finally:

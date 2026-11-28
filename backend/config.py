@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     party_map_style: str = "colour"
     # Parchment atlas tiles over land are drawn ahead in the background up to this tile zoom (below 3 = off), at most
     # this many per look: zoom 8 is about zoom 7 on the globe, a few hundred tiles for a medium region
+    # The world round a region (#74): a low-detail planet made by the same generator, map only; off skips making it
+    atlas_outer_world: bool = True
     parchment_warm_zoom: int = 8
     parchment_warm_tiles: int = 1500
 

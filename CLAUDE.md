@@ -151,19 +151,27 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
   pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
   middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
-- **The rest of the world** (#74, `atlas/outer.py`): `OuterWorld(seed, region_land, threshold, boost)`; `field(lon,
-  lat)` -> (h 0-100, sea 20; biome id) from `cartography.value_noise3` on the sphere (km octaves `HEIGHT_OCTAVES`,
-  ridges, moisture, temperature from latitude + noise - lapse); `_ring_km` = distance from the region's coast (900
-  sampled points, 0 on its land) + noise; `_raw` pushes sea within `RING_KM` 800, opens the ocean on some sides
-  (`OPEN_KM`) and raises land at `NEIGHBOURS_KM` by `boost`, which `_tune` raises until `NEAR_LAND_SHARE` 0.15 of the
-  band is land (sea level = the `LAND_SHARE` quantile). `layers()`: contourpy filled contours of `h` at 20 on a 0.25
-  deg grid (islands < 2500 km2 and lakes < 600 km2 dropped), biomes from a softened mask per id, labels (lands > 400k
-  km2 by polylabel, oceans by greedy distance-from-land). `cells(rect, cell_km)` = a hashed, staggered lattice of
-  land points at the region's cell size (the same points whichever tile asks). Written as `outer.geojson` (meta in
-  `fc["outer"]`) by `ensure_outer` (files route, `parchment._region`); `load()` caches it per mtime. Planet maps
-  (span > 100 deg) get none. `draw_world(outer=)` adds its land, biomes and cells; tiles are then opaque everywhere
-  (`VERSION` v8). Globe: `outer-land`/`outer-biomes` under `land`, `label-water-ocean`/`label-outer-land` (maxzoom
-  6/6.5), `party-fog-outer` in the party view. Needs `contourpy`.
+- **The rest of the world** (#74, `atlas/outer.py`): `generate_world` runs `sample_world.generate` (Voronoi) as a
+  planet-sized region (`PLANET_KM` 360 x 160 deg, `CELL_KM` 100, `centre` = the region's longitude, `syllables` =
+  `outer.SYLLABLES`, `province_km2`, `town_spacing_km`, `river_threshold` `RIVER_CELLS`, `edge_falloff` 0,
+  `noise_scale` `NOISE_SCALE` 7: terrain noise and plates at a region's scale in km) with `adjust_heights=Carve`:
+  `ring_km` = distance from the region's coast (900 samples, 0 on its land) + noise; sea within `RING_KM` 900, the
+  ocean opened on some sides (`OPEN_KM`), land raised at `NEIGHBOURS_KM` until `NEAR_LAND_SHARE` 0.15 of the band is
+  land. Those generator parameters all default to the old behaviour (a region and the hex planet hash the same).
+  `build` writes `outer/` (`FILES` layers via `AzgaarWorld.layers(extras=False, coast_points=COAST_POINTS)`, land,
+  biomes and rivers simplified to `SIMPLIFY_DEG`, provinces empty; `labels.geojson`; `tiles.pmtiles`; `meta.json`
+  with `cell_km`); a planet map gets a `{"none": ...}` marker. `ensure(folder, slug, wait=)` (lock per folder; off
+  when `atlas_outer_world` is false, as in tests: `test_outer.py` shrinks the planet), `ready()`. Callers:
+  `parchment.warm` (waits), `_draw` (starts it; tiles drawn before it's ready aren't cached: `_draw` returns
+  `(data, final)`), `atlas_state` (`atlas.outer`), route `/api/atlas/files/{slug}/outer/{name}`; `import_world` removes
+  it. `draw_world(outer={"dir", "cell_px", "cell_km_deg"})` reads its layers via `_shapes(Path)` and scatters its
+  relief in a second `symbols.place` at its own cell size; its burgs are drawn like the region's. Lakes are split
+  from land before clipping (`_land_parts`) and drawn on their own, so a lake the frame cuts isn't drawn as sea.
+  Globe: an `outer-base` PMTiles source added once `atlas.outer` is true (polls every 30 s until then), layers
+  `outer-land/-biomes/-rivers/-roads` under `parchment`, `outer-towns`, `label-outer-town`, `party-fog-outer`, and
+  `outer-labels` (`label-water-ocean`, `label-outer-land`). Generator speed-ups for planet sizes: numpy in
+  `routes.plan` (joining a landmass's networks), `polities.build` (town spacing) and `_balanced_seeds`. Parchment
+  `VERSION` v12.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

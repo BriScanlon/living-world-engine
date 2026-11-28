@@ -79,8 +79,13 @@ def plates(xy: np.ndarray, nbrs: list[list[int]], width: float, height: float, r
 
 def heightmap(centers: list[tuple[float, float]], nbrs: list[list[int]], width: float, height: float,
               rng: np.random.Generator, *, n_blobs: int, blob_r: tuple[float, float], sea_share: float,
-              shape: str = "continents", edge_falloff: float = 0.35) -> list[int]:
-    """Heights 0-100 per cell (``SEA_LEVEL`` and up is land), with about ``sea_share`` of the cells under the sea."""
+              shape: str = "continents", edge_falloff: float = 0.35, noise_scale: float = 1.0) -> list[int]:
+    """Heights 0-100 per cell (``SEA_LEVEL`` and up is land), with about ``sea_share`` of the cells under the sea.
+
+    The noise is sized to the map (its broadest waves a few across it); ``noise_scale`` makes it that many times finer
+    and gives more plates, for a map much bigger than a region (the world round one, #74), so its hills,
+    coasts and ranges come at a region's scale in km rather than stretched over a planet (plates grow with its square
+    root: a planet has more ranges than a region, not as many as its area would give)."""
     xy = np.asarray(centers, dtype=float)
     n = len(xy)
     islands = shape in ISLAND_SHAPES
@@ -112,7 +117,7 @@ def heightmap(centers: list[tuple[float, float]], nbrs: list[list[int]], width: 
     bumps = bumps / max(bumps.max(), 1e-9)
     # how much the noise (not the bumps) draws the coast, and how fine it is: an archipelago is mostly noise
     mix, base = {"archipelago": (0.8, 9), "islands": (0.65, 6), "continents": (0.42, 4)}.get(shape, (0.4, 3))
-    detail = fbm(xy, width, height, rng, base=base)
+    detail = fbm(xy, width, height, rng, base=base * noise_scale)
     v = (1 - mix) * bumps + mix * detail
     # the map frame: island worlds stay surrounded by sea; continents may run off a regional map's edge
     d = np.minimum.reduce([xy[:, 0], width - xy[:, 0], xy[:, 1], height - xy[:, 1]]) / (0.12 * min(width, height))
@@ -121,8 +126,8 @@ def heightmap(centers: list[tuple[float, float]], nbrs: list[list[int]], width: 
     thr = float(np.quantile(v, sea_share))
     land = _clean_coast(v >= thr, nbrs)
     # relief: gentle rise inland, ranges along convergent plate boundaries, broken up by ridged noise
-    _, chain = plates(xy, nbrs, width, height, rng, k=max(6, n_blobs + 4))
-    ridge = 1 - np.abs(2 * fbm(xy, width, height, rng, octaves=4, base=8) - 1)
+    _, chain = plates(xy, nbrs, width, height, rng, k=int(round(max(6, n_blobs + 4) * noise_scale ** 0.5)))
+    ridge = 1 - np.abs(2 * fbm(xy, width, height, rng, octaves=4, base=8 * noise_scale) - 1)
     inland = np.clip((v - thr) / max(np.quantile(v[land], 0.98) - thr, 1e-9), 0, 1) if land.any() else np.zeros(n)
     relief = 0.30 * np.sqrt(inland) + 0.70 * chain * (0.35 + 0.65 * ridge ** 2) * np.clip(inland * 4, 0, 1)
     relief = np.clip(relief / max(np.quantile(relief[land], 0.995), 1e-9), 0, 1) if land.any() else relief

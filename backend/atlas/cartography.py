@@ -376,7 +376,7 @@ def _roughness(relief_km: list[tuple[float, float, int]], cell_km: float):
 
 def detailed_coast(land_ll, *, seed: int, cell_km: float, relief_ll: list[tuple[float, float, int]] = (),
                    towns_ll: list[tuple[float, float]] = (), ports_ll: list[tuple[float, float]] = (),
-                   land_cells: int = 0):
+                   land_cells: int = 0, max_points: int | None = None):
     """The land (lon/lat, cell outlines) with a coast a cartographer would draw: the cell zigzag smoothed away, then
     fractal coves and headlands down to ~100 m (coarser on a very large map), rougher on high ground; towns kept on
     land and an estuary carved to each port the smoothing left inland. Lakes (holes) get the same treatment."""
@@ -385,7 +385,8 @@ def detailed_coast(land_ll, *, seed: int, cell_km: float, relief_ll: list[tuple[
     land = km.to_km(land_ll)
     base = smooth(land, Wobble(seed, 0, 1), cell_km).simplify(cell_km * 0.2)
     length = sum(p.exterior.length + sum(i.length for i in p.interiors) for p in polys(base))
-    budget = min(MAX_COAST_POINTS, max(50_000, POINTS_PER_CELL * land_cells)) if land_cells else MAX_COAST_POINTS
+    cap = max_points or MAX_COAST_POINTS  # (the world round a region asks for fewer: a broader brush, #74)
+    budget = min(cap, max(min(50_000, cap), POINTS_PER_CELL * land_cells)) if land_cells else cap
     min_len = max(0.1, length * 1.4 / budget)
     pt = lambda c: Point(c[0] * km.kx, c[1] * km.ky)  # noqa: E731
     towns = [pt(c) for c in towns_ll]

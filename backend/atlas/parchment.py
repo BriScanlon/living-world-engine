@@ -45,7 +45,7 @@ MIN_ZOOM, MAX_ZOOM = 3, 11
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
-VERSION = "v8"  # bump when the drawing changes: older cached tiles are left behind
+VERSION = "v12"  # bump when the drawing changes: older cached tiles are left behind
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
@@ -103,13 +103,16 @@ def _region(slug: str, stamp: float) -> dict[str, Any]:
     pad = 2.0
     provinces = {f["properties"].get("pid"): shape(f["geometry"]) for f in _layer(slug, "provinces")}
     burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _layer(slug, "burgs")]
-    from atlas.outer import ensure_outer
     from atlas.villages import ensure_villages
     ensure_villages(atlas_path(slug), slug)  # older atlases: made from their layers the first time
-    ensure_outer(atlas_path(slug), slug)  # the rest of the world (#74), likewise
     villages = [(f["geometry"]["coordinates"], f["properties"].get("kind")) for f in _layer(slug, "villages")]
     return {"bbox": (minx - pad, miny - pad, maxx + pad, maxy + pad), "cell_km": cell_km, "provinces": provinces,
             "burgs": burgs, "villages": villages}
+
+
+def _outer_burgs(folder: Path) -> list[dict[str, Any]]:
+    from atlas.party_map import _features
+    return _features(folder, "burgs")
 
 
 def cache_dir(slug: str) -> Path:
@@ -137,11 +140,13 @@ def render_tile(slug: str, z: int, x: int, y: int, style: str = "colour", *, bac
         with _asked_lock:
             _asked += 1
     try:
-        data = _draw(slug, z, x, y, style)
+        data, final = _draw(slug, z, x, y, style)
     finally:
         if not background:
             with _asked_lock:
                 _asked -= 1
+    if not final:  # drawn before the world round the region was ready: shown, not kept
+        return data
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(f"{out.name}.{os.getpid()}.{threading.get_ident()}.part")
     part.write_bytes(data)
@@ -149,7 +154,8 @@ def render_tile(slug: str, z: int, x: int, y: int, style: str = "colour", *, bac
     return data
 
 
-def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
+def _draw(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
+    """(the tile, whether it is final): not final while the world round the region (#74) is still being made."""
     from atlas.party_map import STYLES, draw_world
     land_file = atlas_path(slug) / "land.geojson"
     reg = _region(slug, land_file.stat().st_mtime if land_file.exists() else 0.0)
@@ -159,7 +165,8 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
     lon1, lat0 = probe.inverse(T, T)
     bx0, by0, bx1, by1 = reg["bbox"]
     from atlas import outer as outer_mod
-    ow = outer_mod.load(atlas_path(slug))
+    ow = outer_mod.ensure(atlas_path(slug), slug, wait=False)  # starts making it if it isn't there
+    final = not outer_mod.pending(atlas_path(slug))
     off_region = lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1
     if z < MIN_ZOOM or z > MAX_ZOOM or (off_region and ow is None):
         data = _blank()
@@ -172,7 +179,8 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
         proj = MercatorTile(z, x, y, T, margin)
         W = H = T + 2 * margin
         band = int(60 * SS)
-        towns = [(c, p) for c, p in reg["burgs"] if p.get("capital") or z >= TOWN_SYMBOLS_FROM]
+        outer_burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _outer_burgs(ow["dir"])] if ow else []
+        towns = [(c, p) for c, p in reg["burgs"] + outer_burgs if p.get("capital") or z >= TOWN_SYMBOLS_FROM]
         avoid = []
         marks = []
         for c, p in towns:
@@ -200,7 +208,8 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
                              provinces=reg["provinces"], avoid_boxes=avoid, cell_px=cell_px, budget=10 ** 7,
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
                              density=terrain_density(z),
-                             outer={"world": ow[0], "land": ow[1], "biomes": ow[2], "cell_km": reg["cell_km"]}
+                             outer={"dir": ow["dir"], "cell_km_deg": ow["cell_km"] / 111.32,
+                                    "cell_px": ow["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world)}
                              if ow else None)
         d = ImageDraw.Draw(img, "RGBA")
         for px_, py_, r in dots:
@@ -221,7 +230,7 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
         buf = io.BytesIO()
         tile.save(buf, "WEBP", quality=86, method=4)
         data = buf.getvalue()
-    return data
+    return data, final
 
 
 @lru_cache(maxsize=1)
@@ -285,6 +294,8 @@ def warm(slug: str, max_zoom: int, cap: int, style: str = "colour", *, status: d
     for d in cache_dir(slug).glob("*"):
         if d.is_dir() and d.name != VERSION:
             shutil.rmtree(d, ignore_errors=True)  # older drawings: nobody asks for them any more
+    from atlas import outer as outer_mod
+    outer_mod.ensure(atlas_path(slug), slug, wait=True)  # the world round the region first: every tile draws it
     plan = warm_plan(slug, max_zoom, cap)
     status.update(total=len(plan), done=0)
     drawn = 0

@@ -96,9 +96,12 @@ class AzgaarWorld:
         return self.uid("s", i, s.get("name", ""))
 
     # ------------------------------------------------------------------ layers
-    def layers(self, detail: bool = True) -> dict[str, dict[str, Any]]:
+    def layers(self, detail: bool = True, extras: bool = True,
+               coast_points: int | None = None) -> dict[str, dict[str, Any]]:
         """The atlas layers. With ``detail`` (the default) the coast gets fractal detail down to ~100 m (#62), and
-        provinces, biomes and rivers are fitted to it; without, coasts are the cell outlines (simplified)."""
+        provinces, biomes and rivers are fitted to it; without, coasts are the cell outlines (simplified).
+        ``extras=False`` leaves out the named waters and the villages (the world round a region, #74, has its own
+        names and is too coarse for villages)."""
         cells = self.cells
         land = [c for c in cells if c.get("h", 0) >= 20]
         biomes = {bm["i"]: bm for bm in self.pack.get("biomes", []) if isinstance(bm, dict)}
@@ -141,7 +144,8 @@ class AzgaarWorld:
                 land_cells, seed=carto.seed_of(info.get("seed"), info.get("mapName")), cell_km=cell_km,
                 relief_ll=[(*self.lonlat(*c["p"]), int(c.get("h", 0))) for c in land],
                 towns_ll=[self.lonlat(bg["x"], bg["y"]) for bg in burg_list],
-                ports_ll=[self.lonlat(bg["x"], bg["y"]) for bg in burg_list if bg.get("port")], land_cells=len(land))
+                ports_ll=[self.lonlat(bg["x"], bg["y"]) for bg in burg_list if bg.get("port")], land_cells=len(land),
+                max_points=coast_points)
             prov_geom = carto.allocate(prov_geom, coast, land_cells)
             biome_geom = carto.allocate(biome_geom, coast, land_cells)
             river_lines = [(r, carto.river_to_coast(g, coast)) for r, g in river_lines]
@@ -188,7 +192,7 @@ class AzgaarWorld:
                            "properties": {"h": int(c.get("h", 0)), "b": int(c.get("biome", 0))}})
         # named waters: the sea, its gulfs, bays and straits, and lakes (#57)
         from atlas.waters import find_waters
-        waters = find_waters(coast.simplify(0.02), self.bbox(), map_name=self.raw.get("info", {}).get("mapName") or self.name,
+        waters = [] if not extras else find_waters(coast.simplify(0.02), self.bbox(), map_name=self.raw.get("info", {}).get("mapName") or self.name,
                              towns=[(bg.get("name", ""), *self.lonlat(bg["x"], bg["y"]), bool(bg.get("capital")))
                                     for bg in burg_list if bg.get("name")],
                              provinces=[(f["properties"]["name"], prov_geom[f["properties"]["azgaar_id"]])
@@ -203,7 +207,8 @@ class AzgaarWorld:
         # villages and hamlets between the towns: map only, not graph documents (#72)
         from atlas.villages import find_villages
         from atlas import cartography as carto
-        out["villages"] = fc(find_villages(out, carto.seed_of("villages", self.slug)))
+        if extras:
+            out["villages"] = fc(find_villages(out, carto.seed_of("villages", self.slug)))
         return out
 
     def bbox(self) -> list[float]:

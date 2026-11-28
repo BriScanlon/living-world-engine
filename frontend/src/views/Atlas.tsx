@@ -34,6 +34,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const loadedSlug = useRef<string | null>(null);
+  const [outerAdded, setOuterAdded] = useState(0);
   const openRef = useRef<(id: string) => void>(() => undefined);
   const footprintIds = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
@@ -135,7 +136,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         [`${location.origin}/api/atlas/parchment/${slug}/{z}/{x}/{y}.webp?style=${look === "ink" ? "ink" : "colour"}&v=${state?.atlas?.parchment ?? ""}`]);
     }
     map.setLayoutProperty("parchment", "visibility", parchment ? "visible" : "none");
-    for (const id of ["biomes", "outer-biomes", "rivers", "roads", "sea-lanes"]) {  // drawn into the parchment instead
+    for (const id of ["biomes", "outer-biomes", "rivers", "outer-rivers", "roads", "outer-roads", "sea-lanes"]) {  // drawn into the parchment instead
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", parchment ? "none" : "visible");
     }
     if (map.getLayer("province-fill")) {  // realm colours: faint on parchment, fainter still in ink
@@ -155,7 +156,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     }
     if (map.getLayer("party-fog-outer")) {  // the rest of the world: unknown to the party, named only for the DM
       map.setLayoutProperty("party-fog-outer", "visibility", view === "party" ? "visible" : "none");
-      for (const id of ["label-water-ocean", "label-outer-land"]) {
+      for (const id of ["label-water-ocean", "label-outer-land", "label-outer-town", "outer-towns"]) {
         map.setLayoutProperty(id, "visibility", view === "party" ? "none" : "visible");
       }
     }
@@ -183,7 +184,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         : ["case", ["==", ["get", "start"], true], "#f5c77e", ["get", "campaign"], "#f3d9a8", "#e6eaf0"]);
       map.setPaintProperty(l.id, "text-halo-color", parchment ? "#f1e8cf" : "#0b0f16");
     }
-  }, [look, ready, state?.atlas?.slug, view]);
+  }, [look, ready, state?.atlas?.slug, view, outerAdded]);
 
   // ------------------------------------------------------------------ static layers (once per atlas)
   useEffect(() => {
@@ -210,18 +211,6 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         });
       }
     }
-    // The rest of the world (atlas/outer.py, #74): other lands across the sea, map only, under the region's own layers
-    map.addSource("outer", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    fetch(`${location.origin}${api.atlasFile(a.slug, "outer.geojson")}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((fc: GeoJSON.FeatureCollection | null) => {
-        if (fc) (map.getSource("outer") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
-      })
-      .catch(() => undefined);
-    map.addLayer({ id: "outer-land", type: "fill", source: "outer", filter: ["==", ["get", "kind"], "land"],
-      paint: { "fill-color": "#cdbf95" } });
-    map.addLayer({ id: "outer-biomes", type: "fill", source: "outer", filter: ["==", ["get", "kind"], "biome"],
-      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } });
     map.addLayer({ id: "land", type: "fill", source: src("land"), ...srcLayer("land"), paint: { "fill-color": "#cdbf95" } });
     map.addLayer({
       id: "biomes", type: "fill", source: src("biomes"), ...srcLayer("biomes"),
@@ -278,10 +267,6 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         "fill-opacity-transition": { duration: 500 },
       },
     });
-    map.addLayer({  // and over the rest of the world: the party knows none of it
-      id: "party-fog-outer", type: "fill", source: "outer", filter: ["==", ["get", "kind"], "land"],
-      layout: { visibility: "none" }, paint: { "fill-color": "#0b0f16", "fill-opacity": 0.9 },
-    });
     // live layers
     const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
     map.addSource("places", { type: "geojson", data: empty });
@@ -329,25 +314,6 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     });
     waterLabel("label-water", ["sea", "gulf"], 3);
     waterLabel("label-water-small", ["bay", "strait", "lake"], 5.5);
-    // the rest of the world's oceans and lands, named far out
-    map.addLayer({
-      id: "label-water-ocean", type: "symbol", source: "outer", maxzoom: 6,
-      filter: ["all", ["==", ["get", "kind"], "label"], ["==", ["get", "label"], "ocean"]],
-      layout: {
-        "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"], "text-size": 16,
-        "text-letter-spacing": 0.35, "text-max-width": 12, "symbol-sort-key": 25,
-      },
-      paint: { "text-color": "#b9d6ea", "text-halo-color": "#0b0f16", "text-halo-width": 1, "text-opacity": 0.85 },
-    });
-    map.addLayer({
-      id: "label-outer-land", type: "symbol", source: "outer", maxzoom: 6.5,
-      filter: ["all", ["==", ["get", "kind"], "label"], ["==", ["get", "label"], "land"]],
-      layout: {
-        "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"], "text-size": 13,
-        "text-letter-spacing": 0.25, "text-max-width": 12, "symbol-sort-key": 24,
-      },
-      paint: { "text-color": "#f3ead2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2, "text-opacity": 0.85 },
-    });
     map.addLayer({
       id: "route", type: "line", source: "route",
       layout: { "line-cap": "round", "line-join": "round" },
@@ -461,6 +427,54 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     }
     if (a.centre) map.flyTo({ center: a.centre, zoom: 2.2, speed: 0.6 });
   }, [ready, state]);
+
+  // ------------------------------------------------------------------ the world round the region (#74)
+  useEffect(() => {
+    const map = mapRef.current;
+    const a = state?.atlas;
+    if (!map || !ready || !a || loadedSlug.current !== a.slug || !map.getLayer("land")) return;
+    if (!a.outer) {  // still being made: look again in a while
+      const timer = window.setTimeout(() => void load(), 30000);
+      return () => window.clearTimeout(timer);
+    }
+    if (map.getSource("outer-base")) return;
+    map.addSource("outer-base", { type: "vector", url: `pmtiles://${location.origin}${api.atlasOuterFile(a.slug, "tiles.pmtiles")}?v=${a.outer}` });
+    const o = (layer: string) => ({ source: "outer-base", "source-layer": layer });
+    // the same paints as the region's own layers, beneath the parchment (which draws all of it in its own hand)
+    map.addLayer({ id: "outer-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, "parchment");
+    map.addLayer({ id: "outer-biomes", type: "fill", ...o("biomes"),
+      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, "parchment");
+    map.addLayer({ id: "outer-rivers", type: "line", ...o("rivers"),
+      paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, "parchment");
+    map.addLayer({ id: "outer-roads", type: "line", ...o("roads"), minzoom: 3,
+      filter: ["!=", ["get", "group"], "searoutes"],
+      paint: { "line-color": ["match", ["get", "group"], "highways", "#7a2d1e", "trails", "#8a6a3f", "#6b4f2a"],
+        "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, "parchment");
+    map.addLayer({ id: "party-fog-outer", type: "fill", ...o("land"), layout: { visibility: "none" },
+      paint: { "fill-color": "#0b0f16", "fill-opacity": 0.9 } }, "places");
+    map.addLayer({ id: "outer-towns", type: "circle", ...o("burgs"), minzoom: 4,
+      filter: ["any", ["get", "capital"], [">=", ["zoom"], 6]],
+      paint: { "circle-radius": ["case", ["get", "capital"], 3.5, 2.2], "circle-color": "#d9d2bd",
+        "circle-stroke-color": "#0d0f12", "circle-stroke-width": 1, "circle-opacity": 0.8 } }, "places");
+    map.addLayer({ id: "label-outer-town", type: "symbol", ...o("burgs"), minzoom: 5,
+      filter: ["any", ["get", "capital"], [">=", ["zoom"], 6.5]],
+      layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "bottom",
+        "text-offset": [0, -0.5], "text-max-width": 9, "text-padding": 3, "symbol-sort-key": 7 },
+      paint: { "text-color": "#d6dbe2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2, "text-opacity": 0.85 } });
+    // names for the great lands and the oceans, far out
+    map.addSource("outer-labels", { type: "geojson", data: `${location.origin}${api.atlasOuterFile(a.slug, "labels.geojson")}?v=${a.outer}` });
+    map.addLayer({ id: "label-water-ocean", type: "symbol", source: "outer-labels", maxzoom: 6,
+      filter: ["==", ["get", "kind"], "ocean"],
+      layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"], "text-size": 16,
+        "text-letter-spacing": 0.35, "text-max-width": 12, "symbol-sort-key": 25 },
+      paint: { "text-color": "#b9d6ea", "text-halo-color": "#0b0f16", "text-halo-width": 1, "text-opacity": 0.85 } });
+    map.addLayer({ id: "label-outer-land", type: "symbol", source: "outer-labels", maxzoom: 5.5,
+      filter: ["==", ["get", "kind"], "land"],
+      layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"], "text-size": 13,
+        "text-letter-spacing": 0.25, "text-max-width": 12, "symbol-sort-key": 24 },
+      paint: { "text-color": "#f3ead2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2, "text-opacity": 0.85 } });
+    setOuterAdded((n) => n + 1);  // the look and the view apply to the new layers
+  }, [ready, state, load]);
 
   // ------------------------------------------------------------------ live layers on every state change
   useEffect(() => {
