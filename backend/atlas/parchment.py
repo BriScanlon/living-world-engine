@@ -44,7 +44,11 @@ MIN_ZOOM, MAX_ZOOM = 3, 11
 # The globe asks for tiles about a zoom above the one it shows (high-density screens, the globe's curve), so tile
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
-VERSION = "v3"  # bump when the drawing changes: older cached tiles are left behind
+VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
+VERSION = "v7"  # bump when the drawing changes: older cached tiles are left behind
+
+
+VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
 
 
 def terrain_density(z: int) -> float:
@@ -99,8 +103,11 @@ def _region(slug: str, stamp: float) -> dict[str, Any]:
     pad = 2.0
     provinces = {f["properties"].get("pid"): shape(f["geometry"]) for f in _layer(slug, "provinces")}
     burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _layer(slug, "burgs")]
+    from atlas.villages import ensure_villages
+    ensure_villages(atlas_path(slug), slug)  # older atlases: made from their layers the first time
+    villages = [(f["geometry"]["coordinates"], f["properties"].get("kind")) for f in _layer(slug, "villages")]
     return {"bbox": (minx - pad, miny - pad, maxx + pad, maxy + pad), "cell_km": cell_km, "provinces": provinces,
-            "burgs": burgs}
+            "burgs": burgs, "villages": villages}
 
 
 def cache_dir(slug: str) -> Path:
@@ -152,7 +159,10 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
     if z < MIN_ZOOM or z > MAX_ZOOM or lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1:
         data = _blank()
     else:
-        cell_px = reg["cell_km"] / probe.km_per_px()
+        # one cell size for every tile of a zoom (at the region's middle latitude): from each tile's own latitude it
+        # changed from row to row, and tiles above and below each other scattered different symbols (a seam)
+        mid_lat = (reg["bbox"][1] + reg["bbox"][3]) / 2
+        cell_px = reg["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world)
         margin = int(min(700, max(160, 3 * 0.8 * cell_px if STYLES[style]["washes"] else 0)))
         proj = MercatorTile(z, x, y, T, margin)
         W = H = T + 2 * margin
@@ -168,11 +178,26 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
                 half = emblems.SIZE[emblem] * SS * k * 0.5
                 avoid.append((px_ - half * 1.3, py_ - half * 1.4, px_ + half * 1.3, py_ + half * 1.2))
                 marks.append((emblem, px_, py_, k, p.get("port")))
+        dots = []
+        if z >= VILLAGES_FROM:
+            for c, kind in reg["villages"]:
+                px_, py_ = proj(c[0], c[1])
+                if -band <= px_ - margin <= T + band and -band <= py_ - margin <= T + band:
+                    if kind == "village":
+                        half = emblems.SIZE["village"] * SS * VILLAGE_K * 0.5
+                        avoid.append((px_ - half * 1.2, py_ - half * 1.3, px_ + half * 1.2, py_ + half * 1.1))
+                        marks.append(("village", px_, py_, VILLAGE_K, False))
+                    else:
+                        r = 2.2 * SS
+                        avoid.append((px_ - r * 2, py_ - r * 2, px_ + r * 2, py_ + r * 2))
+                        dots.append((px_, py_, r))
         img, *_ = draw_world(proj, W, H, slug, STYLES[style], carto.seed_of(slug), SS,
                              provinces=reg["provinces"], avoid_boxes=avoid, cell_px=cell_px, budget=10 ** 7,
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
                              density=terrain_density(z))
         d = ImageDraw.Draw(img, "RGBA")
+        for px_, py_, r in dots:
+            d.ellipse([px_ - r, py_ - r, px_ + r, py_ + r], fill=emblems.INK)
         for emblem, px_, py_, k, port in marks:
             emblems.draw(d, emblem, px_, py_, SS * k)
             if port:

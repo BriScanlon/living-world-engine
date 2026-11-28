@@ -10,6 +10,8 @@ from __future__ import annotations
 import io
 import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -312,10 +314,39 @@ class NothingKnown(ValueError):
 
 
 def _features(slug: str, layer: str) -> list[dict[str, Any]]:
+    """A layer's features, parsed once per file version (parchment tiles draw from the same layers again and again:
+    re-reading them was half of a tile's time). Callers must not change them."""
     p = atlas_path(slug) / f"{layer}.geojson"
     if not p.exists():
         return []
-    return json.loads(p.read_text(encoding="utf-8")).get("features", [])
+    return _parsed(str(p), p.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=24)
+def _parsed(path: str, stamp: int) -> list[dict[str, Any]]:
+    return json.loads(Path(path).read_text(encoding="utf-8")).get("features", [])
+
+
+def _shapes(slug: str, layer: str) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float]]]:
+    """A layer's (properties, geometry, bounds), built once per file version; polygons made valid (``buffer(0)``)."""
+    p = atlas_path(slug) / f"{layer}.geojson"
+    if not p.exists():
+        return []
+    return _built(str(p), p.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=24)
+def _built(path: str, stamp: int) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float]]]:
+    out = []
+    for f in _parsed(path, stamp):
+        if not f.get("geometry"):
+            continue
+        g = shape(f["geometry"])
+        if g.geom_type in ("Polygon", "MultiPolygon"):
+            g = g.buffer(0)
+        if not g.is_empty:
+            out.append((f.get("properties") or {}, g, g.bounds))
+    return out
 
 
 def _font(px: int, bold: bool = False) -> ImageFont.ImageFont:
@@ -435,8 +466,12 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     wob = carto.Wobble(seed, amp=1.6 * ss if wobble else 0, scale=40 * ss)
     (ax, ay), (bx_, by_) = proj.inverse(-0.15 * W, 1.15 * H), proj.inverse(1.15 * W, -0.15 * H)
 
+    rect = (min(ax, bx_), min(ay, by_), max(ax, bx_), max(ay, by_))
+
+    def near(b) -> bool:  # a feature's bounds touch the frame (with its margin)
+        return b[0] <= rect[2] and b[2] >= rect[0] and b[1] <= rect[3] and b[3] >= rect[1]
+
     def px(geom):
-        rect = (min(ax, bx_), min(ay, by_), max(ax, bx_), max(ay, by_))
         try:
             geom = shapely.clip_by_rect(geom, *rect)
         except shapely.errors.GEOSException:  # a degenerate ring: the slower, sturdier way
@@ -446,11 +481,11 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
             g = shapely.make_valid(g)
         return g.intersection(view)
 
-    land_feats = _features(slug, "land")
-    raw_land = unary_union([px(shape(f["geometry"]).buffer(0)) for f in land_feats])
+    land_feats = _shapes(slug, "land")
+    raw_land = unary_union([px(g) for _, g, b in land_feats if near(b)])
     relief = [f for f in _features(slug, "relief")]
     cell = cell_px or _cell_px(proj, relief, raw_land) or 30.0 * ss
-    if any((f.get("properties") or {}).get("detail") for f in land_feats):  # already drawn at import (#62)
+    if any(props.get("detail") for props, _, _ in land_feats):  # already drawn at import (#62)
         land = raw_land.simplify(0.5 * ss)
     else:  # an older import: cell outlines, smoothed here
         land = carto.smooth(raw_land, wob, cell)
@@ -464,9 +499,11 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     carto.fill(ImageDraw.Draw(mask), land, 255, hole=0)
     if pal["washes"]:
         paint = []
-        for f in _features(slug, "biomes"):  # biomes, muted into the parchment
-            c = _hex(f["properties"].get("color"))
-            paint.append((px(shape(f["geometry"]).buffer(0)),
+        for props, g, b in _shapes(slug, "biomes"):  # biomes, muted into the parchment
+            if not near(b):
+                continue
+            c = _hex(props.get("color"))
+            paint.append((px(g),
                           tuple(int(0.65 * c[i] + 0.35 * pal["land"][i]) for i in range(3)) + (110,)))
         tint = carto.wash((W, H), paint, cell * 0.45)
         if realm_tints:  # who holds the provinces: a soft wash of the realm's colour
@@ -480,15 +517,19 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         for pts in carto.borders(prov_px, wob, cell, clip=land.buffer(-1.5 * ss)):
             _dash(draw, pts, pal["border"] + (150,), max(1, round(ss)), int(1.5 * ss), gap=int(3 * ss))  # dotted
     river_lines, road_lines = [], []
-    for f in _features(slug, "rivers"):
-        g = px(shape(f["geometry"]))
+    for _, g0, b in _shapes(slug, "rivers"):
+        if not near(b):
+            continue
+        g = px(g0)
         for ln in ([g] if g.geom_type == "LineString" else list(getattr(g, "geoms", []))):
             if ln.geom_type == "LineString" and ln.length >= 4 * ss:
                 river_lines.append((ln, carto.smooth_line(ln.coords, carto.Wobble(seed + 1, 1.5 * ss if wobble else 0,
                                                                                   30 * ss), 4 * ss)))
-    for f in _features(slug, "roads"):
-        group = (f.get("properties") or {}).get("group")
-        g = px(shape(f["geometry"]))
+    for props, g0, b in _shapes(slug, "roads"):
+        if not near(b):
+            continue
+        group = props.get("group")
+        g = px(g0)
         for ln in ([g] if g.geom_type == "LineString" else list(getattr(g, "geoms", []))):
             if ln.geom_type == "LineString":
                 road_lines.append((group, carto.smooth_line(ln.coords, carto.Wobble(seed + 2, 0, 1), 6 * ss)))
@@ -505,7 +546,8 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         adraw.rectangle(bx, fill=255)
     cells = _relief_px(proj, relief)
     if len(cells):
-        placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density)
+        placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
+                               origin=(getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0)))  # tiles: map position
         if keep:
             placed = [s for s in placed if keep[0] <= s.x < keep[2] and keep[1] <= s.y < keep[3]]
         symbols.draw(img, placed)

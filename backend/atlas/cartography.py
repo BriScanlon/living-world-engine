@@ -29,6 +29,32 @@ def seed_of(*parts: object) -> int:
     return int(hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
 
 
+def _lattice(ix: np.ndarray, iy: np.ndarray, seed: int) -> np.ndarray:
+    """A repeatable value in [0, 1) for each integer lattice point (a hash: no state, any extent)."""
+    h = (ix.astype(np.int64) * 73856093) ^ (iy.astype(np.int64) * 19349663) ^ (seed * 83492791)
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    return (h & 0xFFFFFF).astype(float) / 0x1000000
+
+
+def value_noise(x, y, seed: int, octaves=((1.0, 1.0),)) -> np.ndarray:
+    """Smooth noise in [0, 1] at points (x, y), in the units the octaves' scales are given in: ``octaves`` =
+    ((scale, weight), ...). Depends only on the position and seed, so neighbouring tiles agree."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    total, weights = np.zeros(np.broadcast(x, y).shape), 0.0
+    for k, (scale, w) in enumerate(octaves):
+        u, v = x / scale, y / scale
+        ix, iy = np.floor(u), np.floor(v)
+        fx, fy = u - ix, v - iy
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        s = seed + 7919 * k
+        a, b = _lattice(ix, iy, s), _lattice(ix + 1, iy, s)
+        c, d = _lattice(ix, iy + 1, s), _lattice(ix + 1, iy + 1, s)
+        total += w * (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy)
+        weights += w
+    return total / weights
+
+
 @lru_cache(maxsize=64)
 def serif(px: int, bold: bool = False) -> ImageFont.ImageFont:
     for path in (SERIF_BOLD if bold else SERIF):

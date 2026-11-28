@@ -106,8 +106,8 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   seeded from the atlas slug, so redraws are identical. `relief.geojson` (one point per land cell: `h`, `b`) is
   written on import but kept out of `LAYERS`/tiles and the WorldAtlas layer list.
 - **Terrain symbols** (#55, `atlas/symbols.py`): `kinds_for(h, b)` maps a relief cell to symbol kinds and densities
-  (mountain h>=66, hill 50-66, downs 40-50 on open ground, forests/ground by biome); `place` scatters them per cell
-  at fixed pixel sizes (`SIZE`, `SPACING`; capped by `budget`), keeping off the `avoid` mask (rivers, roads, towns)
+  (mountain h>=66, hill 50-66, downs 40-50 on open ground, forests/ground by biome); `place` scatters them per cell (inside
+  the cell's own area: nearer it than any other cell) at fixed pixel sizes (`SIZE`, `SPACING`; capped by `budget`), keeping off the `avoid` mask (rivers, roads, towns)
   and inside the land mask; `cliffs` and `crossings` add coast hachures and bridges/fords. The party map (symbols at `SYMBOL_SCALE` 0.6) builds the
   avoid mask, draws symbols, then rivers and roads over them. Unknown fog is alpha 253 so no ink shows through.
 - **Places and furniture** (#56): `emblems.emblem_for(kind, name)` (settlement rank, then type, then name keywords)
@@ -133,6 +133,24 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `import_world` (after `forget_warm`), the wizard's `_build_world` and `main._warm_parchment` at start-up; the tile
   route starts the look it was asked for (a no-op once running or finished). Viewers' `render_tile` calls bump `_asked` and the warmer waits for 0.
   `tests/conftest.py` sets `PARCHMENT_WARM_ZOOM=0` so test imports don't start threads; tests call `warm` directly.
+- **Villages** (#72, `atlas/villages.py`): `find_villages(layers, seed)` from relief/burgs/roads/rivers/land (km frame,
+  candidates per cell by `BIOME_HAB` x height x "settled" (`cartography.value_noise`, `SETTLED_OCTAVES` 60/20 km),
+  greedy best-first, each spot with its own room (`SPACING_KM` 8 scaled by land, settledness, road/river x0.75, near a
+  town x0.7, random 0.7-1.3; two spots need `(room_a + room_b) / 2`), `TOWN_CLEAR_KM` 4, then hamlets beside villages
+  (`HAMLETS_NEAR`, `HAMLET_KM`, `MIN_GAP_KM`); over `MAX_VILLAGES` 16000 every room is stretched); names = `syllables()` of the 6 nearest towns recombined
+  (`make_name`, unique, never a town's). Seed is `seed_of("villages", slug)` both in `AzgaarWorld.layers` and in
+  `ensure_villages(folder, slug)` (backfill for older atlases, called by the files route and `parchment._region`), so
+  they match. Not in `LAYERS` (not tiled, not graph docs): the globe loads `villages.geojson` as its own source
+  (`villages` circles, `label-village`/`label-hamlet`; hidden in the party view); parchment draws them from tile zoom
+  `VILLAGES_FROM` 10. nginx gzips GeoJSON.
+- **Tile speed** (#72): `party_map._features`/`_shapes` cache each layer's parsed features and built shapes per file
+  version (`st_mtime_ns`, so a re-import is re-read); `draw_world` skips features whose bounds miss the frame. A tile
+  is ~0.5-1.2 s after the first one of a world (~5 s to load). `symbols.place` scatters a cell's spots over +-`SPREAD`
+  cells (numpy, seeded per cell) and keeps only those nearest that cell (grid buckets), so terrains meet along cell
+  edges: close in, a cell is wider than a tile and the old squares showed as a patchwork. `PATCHY` kinds (woods, open
+  ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
+  pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
+  middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
@@ -293,7 +311,7 @@ conquests), #31 (diplomacy timed as army marches).
 Native world generation (epic #45) is done: phases #38-#44, `backend/atlas/worldgen/`, `docs/worldgen.md`. Wizard
 worlds and the first-run demo are generated regions; the demo moved there with `scripts/move_demo_to_region.py`.
 
-Backlog: none open. Ideas: villages as an atlas-only tile layer, a coarse rest-of-world around the region.
+Backlog: none open. Ideas: a coarse rest-of-world around the region. Done since: villages and hamlets (#72).
 Done since: the homebrew catalogue epic (library, overlay, wizard, editor); battle strength from challenge ratings;
 "Open in VTT" from the briefing (`place` on each event/rumor, `to-table` with `mark_visited: false`); LLM-written
 wizard prose (`wizard/prose.py`); globe labels as symbol layers with bundled glyphs (`frontend/public/fonts`); ingestion links to the catalogue

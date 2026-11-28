@@ -132,3 +132,48 @@ def test_drawing_ahead_can_be_turned_off(world):
     assert parchment.warm_in_background(slug) is False  # tests run with PARCHMENT_WARM_ZOOM=0 (conftest)
     assert parchment.warm_in_background(slug, "ink") is False
     assert parchment.warm_status(slug) == {}
+
+
+def test_layers_are_parsed_once_and_reread_when_they_change(world):
+    import os
+    from atlas.party_map import _features, _shapes
+    from atlas.service import atlas_path
+    slug, _ = world
+    p = atlas_path(slug) / "probe.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"n": 1}, "geometry": {"type": "Point", "coordinates": [0, 0]}}]}))
+    first = _features(slug, "probe")
+    assert _features(slug, "probe") is first  # cached
+    p.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))  # a re-import: a newer file
+    assert _features(slug, "probe") == [] and _shapes(slug, "probe") == []
+
+
+def test_tiles_above_and_below_each_other_meet_without_a_seam(world):
+    """Mercator's scale changes with latitude: every tile of a zoom must still scatter symbols at the same cell size,
+    or rows of tiles disagree where they meet."""
+    import atlas.symbols as S
+    from atlas.parchment import TILE, RENDER, _draw
+    slug, (lon, lat) = world
+    z = 8
+    x, y = _tile_at(lon, lat, z)
+    real, seen = S.place, {}
+
+    def spy(*a, **k):
+        out = real(*a, **k)
+        ox, oy = k.get("origin", (0, 0))
+        seen["s"] = {(s.kind, round(s.x + ox, 1), round(s.y + oy, 1)) for s in out}
+        return out
+
+    S.place = spy
+    try:
+        sets = []
+        for ty in (y, y + 1):
+            _draw(slug, z, x, ty, "colour")
+            sets.append(seen["s"])
+    finally:
+        S.place = real
+    join = (y + 1) * TILE * RENDER
+    near = [{s for s in st if abs(s[2] - join) < 100} for st in sets]
+    assert near[0] and near[0] == near[1]  # the same symbols either side of the join

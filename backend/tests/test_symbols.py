@@ -82,3 +82,49 @@ def test_density_thins_the_terrain_far_out():
     full = len(sy.place(cells, 20, land, avoid, 1.0, seed=4))
     thin = len(sy.place(cells, 20, land, avoid, 1.0, seed=4, density=0.4))
     assert 0.25 * full < thin < 0.55 * full
+
+
+def test_a_cells_symbols_stay_in_its_own_area():
+    """Close in a cell is wider than the view: symbols keep to the points nearer their cell than any other, so
+    neighbouring terrains meet along the cell edge, not in squares (#72)."""
+    land, avoid = _canvas()
+    cells = np.array([[150, 200, 30, 6], [450, 200, 30, 9]], dtype=float)  # broadleaf beside pine, 300 px apart
+    syms = sy.place(cells, 300, land, avoid, 1.0, seed=5)
+    assert syms
+    for s in syms:
+        own = 0 if s.kind in [k for k, _ in sy.kinds_for(30, 6)] else 1
+        assert abs(s.x - cells[own][0]) <= abs(s.x - cells[1 - own][0]) + 1
+    assert {s.kind for s in syms if s.x < 280} and {s.kind for s in syms if s.x > 320}
+
+
+def test_woods_have_glades_and_thickets(monkeypatch):
+    """Forest cover is patchy, from smooth noise at the map position (#72): not an even carpet of trees."""
+    land = Image.new("L", (800, 800), 255)
+    avoid = Image.new("L", (800, 800), 0)
+    cells = np.array([[x, y, 30, 6] for x in range(40, 800, 80) for y in range(40, 800, 80)], dtype=float)
+
+    def spread(syms):
+        counts = np.zeros((16, 16))
+        for s in syms:
+            counts[min(15, int(s.y // 50)), min(15, int(s.x // 50))] += 1
+        return counts.std() / counts.mean()
+
+    syms = sy.place(cells, 80, land, avoid, 1.0, seed=9)
+    patchy = spread(syms)
+    monkeypatch.setattr(sy, "PATCHY", {})
+    monkeypatch.setattr(sy, "PATCHY_FILL", {})
+    even = spread(sy.place(cells, 80, land, avoid, 1.0, seed=9))
+    assert patchy > 2 * even  # some blocks thick with trees, others nearly clear
+    monkeypatch.undo()
+    moved = sy.place(cells - [[100, 0, 0, 0]], 80, land, avoid, 1.0, seed=9, origin=(100.0, 0.0))
+    assert {(s.kind, round(s.x + 100, 3), round(s.y, 3)) for s in moved if 50 < s.x < 650} == \
+        {(s.kind, round(s.x, 3), round(s.y, 3)) for s in syms if 150 < s.x < 750}  # the same woods, shifted frame
+
+
+def test_value_noise_is_smooth_and_repeatable():
+    from atlas.cartography import value_noise
+    xs = np.linspace(0, 10, 2001)
+    a = value_noise(xs, xs * 0, 3)
+    assert 0 <= a.min() and a.max() <= 1 and a.std() > 0.1
+    assert np.abs(np.diff(a)).max() < 0.02  # no jumps
+    assert np.array_equal(a, value_noise(xs, xs * 0, 3)) and not np.array_equal(a, value_noise(xs, xs * 0, 4))

@@ -194,12 +194,17 @@ class AzgaarWorld:
                              provinces=[(f["properties"]["name"], prov_geom[f["properties"]["azgaar_id"]])
                                         for f in prov_feats if f["properties"].get("name")])
         fc = lambda feats: {"type": "FeatureCollection", "features": feats}  # noqa: E731
-        return {
+        out = {
             "relief": fc(relief), "waters": fc(waters),
             "land": fc([{"type": "Feature", "geometry": mapping(coast), "properties": land_props}]),
             "biomes": fc(biome_feats), "provinces": fc(prov_feats),
             "rivers": fc(rivers), "roads": fc(roads), "burgs": fc(burgs),
         }
+        # villages and hamlets between the towns: map only, not graph documents (#72)
+        from atlas.villages import find_villages
+        from atlas import cartography as carto
+        out["villages"] = fc(find_villages(out, carto.seed_of("villages", self.slug)))
+        return out
 
     def bbox(self) -> list[float]:
         mc = self.raw["mapCoordinates"]

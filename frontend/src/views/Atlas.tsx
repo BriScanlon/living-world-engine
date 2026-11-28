@@ -27,6 +27,9 @@ const PLACE_OPACITY: any = ["step", ["zoom"],
   ["case", ["any", ["==", ["get", "kind"], "capital"], ["get", "campaign"]], 1, 0], 5,
   ["case", ["any", ["in", ["get", "kind"], ["literal", ["capital", "city"]]], ["get", "campaign"]], 1, 0], 6.5, 1];
 
+/** Villages and hamlets (#72): map only, between the towns, from regional-close zoom. */
+const VILLAGE_DOTS_FROM = 8.5, VILLAGE_NAMES_FROM = 9.5, HAMLET_NAMES_FROM = 10.5;
+
 export default function Atlas({ branches }: { branches: Branch[] }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -149,6 +152,17 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         ["case", ["==", ["get", "kind"], "capital"], 0, 1]] : PLACE_OPACITY;
       map.setPaintProperty("places", "circle-opacity", shown);
       map.setPaintProperty("places", "circle-stroke-opacity", shown);
+    }
+    if (map.getLayer("villages")) {  // map only: the party's view shows what the party knows, and these aren't in it
+      for (const id of ["villages", "label-village", "label-hamlet"]) {
+        map.setLayoutProperty(id, "visibility", view === "party" ? "none" : "visible");
+      }
+      map.setPaintProperty("villages", "circle-color", parchment ? "#2a2018" : "#cfc6ae");
+      map.setPaintProperty("villages", "circle-stroke-color", parchment ? "#f1e8cf" : "#0d0f12");
+      const fade = (to: number) => ["interpolate", ["linear"], ["zoom"], VILLAGE_DOTS_FROM, 0, VILLAGE_DOTS_FROM + 0.5, to];
+      // on parchment the tiles draw villages (a symbol) and hamlets (a dot): the marker only needs to be clickable
+      map.setPaintProperty("villages", "circle-opacity", parchment ? 0 : fade(0.85));
+      map.setPaintProperty("villages", "circle-stroke-opacity", parchment ? 0 : fade(0.85));
     }
     // lettering: ink on paper, or light on the dark data map
     for (const l of map.getStyle().layers ?? []) {
@@ -302,6 +316,16 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       id: "footprint-line", type: "line", source: "footprints", minzoom: 11,
       paint: { "line-color": "#f5c77e", "line-width": 1.5, "line-dasharray": [2, 1] },
     });
+    map.addSource("villages", { type: "geojson", data: `${location.origin}${api.atlasFile(a.slug, "villages.geojson")}` });
+    map.addLayer({
+      id: "villages", type: "circle", source: "villages", minzoom: VILLAGE_DOTS_FROM,
+      paint: {
+        "circle-radius": ["case", ["==", ["get", "kind"], "village"], 2.6, 1.8],
+        "circle-color": "#cfc6ae", "circle-stroke-color": "#0d0f12", "circle-stroke-width": 0.8,
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], VILLAGE_DOTS_FROM, 0, VILLAGE_DOTS_FROM + 0.5, 0.85],
+        "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], VILLAGE_DOTS_FROM, 0, VILLAGE_DOTS_FROM + 0.5, 0.85],
+      },
+    });
     map.addLayer({
       id: "places", type: "circle", source: "places",
       paint: {
@@ -350,6 +374,17 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       },
       paint: { "text-color": "#f3ead2", "text-opacity": 0.85, "text-halo-color": "#0b0f16", "text-halo-width": 1.2 },
     });
+    for (const [id, kind, minzoom, size] of [["label-village", "village", VILLAGE_NAMES_FROM, 10.5],
+      ["label-hamlet", "hamlet", HAMLET_NAMES_FROM, 9.5]] as const) {
+      map.addLayer({
+        id, type: "symbol", source: "villages", minzoom, filter: ["==", ["get", "kind"], kind],
+        layout: {
+          "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": size, "text-anchor": "bottom",
+          "text-offset": [0, -0.45], "text-max-width": 9, "text-padding": 2, "symbol-sort-key": kind === "village" ? 5 : 6,
+        },
+        paint: { "text-color": "#d6dbe2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2 },
+      });
+    }
     const notStart = ["!=", ["get", "start"], true];  // the start town has its own (capital) label
     placeLabel("label-local", ["all", notStart, ["!", ["in", ["get", "kind"], ["literal", ["continent", "capital", "city", "town"]]]]], 9, 11);
     placeLabel("label-town", ["all", notStart, ["==", ["get", "kind"], "town"]], 6.5, 11);
@@ -359,6 +394,16 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     const pick = (layer: string) => (e: maplibregl.MapLayerMouseEvent) => {
       const f = e.features?.[0];
       if (!f) return;
+      if (layer === "villages") {
+        const p = f.properties ?? {};
+        new maplibregl.Popup({ closeButton: false, maxWidth: "240px" })
+          .setLngLat(e.lngLat)
+          .setHTML(`<div style="color:#14171c"><b>${escape(p.name)}</b><br/>A ${escape(p.kind)}${p.near ? `, ${escape(String(p.near_km))} km from ${escape(p.near)}` : ""}</div>`)
+          .addTo(map);
+        return;
+      }
+      if (layer === "province-fill" && map.getLayer("villages")
+        && map.queryRenderedFeatures(e.point, { layers: ["villages"] }).length) return;  // the village's note instead
       const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}` : f.properties?.id;
       if (id && layer !== "events") openRef.current(id);
       if (layer === "events") {
@@ -368,7 +413,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
           .addTo(map);
       }
     };
-    for (const l of ["province-fill", "places", "events"]) {
+    for (const l of ["province-fill", "places", "events", "villages"]) {
       map.on("click", l, pick(l));
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
