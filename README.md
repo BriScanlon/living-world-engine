@@ -369,6 +369,19 @@ only what they know, on that branch and day.
   pauses while a viewer's own tiles are drawing; closer zooms are still drawn when asked for. A medium region takes
   ~5-10 minutes per look the first time, a large one ~20; restarts skip what is cached. Settings: `PARCHMENT_WARM_ZOOM` (8; below 3 turns it off) and `PARCHMENT_WARM_TILES` (at most 1500
   per look, whole zooms only); progress per look is `atlas.parchment_warm` in `GET /api/atlas`.
+* **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
+  (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
+  towns, roads, rivers, coast): the better the land (biome, height) the more of them, a road, a river or the coast
+  draws them closer, about 8 km apart (6 km along a road or river), none within 6 km of a town (a land too big for
+  16,000 gets them spread further apart everywhere). Each
+  is named from pieces of the nearest towns' names, so it sounds like its people ("Brinstead" and "Thorpmere" give
+  "Brinmere"); the better-placed 40% are villages, the rest hamlets. On the globe (DM view): dots from zoom 8.5,
+  village names from 9.5, hamlet names from 10.5; click one for its name and nearest town. Parchment tiles draw a
+  small village symbol (in a clearing, in woods) and an ink dot per hamlet from about zoom 9. Written as
+  `villages.geojson` on import; an atlas imported before this gets its villages the first time they're asked for.
+  Close-in parchment tiles also got faster (each world's layers are read once, not per tile: ~1 s a tile at zoom 10-11
+  instead of 3-6) and lost a patchwork: terrain symbols now keep to their own cell's shape, so a forest meets the next
+  terrain along the cell edge rather than in squares.
 * **Two looks, and curved realm names** (#57): the party map comes in `colour` (biome and realm washes) or `ink`
   (paper and ink only, like Tolkien's maps: a paper sea with inked ripples, no colour at all). Pick it next to *Party
   map on the table* (or `?style=` / `"style"` on the API); the default is the `PARTY_MAP_STYLE` setting, and a map on
@@ -477,7 +490,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/party/map.webp?branch=&day=&style=` · `/api/party/map-to-table` | the party's overland map (`style`: `colour` or `ink`) · show it on the table |
 | GET | `/api/travel?a=&b=&branch=&day=` | route and days between two things: on foot, horseback, an army, news |
 | GET · POST | `/api/atlas/local-brief?lon=&lat=` · `/api/atlas/local-map` | describe a spot on the globe · paint it (poll `/api/vtt/jobs/{job}/collect`) |
-| GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles) |
+| GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` is made on first ask for older atlases) |
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |
 | GET · POST · DELETE | `/api/campaigns` · `/api/campaigns/active` · `/api/campaigns/{id}` | campaigns (one database per world) |

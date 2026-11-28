@@ -270,6 +270,9 @@ def kinds_for(h: int, b: int) -> list[tuple[str, float]]:
     return out
 
 
+SPREAD = 1.0  # candidate spots within this many cells of a cell's centre (then kept only in the cell's own area)
+
+
 def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Image, scale: float, seed: int,
           budget: int = 80000, density: float = 1.0) -> list[Symbol]:
     """Symbols for relief cells ``cells`` (rows of x, y, h, b in pixels), ``cell_px`` apart, at ``scale`` x their base
@@ -278,9 +281,26 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
     W, H = land.size
     lp, ap = land.load(), avoid.load()
     area = cell_px * cell_px
+    # Each cell's symbols stay in its own area (the points nearer it than any other cell), not a square around it:
+    # close in, where a cell is wider than the view, squares showed as a patchwork of densities (#72).
+    xy = np.asarray(cells, dtype=float)[:, :2] if len(cells) else np.zeros((0, 2))
+    keys = np.floor(xy / cell_px).astype(np.int64) if len(xy) else np.zeros((0, 2), dtype=np.int64)
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for j, (kx, ky) in enumerate(keys):
+        buckets.setdefault((int(kx), int(ky)), []).append(j)
+    near_cache: dict[int, np.ndarray] = {}
+
+    def neighbours(i: int) -> np.ndarray:
+        if i not in near_cache:
+            kx, ky = int(keys[i][0]), int(keys[i][1])
+            near_cache[i] = np.array([j for dx in range(-2, 3) for dy in range(-2, 3)
+                                      for j in buckets.get((kx + dx, ky + dy), ())], dtype=np.int64)
+        return near_cache[i]
+
     plan = []
+    reach_out = SPREAD * 1.5 * cell_px
     for i, (x, y, h, b) in enumerate(cells):
-        if not (-cell_px <= x <= W + cell_px and -cell_px <= y <= H + cell_px):
+        if not (-reach_out <= x <= W + reach_out and -reach_out <= y <= H + reach_out):
             continue
         for kind, dens in kinds_for(int(h), int(b)):
             base = kind if kind in SPACING else ("mountain" if kind == "snowpeak" else "jungle")
@@ -291,14 +311,25 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
     out: list[Symbol] = []
     for i, x, y, h, kind, n in plan:
         r = random.Random(seed * 1_000_003 + i * 31 + GLYPHS.index(kind))
-        n *= thin * density
+        n *= thin * density * (2 * SPREAD) ** 2  # spots are scattered over a square; about one cell's worth stay
         count = int(n) + (1 if r.random() < n - int(n) else 0)
         base = "mountain" if kind == "snowpeak" else kind
         size = SIZE.get(base, 11) * scale
         if kind in ("mountain", "snowpeak"):
             size *= 1.0 + 0.6 * min(1.0, max(0.0, (h - MOUNTAIN) / 30))
-        for _ in range(count):
-            sx, sy = x + r.uniform(-0.6, 0.6) * cell_px, y + r.uniform(-0.6, 0.6) * cell_px
+        if not count:
+            continue
+        g = np.random.default_rng(r.getrandbits(64))  # the same spots whatever the frame: tiles meet seamlessly
+        sp = np.array([x, y]) + g.uniform(-SPREAD, SPREAD, (count, 2)) * cell_px
+        bits = g.integers(0, 2 ** 32, count)
+        keep = np.flatnonzero((sp[:, 0] >= 0) & (sp[:, 0] < W) & (sp[:, 1] >= 0) & (sp[:, 1] < H))
+        if not len(keep):
+            continue
+        nb = neighbours(i)
+        d = ((sp[keep, None, :] - xy[nb][None, :, :]) ** 2).sum(axis=2)
+        keep = keep[nb[np.argmin(d, axis=1)] == i]  # only in this cell's own area
+        for k in keep:
+            sx, sy = float(sp[k, 0]), float(sp[k, 1])
             ix, iy = int(sx), int(sy)
             reach = int(size * 0.45)
             ok = True
@@ -307,7 +338,7 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
                     ok = False
                     break
             if ok:
-                out.append(Symbol(kind, sx, sy, size, r.getrandbits(32)))
+                out.append(Symbol(kind, sx, sy, size, int(bits[k])))
     out.sort(key=lambda s: (s.y, s.x))
     return out
 

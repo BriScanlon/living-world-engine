@@ -82,3 +82,16 @@ def test_density_thins_the_terrain_far_out():
     full = len(sy.place(cells, 20, land, avoid, 1.0, seed=4))
     thin = len(sy.place(cells, 20, land, avoid, 1.0, seed=4, density=0.4))
     assert 0.25 * full < thin < 0.55 * full
+
+
+def test_a_cells_symbols_stay_in_its_own_area():
+    """Close in a cell is wider than the view: symbols keep to the points nearer their cell than any other, so
+    neighbouring terrains meet along the cell edge, not in squares (#72)."""
+    land, avoid = _canvas()
+    cells = np.array([[150, 200, 30, 6], [450, 200, 30, 9]], dtype=float)  # broadleaf beside pine, 300 px apart
+    syms = sy.place(cells, 300, land, avoid, 1.0, seed=5)
+    assert syms
+    for s in syms:
+        own = 0 if s.kind in [k for k, _ in sy.kinds_for(30, 6)] else 1
+        assert abs(s.x - cells[own][0]) <= abs(s.x - cells[1 - own][0]) + 1
+    assert {s.kind for s in syms if s.x < 280} and {s.kind for s in syms if s.x > 320}
