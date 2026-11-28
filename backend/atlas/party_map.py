@@ -453,7 +453,7 @@ def _clusters(features: list[dict[str, Any]], proj: Projection, radius: float) -
 def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, ss: float, *,
                provinces: dict[str, Any] | None = None, realm_tints: list | None = None, avoid_boxes=(),
                cell_px: float | None = None, budget: int = 80000, wobble: bool = True, keep: tuple | None = None,
-               density: float = 1.0):
+               density: float = 1.0, outer: dict[str, Any] | None = None):
     """The world as a cartographer draws it, on a W x H canvas through ``proj`` (anything with ``__call__``, ``arr``,
     ``inverse``): sea, shallows and ripples, land, biome and realm washes, borders, terrain symbols, rivers, roads,
     bridges, the inked coast and cliffs. ``ss`` scales every line and symbol. Returns (image, land in pixels, land
@@ -461,7 +461,10 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
 
     For tiles that must meet seamlessly (#57): pass ``cell_px`` (the same for every tile of a zoom), ``wobble=False``
     and a large ``budget`` (so nothing depends on what else is in the frame), and ``keep`` = the (x0, y0, x1, y1) a
-    symbol's foot must be in (the tile plus a margin both neighbours draw alike)."""
+    symbol's foot must be in (the tile plus a margin both neighbours draw alike).
+
+    ``outer`` (#74): the rest of the world around a region, ``{"world": OuterWorld, "land": shapes, "biomes": shapes,
+    "cell_km": float}``, drawn the same way (its terrain cells come from the world at the region's cell size)."""
     view = box(-0.1 * W, -0.1 * H, 1.1 * W, 1.1 * H)
     wob = carto.Wobble(seed, amp=1.6 * ss if wobble else 0, scale=40 * ss)
     (ax, ay), (bx_, by_) = proj.inverse(-0.15 * W, 1.15 * H), proj.inverse(1.15 * W, -0.15 * H)
@@ -482,10 +485,11 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         return g.intersection(view)
 
     land_feats = _shapes(slug, "land")
-    raw_land = unary_union([px(g) for _, g, b in land_feats if near(b)])
+    outer_land = [g for _, g, b in (outer or {}).get("land", []) if near(b)]
+    raw_land = unary_union([px(g) for _, g, b in land_feats if near(b)] + [px(g) for g in outer_land])
     relief = [f for f in _features(slug, "relief")]
     cell = cell_px or _cell_px(proj, relief, raw_land) or 30.0 * ss
-    if any(props.get("detail") for props, _, _ in land_feats):  # already drawn at import (#62)
+    if any(props.get("detail") for props, _, _ in land_feats) or outer:  # already drawn at import (#62)
         land = raw_land.simplify(0.5 * ss)
     else:  # an older import: cell outlines, smoothed here
         land = carto.smooth(raw_land, wob, cell)
@@ -499,7 +503,7 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     carto.fill(ImageDraw.Draw(mask), land, 255, hole=0)
     if pal["washes"]:
         paint = []
-        for props, g, b in _shapes(slug, "biomes"):  # biomes, muted into the parchment
+        for props, g, b in _shapes(slug, "biomes") + (outer or {}).get("biomes", []):  # muted into the parchment
             if not near(b):
                 continue
             c = _hex(props.get("color"))
@@ -545,6 +549,12 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     for bx in avoid_boxes:
         adraw.rectangle(bx, fill=255)
     cells = _relief_px(proj, relief)
+    if outer:  # the outer world's terrain, made on the fly at the region's cell size: one scatter for both
+        oc = outer["world"].cells(rect, outer["cell_km"])
+        if len(oc):
+            import numpy as np
+            oc = np.column_stack([proj.arr(oc[:, :2]), oc[:, 2:]])
+            cells = np.vstack([cells, oc]) if len(cells) else oc
     if len(cells):
         placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
                                origin=(getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0)))  # tiles: map position

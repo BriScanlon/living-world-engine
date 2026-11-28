@@ -31,10 +31,39 @@ def seed_of(*parts: object) -> int:
 
 def _lattice(ix: np.ndarray, iy: np.ndarray, seed: int) -> np.ndarray:
     """A repeatable value in [0, 1) for each integer lattice point (a hash: no state, any extent)."""
-    h = (ix.astype(np.int64) * 73856093) ^ (iy.astype(np.int64) * 19349663) ^ (seed * 83492791)
+    h = (ix.astype(np.int64) * 73856093) ^ (iy.astype(np.int64) * 19349663) ^ ((seed * 83492791) & 0x7FFFFFFFFFFFFFFF)
     h = (h ^ (h >> 13)) * 1274126177
     h = h ^ (h >> 16)
     return (h & 0xFFFFFF).astype(float) / 0x1000000
+
+
+def _lattice3(ix: np.ndarray, iy: np.ndarray, iz: np.ndarray, seed: int) -> np.ndarray:
+    h = (ix.astype(np.int64) * 73856093) ^ (iy.astype(np.int64) * 19349663) ^ (iz.astype(np.int64) * 83492791) \
+        ^ ((seed * 2654435761) & 0x7FFFFFFFFFFFFFFF)
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    return (h & 0xFFFFFF).astype(float) / 0x1000000
+
+
+def value_noise3(x, y, z, seed: int, octaves=((1.0, 1.0),)) -> np.ndarray:
+    """Smooth 3D noise in [0, 1] (as :func:`value_noise`): sampled on a sphere it has no seam at the dateline or poles."""
+    x, y, z = (np.asarray(a, dtype=float) for a in (x, y, z))
+    total, weights = np.zeros(np.broadcast(x, y, z).shape), 0.0
+    for k, (scale, w) in enumerate(octaves):
+        u, v, s_ = x / scale, y / scale, z / scale
+        iu, iv, iw = np.floor(u), np.floor(v), np.floor(s_)
+        fu, fv, fw = u - iu, v - iv, s_ - iw
+        fu, fv, fw = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv), fw * fw * (3 - 2 * fw)
+        sd = seed + 7919 * k
+        acc = 0.0
+        for dx in (0, 1):
+            for dy in (0, 1):
+                for dz in (0, 1):
+                    wgt = (fu if dx else 1 - fu) * (fv if dy else 1 - fv) * (fw if dz else 1 - fw)
+                    acc = acc + wgt * _lattice3(iu + dx, iv + dy, iw + dz, sd)
+        total += w * acc
+        weights += w
+    return total / weights
 
 
 def value_noise(x, y, seed: int, octaves=((1.0, 1.0),)) -> np.ndarray:

@@ -369,6 +369,17 @@ only what they know, on that branch and day.
   pauses while a viewer's own tiles are drawing; closer zooms are still drawn when asked for. A medium region takes
   ~5-10 minutes per look the first time, a large one ~20; restarts skip what is cached. Settings: `PARCHMENT_WARM_ZOOM` (8; below 3 turns it off) and `PARCHMENT_WARM_TILES` (at most 1500
   per look, whole zooms only); progress per look is `atlas.parchment_warm` in `GET /api/atlas`.
+* **The rest of the world** (#74, `backend/atlas/outer.py`): a region no longer sits alone on an empty globe. Around
+  it the atlas makes a coarse planet from smooth 3D noise on the sphere (no seam at the dateline or the poles):
+  continents, islands and mountain ranges, about a third land, biomes from latitude, height and moisture (ice caps,
+  tundra, taiga, forests, grasslands, deserts, jungles), and names for the large lands and the oceans in tongues
+  foreign to the region. Round the region's own coast the sea is kept open (about 800 km, ragged, opening to the
+  ocean on some sides), and land is raised across the water until at least 15% of the band beyond is land, so the
+  region has neighbours. Map only, like the villages: forecasts, travel and the party know nothing of it; the party
+  view fogs it. On the globe (DM view) it shows in the data colours with its names far out (to about zoom 6), and
+  parchment tiles draw it everywhere in the same hand as the region (coast, ripples, washes, terrain symbols), so the
+  map is one drawing. `outer.geojson` (~3 MB, ~0.7 MB gzipped) is made from the region's land and slug the first time
+  it's asked for (or by the parchment warmer); a planet-sized map (Azgaar's whole-world maps) gets none.
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
   towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from
@@ -494,7 +505,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/party/map.webp?branch=&day=&style=` · `/api/party/map-to-table` | the party's overland map (`style`: `colour` or `ink`) · show it on the table |
 | GET | `/api/travel?a=&b=&branch=&day=` | route and days between two things: on foot, horseback, an army, news |
 | GET · POST | `/api/atlas/local-brief?lon=&lat=` · `/api/atlas/local-map` | describe a spot on the globe · paint it (poll `/api/vtt/jobs/{job}/collect`) |
-| GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` is made on first ask for older atlases) |
+| GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` and `outer.geojson` are made on first ask) |
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |
 | GET · POST · DELETE | `/api/campaigns` · `/api/campaigns/active` · `/api/campaigns/{id}` | campaigns (one database per world) |

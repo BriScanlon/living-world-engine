@@ -151,6 +151,19 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
   pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
   middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
+- **The rest of the world** (#74, `atlas/outer.py`): `OuterWorld(seed, region_land, threshold, boost)`; `field(lon,
+  lat)` -> (h 0-100, sea 20; biome id) from `cartography.value_noise3` on the sphere (km octaves `HEIGHT_OCTAVES`,
+  ridges, moisture, temperature from latitude + noise - lapse); `_ring_km` = distance from the region's coast (900
+  sampled points, 0 on its land) + noise; `_raw` pushes sea within `RING_KM` 800, opens the ocean on some sides
+  (`OPEN_KM`) and raises land at `NEIGHBOURS_KM` by `boost`, which `_tune` raises until `NEAR_LAND_SHARE` 0.15 of the
+  band is land (sea level = the `LAND_SHARE` quantile). `layers()`: contourpy filled contours of `h` at 20 on a 0.25
+  deg grid (islands < 2500 km2 and lakes < 600 km2 dropped), biomes from a softened mask per id, labels (lands > 400k
+  km2 by polylabel, oceans by greedy distance-from-land). `cells(rect, cell_km)` = a hashed, staggered lattice of
+  land points at the region's cell size (the same points whichever tile asks). Written as `outer.geojson` (meta in
+  `fc["outer"]`) by `ensure_outer` (files route, `parchment._region`); `load()` caches it per mtime. Planet maps
+  (span > 100 deg) get none. `draw_world(outer=)` adds its land, biomes and cells; tiles are then opaque everywhere
+  (`VERSION` v8). Globe: `outer-land`/`outer-biomes` under `land`, `label-water-ocean`/`label-outer-land` (maxzoom
+  6/6.5), `party-fog-outer` in the party view. Needs `contourpy`.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
@@ -311,7 +324,7 @@ conquests), #31 (diplomacy timed as army marches).
 Native world generation (epic #45) is done: phases #38-#44, `backend/atlas/worldgen/`, `docs/worldgen.md`. Wizard
 worlds and the first-run demo are generated regions; the demo moved there with `scripts/move_demo_to_region.py`.
 
-Backlog: none open. Ideas: a coarse rest-of-world around the region. Done since: villages and hamlets (#72).
+Backlog: none open. Done since: villages and hamlets (#72), the rest of the world around a region (#74).
 Done since: the homebrew catalogue epic (library, overlay, wizard, editor); battle strength from challenge ratings;
 "Open in VTT" from the briefing (`place` on each event/rumor, `to-table` with `mark_visited: false`); LLM-written
 wizard prose (`wizard/prose.py`); globe labels as symbol layers with bundled glyphs (`frontend/public/fonts`); ingestion links to the catalogue

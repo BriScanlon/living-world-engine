@@ -237,7 +237,7 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
 
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
-               "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
+               "burgs.geojson", "waters.geojson", "villages.geojson", "outer.geojson", "tiles.pmtiles"}
 
 
 @router.get("/atlas")
@@ -372,6 +372,9 @@ def atlas_file(slug: str, name: str) -> FileResponse:
     if name == "villages.geojson" and not path.exists():
         from atlas.villages import ensure_villages
         ensure_villages(atlas_path(slug), slug)  # an atlas imported before villages (#72): made from its layers
+    if name == "outer.geojson" and not path.exists():
+        from atlas.outer import ensure_outer
+        ensure_outer(atlas_path(slug), slug)  # the rest of the world (#74): made from the region's land, once
     if not path.exists():
         raise HTTPException(404, "Not built")
     media = "application/geo+json" if name.endswith(".geojson") else "application/vnd.pmtiles"

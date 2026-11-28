@@ -59,11 +59,14 @@ def test_a_tile_draws_the_land_and_is_cached(world):
     assert render_tile(slug, 6, x, y) == data
 
 
-def test_tiles_outside_the_region_are_transparent(world):
-    from atlas.parchment import render_tile
+def test_tiles_far_from_the_region_draw_the_rest_of_the_world(world, monkeypatch):
+    from atlas import outer, parchment
     slug, _ = world
-    assert _img(render_tile(slug, 6, 0, 0))[..., 3].max() == 0  # far from the region
-    assert _img(render_tile(slug, 2, 0, 0))[..., 3].max() == 0  # below the parchment's zooms
+    far = _img(parchment._draw(slug, 4, 3, 5, "colour"))  # half a world away (#74)
+    assert far[..., 3].min() == 255 and far[..., :3].std() > 5  # drawn, all of it: sea and other lands
+    assert _img(parchment.render_tile(slug, 2, 0, 0))[..., 3].max() == 0  # below the parchment's zooms: nothing
+    monkeypatch.setattr(outer, "load", lambda folder: None)  # a planet map: no world round it
+    assert _img(parchment._draw(slug, 4, 3, 5, "colour"))[..., 3].max() == 0  # outside the region: transparent
 
 
 def test_neighbouring_tiles_meet_without_a_seam(world):

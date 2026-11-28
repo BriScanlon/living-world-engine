@@ -240,7 +240,9 @@ def ensure_villages(folder: Path, slug: str) -> Path | None:
     layers = {n: json.loads((folder / f"{n}.geojson").read_text(encoding="utf-8"))
               for n in names if (folder / f"{n}.geojson").exists()}
     fc = {"type": "FeatureCollection", "features": find_villages(layers, carto.seed_of("villages", slug))}
-    tmp = out.with_suffix(".part")
+    import os
+    import threading
+    tmp = out.with_name(f"{out.name}.{os.getpid()}.{threading.get_ident()}.part")  # two makers at once: whole files
     tmp.write_text(json.dumps(fc, separators=(",", ":")), encoding="utf-8")
     tmp.replace(out)
     return out

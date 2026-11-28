@@ -45,7 +45,7 @@ MIN_ZOOM, MAX_ZOOM = 3, 11
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
-VERSION = "v7"  # bump when the drawing changes: older cached tiles are left behind
+VERSION = "v8"  # bump when the drawing changes: older cached tiles are left behind
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
@@ -103,8 +103,10 @@ def _region(slug: str, stamp: float) -> dict[str, Any]:
     pad = 2.0
     provinces = {f["properties"].get("pid"): shape(f["geometry"]) for f in _layer(slug, "provinces")}
     burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _layer(slug, "burgs")]
+    from atlas.outer import ensure_outer
     from atlas.villages import ensure_villages
     ensure_villages(atlas_path(slug), slug)  # older atlases: made from their layers the first time
+    ensure_outer(atlas_path(slug), slug)  # the rest of the world (#74), likewise
     villages = [(f["geometry"]["coordinates"], f["properties"].get("kind")) for f in _layer(slug, "villages")]
     return {"bbox": (minx - pad, miny - pad, maxx + pad, maxy + pad), "cell_km": cell_km, "provinces": provinces,
             "burgs": burgs, "villages": villages}
@@ -156,7 +158,10 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
     lon0, lat1 = probe.inverse(0, 0)
     lon1, lat0 = probe.inverse(T, T)
     bx0, by0, bx1, by1 = reg["bbox"]
-    if z < MIN_ZOOM or z > MAX_ZOOM or lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1:
+    from atlas import outer as outer_mod
+    ow = outer_mod.load(atlas_path(slug))
+    off_region = lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1
+    if z < MIN_ZOOM or z > MAX_ZOOM or (off_region and ow is None):
         data = _blank()
     else:
         # one cell size for every tile of a zoom (at the region's middle latitude): from each tile's own latitude it
@@ -194,7 +199,9 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
         img, *_ = draw_world(proj, W, H, slug, STYLES[style], carto.seed_of(slug), SS,
                              provinces=reg["provinces"], avoid_boxes=avoid, cell_px=cell_px, budget=10 ** 7,
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
-                             density=terrain_density(z))
+                             density=terrain_density(z),
+                             outer={"world": ow[0], "land": ow[1], "biomes": ow[2], "cell_km": reg["cell_km"]}
+                             if ow else None)
         d = ImageDraw.Draw(img, "RGBA")
         for px_, py_, r in dots:
             d.ellipse([px_ - r, py_ - r, px_ + r, py_ + r], fill=emblems.INK)
@@ -203,12 +210,13 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
             if port:
                 emblems.draw(d, "anchor", px_ + emblems.SIZE[emblem] * SS * k * 0.5 + 8 * SS * k, py_, SS * k)
         tile = img.crop((margin, margin, margin + T, margin + T))
-        # outside the region: transparent, so the globe's own sea shows
-        alpha = Image.new("L", (T, T), 0)
-        rx0, ry1 = proj(bx0, by0)
-        rx1, ry0 = proj(bx1, by1)
-        ImageDraw.Draw(alpha).rectangle((rx0 - margin, ry0 - margin, rx1 - margin, ry1 - margin), fill=255)
-        tile.putalpha(alpha)
+        tile.putalpha(255)  # opaque: a few symbols write their own alpha
+        if ow is None:  # no world round the region (a planet map): outside it transparent, so the globe's sea shows
+            alpha = Image.new("L", (T, T), 0)
+            rx0, ry1 = proj(bx0, by0)
+            rx1, ry0 = proj(bx1, by1)
+            ImageDraw.Draw(alpha).rectangle((rx0 - margin, ry0 - margin, rx1 - margin, ry1 - margin), fill=255)
+            tile.putalpha(alpha)
         tile = tile.resize((TILE, TILE), Image.LANCZOS)
         buf = io.BytesIO()
         tile.save(buf, "WEBP", quality=86, method=4)
