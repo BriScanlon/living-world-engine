@@ -546,7 +546,8 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         adraw.rectangle(bx, fill=255)
     cells = _relief_px(proj, relief)
     if len(cells):
-        placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density)
+        placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
+                               origin=(getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0)))  # tiles: map position
         if keep:
             placed = [s for s in placed if keep[0] <= s.x < keep[2] and keep[1] <= s.y < keep[3]]
         symbols.draw(img, placed)

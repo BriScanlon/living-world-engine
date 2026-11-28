@@ -45,7 +45,7 @@ MIN_ZOOM, MAX_ZOOM = 3, 11
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
-VERSION = "v5"  # bump when the drawing changes: older cached tiles are left behind
+VERSION = "v7"  # bump when the drawing changes: older cached tiles are left behind
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
@@ -159,7 +159,10 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> bytes:
     if z < MIN_ZOOM or z > MAX_ZOOM or lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1:
         data = _blank()
     else:
-        cell_px = reg["cell_km"] / probe.km_per_px()
+        # one cell size for every tile of a zoom (at the region's middle latitude): from each tile's own latitude it
+        # changed from row to row, and tiles above and below each other scattered different symbols (a seam)
+        mid_lat = (reg["bbox"][1] + reg["bbox"][3]) / 2
+        cell_px = reg["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world)
         margin = int(min(700, max(160, 3 * 0.8 * cell_px if STYLES[style]["washes"] else 0)))
         proj = MercatorTile(z, x, y, T, margin)
         W = H = T + 2 * margin

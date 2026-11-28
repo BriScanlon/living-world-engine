@@ -371,9 +371,11 @@ only what they know, on that branch and day.
   per look, whole zooms only); progress per look is `atlas.parchment_warm` in `GET /api/atlas`.
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
-  towns, roads, rivers, coast): the better the land (biome, height) the more of them, a road, a river or the coast
-  draws them closer, about 8 km apart (6 km along a road or river), none within 6 km of a town (a land too big for
-  16,000 gets them spread further apart everywhere). Each
+  towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from
+  smooth noise over ~60 and ~20 km), crowds along roads and rivers and round the towns, and some villages have a
+  hamlet or two 1.5-3.5 km off. Each place keeps its own room (about 8 km on good, settled land, more in poor or wild
+  country, with some randomness), none within 4 km of a town (a land too big for 16,000 gets them all a little
+  roomier). Each
   is named from pieces of the nearest towns' names, so it sounds like its people ("Brinstead" and "Thorpmere" give
   "Brinmere"); the better-placed 40% are villages, the rest hamlets. On the globe (DM view): dots from zoom 8.5,
   village names from 9.5, hamlet names from 10.5; click one for its name and nearest town. Parchment tiles draw a
@@ -381,7 +383,9 @@ only what they know, on that branch and day.
   `villages.geojson` on import; an atlas imported before this gets its villages the first time they're asked for.
   Close-in parchment tiles also got faster (each world's layers are read once, not per tile: ~1 s a tile at zoom 10-11
   instead of 3-6) and lost a patchwork: terrain symbols now keep to their own cell's shape, so a forest meets the next
-  terrain along the cell edge rather than in squares.
+  terrain along the cell edge rather than in squares. Woods have glades and thick stands and open ground goes in
+  clumps (smooth noise at the map position, so tiles agree), and tiles above and below each other no longer show a
+  seam (every tile of a zoom now uses one cell size, at the region's middle latitude).
 * **Two looks, and curved realm names** (#57): the party map comes in `colour` (biome and realm washes) or `ink`
   (paper and ink only, like Tolkien's maps: a paper sea with inked ripples, no colour at all). Pick it next to *Party
   map on the table* (or `?style=` / `"style"` on the API); the default is the `PARTY_MAP_STYLE` setting, and a map on

@@ -8,7 +8,7 @@ from shapely.geometry import Point, shape
 from atlas import cartography as carto
 from atlas.azgaar import AzgaarWorld
 from atlas.sample_world import generate
-from atlas.villages import SPACING_KM, TOWN_CLEAR_KM, ensure_villages, find_villages, syllables
+from atlas.villages import HAMLET_KM, MIN_GAP_KM, TOWN_CLEAR_KM, ensure_villages, find_villages, syllables
 from wizard.builder import REGION_SIZES
 
 
@@ -43,8 +43,26 @@ def test_villages_sit_on_land_apart_and_clear_of_towns(world):
              for f in layers["burgs"]["features"]]
     assert all(land.contains(Point(f["geometry"]["coordinates"])) for f in vs)
     for i, a in enumerate(pts[:300]):
-        assert min(math.dist(a, b) for j, b in enumerate(pts) if j != i) >= 0.75 * SPACING_KM - 0.2
+        assert min(math.dist(a, b) for j, b in enumerate(pts) if j != i) >= MIN_GAP_KM - 0.2
         assert min(math.dist(a, t) for t in towns) >= TOWN_CLEAR_KM - 0.2
+
+
+def test_villages_are_not_a_lattice(world):
+    """Settled vales and empty wilds, crowding along roads and rivers, hamlets huddled by villages: the spacing
+    varies a lot (an even, lattice-like spread varies by about a quarter)."""
+    import numpy as np
+    _, layers, _ = world
+    vs = layers["villages"]["features"]
+    lat0 = np.mean([f["geometry"]["coordinates"][1] for f in vs])
+    xy = np.array([f["geometry"]["coordinates"] for f in vs]) * [math.cos(math.radians(lat0)) * 111.32, 111.32]
+    d = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])
+    np.fill_diagonal(d, np.inf)
+    nn = d.min(axis=1)
+    assert nn.std() / nn.mean() > 0.45
+    villages = [i for i, f in enumerate(vs) if f["properties"]["kind"] == "village"]
+    huddled = sum(1 for i, f in enumerate(vs) if f["properties"]["kind"] == "hamlet"
+                  and min(d[i][j] for j in villages) <= HAMLET_KM[1] + 0.05)
+    assert huddled >= 0.1 * len(villages)
 
 
 def test_village_names_are_new_and_from_the_land(world):
@@ -89,7 +107,7 @@ def test_over_the_cap_villages_thin_out_everywhere(world, monkeypatch):
         np.fill_diagonal(d, np.inf)
         return d.min(axis=1)
 
-    assert gaps(few).min() > gaps(full).min()  # spaced further apart, not just the best half kept
+    assert np.median(gaps(few)) > np.median(gaps(full))  # spaced further apart, not just the best half kept
 
 
 def test_parchment_tiles_draw_villages_close_in(tmp_path, monkeypatch, world):

@@ -134,8 +134,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   route starts the look it was asked for (a no-op once running or finished). Viewers' `render_tile` calls bump `_asked` and the warmer waits for 0.
   `tests/conftest.py` sets `PARCHMENT_WARM_ZOOM=0` so test imports don't start threads; tests call `warm` directly.
 - **Villages** (#72, `atlas/villages.py`): `find_villages(layers, seed)` from relief/burgs/roads/rivers/land (km frame,
-  candidates per cell by `BIOME_HAB` x height, bonus near road/river/coast, greedy best-first with `SPACING_KM` 8 (x0.75
-  on a road/river), `TOWN_CLEAR_KM` 6; over `MAX_VILLAGES` 16000 the spacing widens evenly instead); names = `syllables()` of the 6 nearest towns recombined
+  candidates per cell by `BIOME_HAB` x height x "settled" (`cartography.value_noise`, `SETTLED_OCTAVES` 60/20 km),
+  greedy best-first, each spot with its own room (`SPACING_KM` 8 scaled by land, settledness, road/river x0.75, near a
+  town x0.7, random 0.7-1.3; two spots need `(room_a + room_b) / 2`), `TOWN_CLEAR_KM` 4, then hamlets beside villages
+  (`HAMLETS_NEAR`, `HAMLET_KM`, `MIN_GAP_KM`); over `MAX_VILLAGES` 16000 every room is stretched); names = `syllables()` of the 6 nearest towns recombined
   (`make_name`, unique, never a town's). Seed is `seed_of("villages", slug)` both in `AzgaarWorld.layers` and in
   `ensure_villages(folder, slug)` (backfill for older atlases, called by the files route and `parchment._region`), so
   they match. Not in `LAYERS` (not tiled, not graph docs): the globe loads `villages.geojson` as its own source
@@ -145,7 +147,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   version (`st_mtime_ns`, so a re-import is re-read); `draw_world` skips features whose bounds miss the frame. A tile
   is ~0.5-1.2 s after the first one of a world (~5 s to load). `symbols.place` scatters a cell's spots over +-`SPREAD`
   cells (numpy, seeded per cell) and keeps only those nearest that cell (grid buckets), so terrains meet along cell
-  edges: close in, a cell is wider than a tile and the old squares showed as a patchwork. Parchment `VERSION` v5.
+  edges: close in, a cell is wider than a tile and the old squares showed as a patchwork. `PATCHY` kinds (woods, open
+  ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
+  pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
+  middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
