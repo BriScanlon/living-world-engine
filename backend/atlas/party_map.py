@@ -60,14 +60,37 @@ def _cell_px(proj: "Projection", relief: list[dict[str, Any]], land) -> float | 
     return math.sqrt(land.area / inside) if inside else None
 
 
-def _relief_px(proj: "Projection", relief: list[dict[str, Any]]):
-    """Relief cells as rows of (x, y, height, biome) in pixels."""
+def _relief_px(proj: "Projection", relief: list[dict[str, Any]], rect=None, pad: float = 0.0):
+    """Relief cells as rows of (x, y, height, biome) in pixels (only those within ``pad`` degrees of the lon/lat
+    ``rect``, if given: the world round a region has a planet's worth)."""
     import numpy as np
     if not relief:
         return np.zeros((0, 4))
-    xy = proj.arr(np.array([f["geometry"]["coordinates"] for f in relief], dtype=float))
-    hb = np.array([(f["properties"]["h"], f["properties"]["b"]) for f in relief], dtype=float)
-    return np.column_stack([xy, hb])
+    arr = _relief_arr(relief)
+    if rect is not None:
+        x0, y0, x1, y1 = rect
+        arr = arr[(arr[:, 0] >= x0 - pad) & (arr[:, 0] <= x1 + pad) & (arr[:, 1] >= y0 - pad) & (arr[:, 1] <= y1 + pad)]
+        if not len(arr):
+            return np.zeros((0, 4))
+    return np.column_stack([proj.arr(arr[:, :2]), arr[:, 2:]])
+
+
+_relief_cache: dict[int, Any] = {}
+
+
+def _relief_arr(relief: list[dict[str, Any]]):
+    """(lon, lat, h, b) rows for a parsed relief layer, made once per parse (the list from ``_parsed`` is cached)."""
+    import numpy as np
+    key = id(relief)
+    hit = _relief_cache.get(key)
+    if hit is not None and hit[0] is relief:
+        return hit[1]
+    arr = np.array([(*f["geometry"]["coordinates"], f["properties"]["h"], f["properties"]["b"]) for f in relief],
+                   dtype=float)
+    if len(_relief_cache) > 16:
+        _relief_cache.clear()
+    _relief_cache[key] = (relief, arr)
+    return arr
 
 
 def _height_at(cells, cell: float):
@@ -313,10 +336,15 @@ class NothingKnown(ValueError):
     pass
 
 
-def _features(slug: str, layer: str) -> list[dict[str, Any]]:
+def _folder(src: "str | Path") -> Path:
+    """An atlas's folder from its slug, or a folder as is (the world round a region lives in ``<atlas>/outer``)."""
+    return src if isinstance(src, Path) else atlas_path(src)
+
+
+def _features(slug: "str | Path", layer: str) -> list[dict[str, Any]]:
     """A layer's features, parsed once per file version (parchment tiles draw from the same layers again and again:
     re-reading them was half of a tile's time). Callers must not change them."""
-    p = atlas_path(slug) / f"{layer}.geojson"
+    p = _folder(slug) / f"{layer}.geojson"
     if not p.exists():
         return []
     return _parsed(str(p), p.stat().st_mtime_ns)
@@ -327,9 +355,9 @@ def _parsed(path: str, stamp: int) -> list[dict[str, Any]]:
     return json.loads(Path(path).read_text(encoding="utf-8")).get("features", [])
 
 
-def _shapes(slug: str, layer: str) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float]]]:
+def _shapes(slug: "str | Path", layer: str) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float]]]:
     """A layer's (properties, geometry, bounds), built once per file version; polygons made valid (``buffer(0)``)."""
-    p = atlas_path(slug) / f"{layer}.geojson"
+    p = _folder(slug) / f"{layer}.geojson"
     if not p.exists():
         return []
     return _built(str(p), p.stat().st_mtime_ns)
@@ -347,6 +375,31 @@ def _built(path: str, stamp: int) -> list[tuple[dict[str, Any], Any, tuple[float
         if not g.is_empty:
             out.append((f.get("properties") or {}, g, g.bounds))
     return out
+
+
+def _land_parts(src: "str | Path") -> tuple[list, list]:
+    """A land layer split into (solid land without lakes, lakes), each as [(geometry, bounds)], once per file version."""
+    p = _folder(src) / "land.geojson"
+    if not p.exists():
+        return [], []
+    return _split(str(p), p.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=24)
+def _split(path: str, stamp: int) -> tuple[list, list]:
+    from shapely.geometry import Polygon
+    solids, lakes = [], []
+    for _, g, _ in _built(path, stamp):
+        for part in getattr(g, "geoms", [g]):
+            if part.geom_type != "Polygon":
+                continue
+            solid = Polygon(part.exterior)
+            solids.append((solid, solid.bounds))
+            for ring in part.interiors:
+                lake = Polygon(ring)
+                if lake.is_valid and lake.area > 0:
+                    lakes.append((lake, lake.bounds))
+    return solids, lakes
 
 
 def _font(px: int, bold: bool = False) -> ImageFont.ImageFont:
@@ -453,7 +506,7 @@ def _clusters(features: list[dict[str, Any]], proj: Projection, radius: float) -
 def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, ss: float, *,
                provinces: dict[str, Any] | None = None, realm_tints: list | None = None, avoid_boxes=(),
                cell_px: float | None = None, budget: int = 80000, wobble: bool = True, keep: tuple | None = None,
-               density: float = 1.0):
+               density: float = 1.0, outer: dict[str, Any] | None = None):
     """The world as a cartographer draws it, on a W x H canvas through ``proj`` (anything with ``__call__``, ``arr``,
     ``inverse``): sea, shallows and ripples, land, biome and realm washes, borders, terrain symbols, rivers, roads,
     bridges, the inked coast and cliffs. ``ss`` scales every line and symbol. Returns (image, land in pixels, land
@@ -461,7 +514,10 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
 
     For tiles that must meet seamlessly (#57): pass ``cell_px`` (the same for every tile of a zoom), ``wobble=False``
     and a large ``budget`` (so nothing depends on what else is in the frame), and ``keep`` = the (x0, y0, x1, y1) a
-    symbol's foot must be in (the tile plus a margin both neighbours draw alike)."""
+    symbol's foot must be in (the tile plus a margin both neighbours draw alike).
+
+    ``outer`` (#74): the world round a region, ``{"dir": its folder, "cell_px": its cell size here}``: the same
+    layers drawn the same way (its terrain scattered at its own, coarser cell size)."""
     view = box(-0.1 * W, -0.1 * H, 1.1 * W, 1.1 * H)
     wob = carto.Wobble(seed, amp=1.6 * ss if wobble else 0, scale=40 * ss)
     (ax, ay), (bx_, by_) = proj.inverse(-0.15 * W, 1.15 * H), proj.inverse(1.15 * W, -0.15 * H)
@@ -482,24 +538,41 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         return g.intersection(view)
 
     land_feats = _shapes(slug, "land")
-    raw_land = unary_union([px(g) for _, g, b in land_feats if near(b)])
+    sources = [slug] + ([outer["dir"]] if outer else [])
+    # Land without its lakes, and the lakes on their own (taken apart before clipping to the frame: a lake the frame
+    # cut through would otherwise open to the frame's edge and be drawn as sea, unlike in the next tile)
+    solids = [g for src in sources for g, b in _land_parts(src)[0] if near(b)]
+    lake_ll = [g for src in sources for g, b in _land_parts(src)[1] if near(b)]
+    raw_land = unary_union([px(g) for g in solids])
+    raw_lakes = unary_union([px(g) for g in lake_ll]) if lake_ll else None
     relief = [f for f in _features(slug, "relief")]
     cell = cell_px or _cell_px(proj, relief, raw_land) or 30.0 * ss
-    if any(props.get("detail") for props, _, _ in land_feats):  # already drawn at import (#62)
+    if any(props.get("detail") for props, _, _ in land_feats) or outer:  # already drawn at import (#62)
         land = raw_land.simplify(0.5 * ss)
+        lakes = raw_lakes.simplify(0.5 * ss) if raw_lakes is not None else None
     else:  # an older import: cell outlines, smoothed here
         land = carto.smooth(raw_land, wob, cell)
+        lakes = carto.smooth(raw_lakes, wob, cell) if raw_lakes is not None else None
+    if lakes is not None and lakes.is_empty:
+        lakes = None
     img = Image.new("RGBA", (W, H), pal["sea"] + (255,))
     if pal["shallow"]:
         img.alpha_composite(carto.shallows((W, H), land, 22 * ss / 2 * 2, pal["shallow"] + (170,)))
     draw = ImageDraw.Draw(img, "RGBA")
     carto.ripples(draw, land, [9 * ss, 18 * ss, 29 * ss], pal["ripple"] + (150,), max(1, round(ss / 2 * 2)))
     carto.fill(draw, land, pal["land"] + (255,), hole=pal["sea"] + (255,))
+    if lakes is not None:  # still water: the pale of the shallows all over
+        sh = pal["shallow"]
+        lake = tuple(int(pal["sea"][i] + (sh[i] - pal["sea"][i]) * 170 / 255) for i in range(3)) if sh else pal["sea"]
+        carto.fill(draw, lakes, lake + (255,), hole=pal["land"] + (255,))
     mask = Image.new("L", (W, H), 0)
     carto.fill(ImageDraw.Draw(mask), land, 255, hole=0)
+    if lakes is not None:
+        carto.fill(ImageDraw.Draw(mask), lakes, 0, hole=255)
+        land = land.difference(lakes)  # from here on (borders, the inked coast, cliffs) lakes are holes again
     if pal["washes"]:
         paint = []
-        for props, g, b in _shapes(slug, "biomes"):  # biomes, muted into the parchment
+        for props, g, b in [s for src in sources for s in _shapes(src, "biomes")]:  # muted into the parchment
             if not near(b):
                 continue
             c = _hex(props.get("color"))
@@ -517,7 +590,7 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         for pts in carto.borders(prov_px, wob, cell, clip=land.buffer(-1.5 * ss)):
             _dash(draw, pts, pal["border"] + (150,), max(1, round(ss)), int(1.5 * ss), gap=int(3 * ss))  # dotted
     river_lines, road_lines = [], []
-    for _, g0, b in _shapes(slug, "rivers"):
+    for _, g0, b in [s for src in sources for s in _shapes(src, "rivers")]:
         if not near(b):
             continue
         g = px(g0)
@@ -525,7 +598,7 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
             if ln.geom_type == "LineString" and ln.length >= 4 * ss:
                 river_lines.append((ln, carto.smooth_line(ln.coords, carto.Wobble(seed + 1, 1.5 * ss if wobble else 0,
                                                                                   30 * ss), 4 * ss)))
-    for props, g0, b in _shapes(slug, "roads"):
+    for props, g0, b in [s for src in sources for s in _shapes(src, "roads")]:
         if not near(b):
             continue
         group = props.get("group")
@@ -545,9 +618,16 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     for bx in avoid_boxes:
         adraw.rectangle(bx, fill=255)
     cells = _relief_px(proj, relief)
-    if len(cells):
-        placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
-                               origin=(getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0)))  # tiles: map position
+    origin = (getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0))  # tiles: the map position
+    placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
+                           origin=origin) if len(cells) else []
+    if outer:  # the world round the region: its own cells, at its own (coarser) size, the same symbols
+        oc = _relief_px(proj, _features(outer["dir"], "relief"), rect=rect, pad=2.5 * outer["cell_km_deg"])
+        if len(oc):
+            placed = sorted(placed + symbols.place(oc, outer["cell_px"], mask, avoid, ss * SYMBOL_SCALE, seed + 1,
+                                                   budget=budget, density=density, origin=origin),
+                            key=lambda s: (s.y, s.x))
+    if placed:
         if keep:
             placed = [s for s in placed if keep[0] <= s.x < keep[2] and keep[1] <= s.y < keep[3]]
         symbols.draw(img, placed)

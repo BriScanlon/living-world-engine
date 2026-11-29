@@ -121,7 +121,12 @@ def _balanced_seeds(cells: list[int], cap: int, k: int, xy: np.ndarray, hab: np.
             seeds[j] = min(here, key=lambda t: (town_rank.get(t, 1e9) > 30, math.dist(xy[t], centres[j])))
         else:  # found a town at the patch's best cell that keeps its distance from every town (else merge)
             placed = [*(all_towns or towns), *(s for s in seeds if s is not None)]
-            room = [c for c in members if all(math.dist(xy[c], xy[t]) >= min_gap for t in placed)]
+            if placed:  # (numpy: per member, the nearest placed town)
+                pp, mm = xy[placed], xy[members]
+                near = np.sqrt(((mm[:, None, :] - pp[None, :, :]) ** 2).sum(-1).min(axis=1))
+                room = [c for c, d_ in zip(members, near) if d_ >= min_gap]
+            else:
+                room = list(members)
             if room:
                 seeds[j] = max(room, key=lambda c: (float(hab[c]), -math.dist(xy[c], centres[j])))
     return [s for s in seeds if s is not None]
@@ -178,12 +183,14 @@ def build(xy: np.ndarray, nbrs: list[list[int]], h: list[int], biome: list[int],
     towns = list(caps)
     taken = set(towns)
     order = [int(i) for i in np.argsort(-(hab + jitter * 0.3), kind="stable") if state[i] and hab[i] > 0.1]
+    town_xy = [xy[j] for j in towns]
     for i in order:
         if len(towns) >= max_towns:
             break
-        if i not in taken and all(math.dist(xy[i], xy[j]) >= spacing_px for j in towns):
+        if i not in taken and (not town_xy or float(((np.asarray(town_xy) - xy[i]) ** 2).sum(-1).min()) >= spacing_px ** 2):
             towns.append(i)
             taken.add(i)
+            town_xy.append(xy[i])
     # provinces: inside each realm, from its largest towns (capital first), one per province_cells of land
     province = [0] * n
     seeds_per_realm: list[list[int]] = []

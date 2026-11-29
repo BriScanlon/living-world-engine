@@ -238,6 +238,7 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
+OUTER_FILES = {"labels.geojson", "tiles.pmtiles"}
 
 
 @router.get("/atlas")
@@ -372,6 +373,22 @@ def atlas_file(slug: str, name: str) -> FileResponse:
     if name == "villages.geojson" and not path.exists():
         from atlas.villages import ensure_villages
         ensure_villages(atlas_path(slug), slug)  # an atlas imported before villages (#72): made from its layers
+    if not path.exists():
+        raise HTTPException(404, "Not built")
+    media = "application/geo+json" if name.endswith(".geojson") else "application/vnd.pmtiles"
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.get("/atlas/files/{slug}/outer/{name}")
+def atlas_outer_file(slug: str, name: str) -> FileResponse:
+    """The world round a region (#74): its vector tiles and its names. Made in the background the first time (404
+    until then)."""
+    from atlas import outer
+    if name not in OUTER_FILES or not slug.replace("-", "").isalnum():
+        raise HTTPException(404, "Unknown atlas file")
+    if not outer.ensure(atlas_path(slug), slug, wait=False):
+        raise HTTPException(404, "Not made yet")
+    path = outer.outer_dir(atlas_path(slug)) / name
     if not path.exists():
         raise HTTPException(404, "Not built")
     media = "application/geo+json" if name.endswith(".geojson") else "application/vnd.pmtiles"

@@ -265,7 +265,7 @@ export interface HomebrewState {
 }
 
 export interface AtlasState {
-  atlas: { slug: string; name: string; bbox: number[]; centre: [number, number] | null; layers: string[]; has_tiles: boolean; parchment?: string } | null;
+  atlas: { slug: string; name: string; bbox: number[]; centre: [number, number] | null; layers: string[]; has_tiles: boolean; parchment?: string; outer?: string | null } | null;
   branch: string;
   compare: string | null;
   day: number;
@@ -434,6 +434,7 @@ export const api = {
     req<{ title: string; vtt_map_id: string; replaced: number; places: { visited: number; heard: number } }>(
       "/party/map-to-table", json(body)),
   atlasFile: (slug: string, name: string) => `/api/atlas/files/${slug}/${name}`,
+  atlasOuterFile: (slug: string, name: string) => `/api/atlas/files/${slug}/outer/${name}`,
   campaigns: () => req<Campaign[]>("/campaigns"),
   activateCampaign: (id: string) => req<{ active: string }>("/campaigns/active", json({ id })),
   deleteCampaign: (id: string) => req<any>(`/campaigns/${enc(id)}`, { method: "DELETE" }),

@@ -129,7 +129,11 @@ def plan(xy: np.ndarray, nbrs: list[list[int]], h: list[int], biome: list[int], 
                 break
             main = max(comps.values(), key=len)
             rest = [t for t in members if root(t) != root(main[0])]
-            a, b = min(((x, y) for x in main for y in rest), key=lambda p: math.dist(xy[p[0]], xy[p[1]]))
+            # the closest pair across the gap (numpy: a planet's worth of towns made the double loop crawl)
+            pm, pr = np.asarray(xy)[main], np.asarray(xy)[rest]
+            gap = ((pm[:, None, :] - pr[None, :, :]) ** 2).sum(-1)
+            ia, ib = np.unravel_index(int(np.argmin(gap)), gap.shape)
+            a, b = main[int(ia)], rest[int(ib)]
             cost, cells = _path(a, b, nbrs, land_step, xy, max_link_px * 4)
             if cost == math.inf:
                 cost, cells = _path(a, b, nbrs, land_step, xy, math.inf)

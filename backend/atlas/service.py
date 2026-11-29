@@ -58,6 +58,7 @@ def import_world(store: GraphStore, path: str | Path, *, branch: str = "main", s
     from atlas import parchment
     parchment.forget_warm(world.slug)
     shutil.rmtree(folder / "parchment", ignore_errors=True)  # parchment tiles of the old map (#57)
+    shutil.rmtree(folder / "outer", ignore_errors=True)  # and the world round it (#74): made again for the new land
     layers = world.layers(detail=get_settings().atlas_coast_detail)
     for name, fc in layers.items():
         (folder / f"{name}.geojson").write_text(json.dumps(fc), encoding="utf-8")
@@ -212,6 +213,18 @@ def _parchment_version() -> str:
     return VERSION
 
 
+def _outer_ready(slug: str) -> str | None:
+    """The world round the region (#74): its version (when it was made: part of its file URLs, so browsers don't keep
+    an older one) once it's made, else None, having started making it in the background."""
+    from atlas import outer
+    try:
+        meta = outer.ensure(atlas_path(slug), slug, wait=False)
+    except Exception:  # noqa: BLE001 - the atlas works without it
+        log.exception("The world round %s", slug)
+        return None
+    return str(int((meta["dir"] / "meta.json").stat().st_mtime)) if meta else None
+
+
 def _parchment_warm(slug: str) -> dict[str, Any] | None:
     from atlas.parchment import warm_status
     return warm_status(slug)
@@ -308,7 +321,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
         "atlas": {"slug": a["uid"], "name": a["name"], "bbox": json.loads(a["bbox"]),
                   "centre": json.loads(a["centre"]) if a.get("centre") else None,
                   "layers": json.loads(a["layers"]), "has_tiles": a["has_tiles"],
-                  "parchment": _parchment_version(), "parchment_warm": _parchment_warm(a["uid"])},
+                  "parchment": _parchment_version(), "parchment_warm": _parchment_warm(a["uid"]),
+                  "outer": _outer_ready(a["uid"])},
         "branch": branch, "compare": None if pv else compare, "day": the_day, "max_day": full.max_day(),
         "view": "party" if pv else "dm",
         "party": _party_summary(w, pv) if view == "party" else None,
