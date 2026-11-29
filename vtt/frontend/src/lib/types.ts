@@ -112,9 +112,9 @@ export interface TableState {
 
 export interface Job {
   id: string
-  kind: 'generate' | 'animate' | 'token'
+  kind: 'generate' | 'animate' | 'token' | 'studio_pack'
   status: 'queued' | 'running' | 'done' | 'error'
-  stage: 'queued' | 'prompting' | 'base_map' | 'animating' | 'saving' | 'done' | 'error'
+  stage: 'queued' | 'prompting' | 'base_map' | 'animating' | 'saving' | 'painting' | 'done' | 'error'
   stage_label?: string
   progress: number
   message: string

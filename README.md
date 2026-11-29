@@ -454,7 +454,9 @@ service in compose (port `VTT_PORT`, default 8080; its settings are the `VTT_*` 
 
 **Map Studio** (epic #76, in progress): hand-painted battle maps as editable documents (terrain and water painted
 with materials, paths, rooms with walls and doors, objects, light, DM-only layers), rendered by the VTT at true
-scale into its library. Phase 1 (#77) is the document, the server renderer, storage, the API and export; see
+scale into its library. Its art comes from **asset packs** (#78) painted once on the GPU (ComfyUI + Flux: textures,
+cut-out objects, clutter, reviewed on the DM screen), so each map renders in seconds. Phase 1 (#77) is the document,
+the server renderer, storage, the API and export; see
 [vtt/README.md](vtt/README.md#map-studio-epic-76). The browser editor and "start from the world" drafts follow.
 
 The world engine talks to it server-side through `VTT_URL` (`http://vtt:8000` in compose; leave empty to switch the

@@ -154,6 +154,7 @@ class Document(BaseModel):
     px_per_square: int = Field(default=140, ge=20, le=400)
     seed: int = 0
     base: str = "grass"  # the material under everything
+    pack: str | None = None  # an asset pack (#78) whose art is used where it has it
     layers: list[Layer] = Field(default_factory=list, max_length=64)
     # where it came from (the world engine sets these on drafts it makes)
     tags: list[str] = Field(default_factory=list, max_length=16)

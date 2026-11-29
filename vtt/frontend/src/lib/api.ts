@@ -14,6 +14,38 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>
 }
 
+export interface PackSummary {
+  id: string
+  title: string
+  theme: string
+  created_at: number
+  updated_at: number
+  counts: { pending: number; kept: number; rejected: number; to_paint: number }
+}
+export interface PackVariant { seed: number; status: 'pending' | 'kept' | 'rejected'; file: string | null; thumb?: string | null }
+export interface PackAsset { kind: 'material' | 'object' | 'decal'; what: string; size: number; turn: boolean; variants: PackVariant[] }
+export interface PackManifest { id: string; title: string; theme: string; assets: Record<string, PackAsset> }
+export interface PackTheme { id: string; title: string; materials: number; objects: number; decals: number }
+
+const jpost = (url: string, body?: unknown, method = 'POST') =>
+  fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+
+/** Map Studio asset packs (#78). */
+export const packsApi = {
+  themes: () => fetch('/api/studio/themes').then((r) => json<PackTheme[]>(r)),
+  list: () => fetch('/api/studio/packs').then((r) => json<PackSummary[]>(r)),
+  get: (id: string) => fetch(`/api/studio/packs/${id}`).then((r) => json<PackManifest>(r)),
+  create: (body: { title: string; theme: string; variants?: Record<string, number> }) =>
+    jpost('/api/studio/packs', body).then((r) => json<{ pack: PackSummary; job: Job | null }>(r)),
+  paint: (id: string) => jpost(`/api/studio/packs/${id}/paint`).then((r) => json<{ job: Job }>(r)),
+  status: (id: string, name: string, i: number, status: PackVariant['status']) =>
+    jpost(`/api/studio/packs/${id}/assets/${encodeURIComponent(name)}/${i}`, { status }, 'PUT').then((r) => json(r)),
+  reroll: (id: string, name: string, i: number) =>
+    jpost(`/api/studio/packs/${id}/assets/${encodeURIComponent(name)}/${i}/reroll`).then((r) => json<{ job: Job }>(r)),
+  remove: (id: string) => fetch(`/api/studio/packs/${id}`, { method: 'DELETE' }).then((r) => json(r)),
+  file: (id: string, rel: string) => `/api/studio/packs/${id}/files/${rel}`,
+}
+
 export const api = {
   config: () => fetch('/api/config').then((r) => json<AppConfig>(r)),
   assets: (type: 'map' | 'token' = 'map') => fetch(`/api/maps?type=${type}`).then((r) => json<Asset[]>(r)),
