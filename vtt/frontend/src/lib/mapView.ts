@@ -6,7 +6,7 @@
  * calibrated inch (not the screen), it stays correct if calibration or OS scaling changes.
  */
 import { useCallback, useState } from 'react'
-import type { Asset, MapView } from './types'
+import type { Asset, GridSettings, MapView } from './types'
 
 export interface Rect {
   left: number
@@ -110,4 +110,11 @@ export function useNaturalSize(map: Asset | null): [Size | null, (w: number, h: 
 /** The world engine's overland map of what the party knows: no 5 ft battle grid on it. */
 export function isOverland(map: Asset | null | undefined) {
   return !!map?.tags?.some((t) => t.startsWith('lwe-overland'))
+}
+
+/** A Studio map at true scale (#77) knows exactly where its squares are: a square grid starts at the map's corner,
+ *  so it lands on the painted squares wherever the map is panned (the DM's own grid offset is for other maps). */
+export function gridFor(grid: GridSettings, map: Asset | null | undefined, view: MapView, rect: Rect): GridSettings {
+  if (!map || view.mode !== 'scale' || grid.type !== 'square' || !map.tags?.some((t) => t.startsWith('studio:'))) return grid
+  return { ...grid, offsetX: rect.left, offsetY: rect.top }
 }
