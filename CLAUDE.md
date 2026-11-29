@@ -190,6 +190,20 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   as is (clipped + thinned to the pixel) and only smooths old cell coasts. Layers are ~5 MB each for a medium region;
   tiles ~1.2 MB.
 
+## Map Studio (VTT, epic #76; phases #77-#84)
+
+`vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of
+kinds terrain/water/paths/structures/objects/lighting/notes, `dm_only`; positions in squares), `materials.py`
+(seamless 512 px procedural tiles, wrapped noise/Voronoi/scatter, cached at `DATA_DIR/studio/materials/<VERSION>`;
+bump `VERSION` when a material changes; a test checks every tile's edges match), `stamps.py` (procedural top-down
+stamps + `shadow`), `render.py` (`Renderer`: per-splat boxes, ragged edges = coverage blurred over a band as wide as
+`edge` then pushed by `map_noise` in squares and re-sharpened to `soft`; water depth/foam/bank; Chaikin paths; rooms
+with walls and doors cut from the nearest segment; `for_table` drops DM-only layers and notes), `service.py`
+(masks under `DATA_DIR/studio/<id>/masks`, `preview`, `export` -> `register_asset(source="studio")` + `db.set_view`
+`{"mode": "scale", "pxPerSquare": px_per_square}`, a new file name per export). Table `studio_docs`; routes
+`/api/studio...` in `main.py`. Exit test: `tests/test_studio.py::test_squares_land_exactly_on_the_pixels`. Frontend:
+`lib/mapView.gridFor` anchors a square grid to a `studio:`-tagged map shown at `mode: "scale"` (TablePage, FogEditor).
+
 ## The forecast pipeline (simulation/engine.py)
 
 `fork_canon -> apply_session_delta -> [select_active_agents -> run_agent_turns -> world_arbiter -> propagate_rumors]
@@ -258,7 +272,7 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 ```bash
 docker compose up --build                       # everything, mock mode, Greywater + the demo region on first start
 cd backend && python -m pytest -q               # 113 tests; needs TerminusDB on :6363 (integration ones skip otherwise)
-cd vtt/backend && python -m pytest -q           # 13 tests, self-contained (temp DATA_DIR, mock pipeline)
+cd vtt/backend && python -m pytest -q           # 18 tests, self-contained (temp DATA_DIR, mock pipeline)
 cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; `npm run build` for the VTT dist
 ```
 

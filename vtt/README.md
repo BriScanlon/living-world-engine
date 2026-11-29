@@ -155,6 +155,39 @@ Model files and node IDs are documented in [`workflows/README.md`](workflows/REA
 
 ---
 
+## Map Studio (epic #76)
+
+Hand-painted battle maps as editable documents, rendered on the server (phase 1, #77: the document, the renderer,
+storage and export; the browser editor comes in phase 2). A map is JSON: its size in squares (default 28 x 28,
+140 px per square at export, as the AI maps), a base material, and layers drawn bottom to top:
+
+* `terrain` and `water`: splats of a material (`grass`, `meadow`, `dirt`, `mud`, `forest_floor`, `gravel`, `sand`,
+  `snow`, `stone`, `flagstone`, `cobbles`, `wood_planks`, `water`, `stone_wall`) over shapes (`poly`, `circle`,
+  `rect`, `stroke`, any of them `erase`) and/or a painted mask PNG, with a soft and a noise-broken edge (`soft`, `edge`
+  in squares / 0-1). Water gets depth and a foam line.
+* `paths`: `road`, `trail`, `path`, `river`, `stream` along points, `width` squares wide.
+* `structures`: rooms: a floor polygon, walls `thickness` thick, `doors` (`door`, `double`, `secret`, `arch`,
+  `window`) on the nearest wall. A secret door is wall on the table's copy.
+* `objects`: stamps (`tree.oak`, `tree.pine`, `tree.birch`, `bush`, `rock`, `crate`, `barrel` for now) at a point,
+  turned, scaled, flipped, tinted, with a soft shadow; `seed` varies each one.
+* `lighting`: ambient `day` / `dusk` / `night` / `#rrggbb` and point lights.
+* `notes`: DM-only pins.
+
+Positions are in squares, so a document doesn't care what size it is drawn at, and everything random comes from the
+document's seed: the same document always gives the same picture. A Studio map shown at true scale with a square
+grid gets the grid anchored to its corner (on the table and the DM preview), so the lines land exactly on its painted
+squares however it is panned; the grid's own offset is still there for other maps. Any layer can be `dm_only`: in the DM's preview,
+never on the table. Materials are seamless 512 px tiles made once and cached under `DATA_DIR/studio/materials`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/studio/catalogue` | materials, stamps, layer kinds, path styles, door kinds |
+| GET · POST | `/api/studio` | list; create `{doc}` (validated: 422 with the errors) |
+| GET · PUT · DELETE | `/api/studio/{id}` | one document; replace `{doc}`; delete (its exported library map stays) |
+| PUT | `/api/studio/{id}/masks/{mask}` | upload a painted mask (white = covered); use it as `"mask": "masks/<mask>.png"` |
+| GET | `/api/studio/{id}/preview.webp?width=&dm=` | a smaller picture; `dm=false` shows the table's copy |
+| POST | `/api/studio/{id}/export` | `{push?}`: the table's copy at full size into the library (source `studio`, tag `studio:<id>`) at true scale (`pxPerSquare` = the document's), exporting again updates the same map |
+
 ## World link
 
 The world engine drives the VTT over its REST API (server to server; the VTT never calls back):
@@ -247,10 +280,11 @@ backend/
     main.py        FastAPI app: REST, /ws, /media, SPA
     state.py       live table state, per-map fog of war, settings persistence
     hub.py         WebSocket fan-out (table / dm roles)
-    db.py          SQLite: assets, settings, jobs, fog, tokens, session log
+    db.py          SQLite: assets, settings, jobs, fog, tokens, session log, Studio documents
     tokens.py      token validation, per-role visibility
     watcher.py     watchdog inbox watcher
     media.py       thumbnails + procedural mock maps/tokens
+    studio/        Map Studio: document.py (the format), materials.py, stamps.py, render.py, service.py
     pipeline/
       llm.py       OpenAI-compatible text + vision prompting
       comfy.py     ComfyUI client + workflow param injection

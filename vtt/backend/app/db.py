@@ -75,6 +75,16 @@ CREATE TABLE IF NOT EXISTS session_log (
     meta  TEXT NOT NULL DEFAULT '{}'
 );
 
+-- Map Studio documents (epic #76): the editable map, and the library map it was last exported as
+CREATE TABLE IF NOT EXISTS studio_docs (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    doc        TEXT NOT NULL,
+    asset_id   TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
 -- per-map placement on the table: fill / fit / true scale, px per 5 ft square, pan centre
 CREATE TABLE IF NOT EXISTS map_view (
     map_id TEXT PRIMARY KEY,
@@ -188,6 +198,27 @@ class Database:
         )
 
     # -------------------------------------------------------------- map view
+    # --- Map Studio documents
+    def put_studio(self, doc_id: str, title: str, doc: dict, asset_id: str | None = None) -> dict[str, Any]:
+        now = time.time()
+        old = self.get_studio(doc_id)
+        self._exec("INSERT OR REPLACE INTO studio_docs (id, title, doc, asset_id, created_at, updated_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?)",
+                   (doc_id, title, json.dumps(doc), asset_id if asset_id is not None else (old or {}).get("asset_id"),
+                    (old or {}).get("created_at") or now, now))
+        return self.get_studio(doc_id)  # type: ignore[return-value]
+
+    def get_studio(self, doc_id: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM studio_docs WHERE id = ?", (doc_id,))
+        return {**dict(row), "doc": json.loads(row["doc"])} if row else None
+
+    def list_studio(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._all(
+            "SELECT id, title, asset_id, created_at, updated_at FROM studio_docs ORDER BY updated_at DESC")]
+
+    def delete_studio(self, doc_id: str) -> None:
+        self._exec("DELETE FROM studio_docs WHERE id = ?", (doc_id,))
+
     def get_view(self, map_id: str) -> dict | None:
         row = self._one("SELECT value FROM map_view WHERE map_id = ?", (map_id,))
         return json.loads(row["value"]) if row else None

@@ -388,6 +388,114 @@ async def websocket(ws: WebSocket) -> None:
         await svc.table.broadcast_clients()
 
 
+# ------------------------------------------------------------------ Map Studio (epic #76)
+class StudioBody(BaseModel):
+    doc: dict[str, Any]
+
+
+class StudioExport(BaseModel):
+    push: bool = False
+
+
+def _studio_doc(body: dict[str, Any]):
+    from pydantic import ValidationError
+
+    from .studio.document import Document
+    try:
+        return Document.model_validate(body)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False)) from e
+
+
+def _studio_row(doc_id: str) -> dict[str, Any]:
+    row = svc.db.get_studio(doc_id)
+    if not row:
+        raise HTTPException(404, "No such Studio map")
+    return row
+
+
+@app.get("/api/studio/catalogue")
+async def studio_catalogue() -> dict:
+    """What a Studio map can be made of: materials, stamps, layer kinds, path styles, doors, light."""
+    from .studio.service import catalogue
+    return catalogue()
+
+
+@app.get("/api/studio")
+async def studio_list() -> list[dict]:
+    return svc.db.list_studio()
+
+
+@app.post("/api/studio")
+async def studio_create(body: StudioBody) -> dict:
+    from .studio.service import new_id
+    doc = _studio_doc(body.doc)
+    return svc.db.put_studio(new_id(), doc.title, doc.model_dump())
+
+
+@app.get("/api/studio/{doc_id}")
+async def studio_get(doc_id: str) -> dict:
+    return _studio_row(doc_id)
+
+
+@app.put("/api/studio/{doc_id}")
+async def studio_put(doc_id: str, body: StudioBody) -> dict:
+    _studio_row(doc_id)
+    doc = _studio_doc(body.doc)
+    return svc.db.put_studio(doc_id, doc.title, doc.model_dump())
+
+
+@app.delete("/api/studio/{doc_id}")
+async def studio_delete(doc_id: str) -> dict:
+    """Forget the document (its exported library map stays)."""
+    from .studio.service import doc_dir
+    _studio_row(doc_id)
+    svc.db.delete_studio(doc_id)
+    shutil.rmtree(doc_dir(doc_id), ignore_errors=True)
+    return {"ok": True}
+
+
+@app.put("/api/studio/{doc_id}/masks/{mask_id}")
+async def studio_mask(doc_id: str, mask_id: str, file: UploadFile = File(...)) -> dict:
+    """A painted mask (white = covered) for a terrain or water splat: refer to it as ``masks/<mask_id>.png``."""
+    from .studio.service import save_mask
+    _studio_row(doc_id)
+    data = await file.read()
+    if len(data) > 20_000_000:
+        raise HTTPException(413, "Mask too large")
+    try:
+        return {"mask": await asyncio.to_thread(save_mask, doc_id, mask_id, data)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except OSError as e:
+        raise HTTPException(400, f"Not an image: {e}") from e
+
+
+@app.get("/api/studio/{doc_id}/preview.webp")
+async def studio_preview(doc_id: str, width: int = 1200, dm: bool = True):
+    """The map, smaller, for the DM (``dm=false``: as the table will see it)."""
+    from fastapi.responses import Response
+
+    from .studio.service import preview
+    row = _studio_row(doc_id)
+    doc = _studio_doc(row["doc"])
+    data = await asyncio.to_thread(preview, doc, doc_id, width, dm)
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/studio/{doc_id}/export")
+async def studio_export(doc_id: str, body: StudioExport | None = None) -> dict:
+    """Render the table's copy at full size into the library at true scale (exporting again updates it); ``push``
+    puts it on the table."""
+    from .studio.service import export
+    _studio_row(doc_id)
+    out = await asyncio.to_thread(export, svc.db, doc_id)
+    if body and body.push:
+        await svc.table.push_map(out["asset"])
+    await svc.hub.broadcast({"type": "library_changed"}, role="dm")
+    return out
+
+
 # ------------------------------------------------------------------- media + SPA
 # Only expose media sub-folders (never the DB folder).
 for sub in ("maps", "thumbs", "starter_pack"):
