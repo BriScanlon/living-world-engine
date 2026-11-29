@@ -210,9 +210,30 @@ file, thumb), `paint` (job kind `studio_pack` in `pipeline/jobs.py`; ComfyUI `fl
 `settings.flux_checkpoint`, objects on a magenta key cut by `key_out`: corner hue + darker purple shadows, flood-filled
 from the border; mock: `_mock_picture` from the code art) merges into the manifest after each picture under `_lock`.
 `art(pack)` (lru by manifest mtime) = painted, not rejected variants; the renderer uses it when `Document.pack` is set:
-`texture` -> `bombed` (seeded texture bombing of patches from anywhere in the pictures, colour-pulled, ragged soft
-masks; `KEEP_DIRECTION` half-turns only), `stamp` -> `object_image` (size in squares, seeded variant/turn/size;
-decals cast no shadow). Settings `STUDIO_MOCK` (follows `MOCK_AI_PIPELINE`), `FLUX_CHECKPOINT`. Routes
+`texture` -> `bombed` (seeded texture bombing of patches from anywhere in the pictures; #79: only each patch's
+high-pass detail is blended, `acc / sqrt(sum w^2)` variance-preserving, over a broad colour from the pictures' means
+wandering with `map_noise`; `KEEP_DIRECTION` half-turns only), `stamp` -> `object_image` (size in squares, seeded
+variant/turn/size; decals cast no shadow). Keys: `key_for` (magenta if `PLANT_WORDS`, else green; stored per asset and
+per variant), `key_out` (corner hue + `_keyish` = leaning the key's chroma way), `quality` (residue of bright key
+colour against `_KEY_RGB[key]`, never the picture's corners, which can be off-tint; fill; `check: 2`, and `audit`
+re-checks older results), `paint` tries up to `TRIES` seeds per object and keeps the cleanest; `audit` (flags, never `kept`),
+`reroll_many` (refreshes `what`/`key` from the theme).
+
+Bought packs (#79, `studio/importer.py`): `import_zip(zip, title, px_per_square)` -> the same manifest (theme
+`imported`, assets marked `imported`: `audit` skips them, there's no key colour), `classify` (opaque and >= ~2 squares
+-> material; transparent -> object, or decal by `DECAL_WORDS`), `asset_name` (variants share a name less a trailing
+number/letter), size = trimmed picture px / px_per_square, `FIXED_WORDS` don't turn, stored at <= `KEEP_PPS`. Route
+`POST /api/studio/packs/import` (multipart, streamed to `uploads/`, deleted after). `Document.pack` may be a list:
+`packs.art_many` (first pack with an asset wins).
+
+Blending renderer (#79, `render.py`): `paint(..., fringe=)` (`FRINGE` by material, `Splat.fringe` overrides: the
+under-layer creeps back over the edge band, darker rim); rooms shade the floor at the walls and cast an outside
+shadow; `stamp` adds a contact shadow; `objects(layer)` = scatters expanded by `scatter()` (`Scatter` in
+`document.py`, Poisson on a 4-per-square grid, clump/edge/near_objects weights, `MAX_SCATTERED`), decals first, then
+standing things sorted by `y`. Item seeds stay by document index, so give items `seed`s if their order may change.
+Pack tests force `studio_mock` with `object.__setattr__(settings, ...)`: the container's `.env` may set
+`VTT_STUDIO_MOCK=false`, and an earlier test module loads the (frozen) settings first. `docker compose cp` into the
+container needs `docker compose restart vtt` before the running server sees it. Settings `STUDIO_MOCK` (follows `MOCK_AI_PIPELINE`), `FLUX_CHECKPOINT`. Routes
 `/api/studio/themes|packs...` are declared before `/api/studio/{doc_id}`. DM panel `dm/StudioPacks.tsx` (panel id
 `packs`; sync message `studio_pack` bumps `packsVersion`).
 
@@ -284,7 +305,7 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 ```bash
 docker compose up --build                       # everything, mock mode, Greywater + the demo region on first start
 cd backend && python -m pytest -q               # 113 tests; needs TerminusDB on :6363 (integration ones skip otherwise)
-cd vtt/backend && python -m pytest -q           # 23 tests, self-contained (temp DATA_DIR, mock pipeline)
+cd vtt/backend && python -m pytest -q           # 34 tests, self-contained (temp DATA_DIR, mock pipeline)
 cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; `npm run build` for the VTT dist
 ```
 

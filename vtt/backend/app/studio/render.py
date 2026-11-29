@@ -18,9 +18,14 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from . import materials, stamps
-from .document import Document, Path as PathItem, Room, Splat
+from .document import Document, Path as PathItem, Room, Scatter, Shape, Splat, Stamp
 
 MaskSource = Callable[[str], Image.Image | None]
+
+# squares over which grass creeps back over a splat's edge, by material (a splat's own ``fringe`` wins)
+FRINGE = {"dirt": 0.45, "mud": 0.4, "gravel": 0.4, "sand": 0.3, "stone": 0.35, "cobbles": 0.35, "flagstone": 0.35,
+          "forest_floor": 0.3}
+MAX_SCATTERED = 6000  # items one scatter may place
 
 
 def _seed(*parts) -> int:
@@ -87,7 +92,7 @@ class Renderer:
         self.masks = masks or (lambda _id: None)
         self._tiles: dict[str, Image.Image] = {}
         from . import packs
-        self.pack = packs.art(doc.pack)  # the document's asset pack (#78): its art wins over the code-drawn art
+        self.pack = packs.art_many(doc.pack)  # the document's packs (#78, #79): the first with an asset wins
 
     # -- helpers
     def px(self, p) -> tuple[float, float]:
@@ -166,19 +171,31 @@ class Renderer:
             a = (a >= 0.5).astype(np.float32)
         return a * splat.opacity, box
 
-    def paint(self, canvas: Image.Image, material: str, alpha: np.ndarray, box) -> Image.Image:
+    def paint(self, canvas: Image.Image, material: str, alpha: np.ndarray, box, fringe: float = 0.0,
+              seed: int = 0) -> Image.Image:
         x0, y0, x1, y1 = box
         tex = self.texture(material).crop(box)
         region = canvas.crop(box)
         mask = Image.fromarray((alpha * 255).astype(np.uint8), "L")
-        canvas.paste(Image.composite(tex, region, mask), (x0, y0))
+        out = Image.composite(tex, region, mask)
+        if fringe > 0 and alpha.size:
+            # what lay beneath (grass) creeps back over the edge in little clumps, and the rim is a touch darker
+            g = np.asarray(mask.filter(ImageFilter.GaussianBlur(fringe * self.pps / 2)), np.float32) / 255.0
+            band = np.clip(1 - np.abs(2 * g - 1) * 1.1, 0, 1)
+            n = map_noise(box, self.pps, seed ^ 0xF1, octaves=((0.35, 0.45), (0.12, 0.35), (0.05, 0.2)))
+            creep = np.clip((n * (0.4 + band) - 0.55) * 6, 0, 1) * np.clip(band * 2, 0, 1) * (alpha > 0.02)
+            o = np.asarray(out, np.float32) * (1 - 0.14 * band * alpha)[..., None]
+            o = o * (1 - creep[..., None]) + np.asarray(region, np.float32) * creep[..., None]
+            out = Image.fromarray(np.clip(o, 0, 255).astype(np.uint8))
+        canvas.paste(out, (x0, y0))
         return canvas
 
     # -- layers
     def terrain(self, canvas, splat: Splat, seed: int):
         got = self.splat_alpha(splat, seed)
         if got:
-            self.paint(canvas, splat.material, *got)
+            fringe = splat.fringe if splat.fringe is not None else FRINGE.get(splat.material, 0.0)
+            self.paint(canvas, splat.material, *got, fringe=fringe, seed=seed)
 
     def water(self, canvas, splat: Splat, seed: int):
         got = self.splat_alpha(splat, seed)
@@ -201,7 +218,6 @@ class Renderer:
         canvas.paste(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB"), (x0, y0))
 
     def path(self, canvas, item: PathItem, seed: int):
-        from .document import Shape
         pts = _chaikin([tuple(p) for p in item.pts], 3)
         splat = Splat(material=item.material or materials.DEFAULT_FOR_PATH.get(item.style, "dirt"),
                       shapes=[Shape(kind="stroke", pts=pts, width=item.width)], soft=0.2,
@@ -222,7 +238,8 @@ class Renderer:
         local = [(x - x0, y - y0) for x, y in pts]
         floor = Image.new("L", (x1 - x0, y1 - y0), 0)
         ImageDraw.Draw(floor).polygon(local, fill=255)
-        self.paint(canvas, room.floor, np.asarray(floor, dtype=np.float32) / 255.0, box)
+        fa = np.asarray(floor, dtype=np.float32) / 255.0
+        self.paint(canvas, room.floor, fa, box)
         # walls: the outline, thick; doors and windows cut out of it
         wall = Image.new("L", floor.size, 0)
         wd = ImageDraw.Draw(wall)
@@ -244,6 +261,13 @@ class Renderer:
             wd.polygon(quad, fill=0)
             leaves.append((door, (cx, cy), (ux, uy), half, t))
         wa = np.asarray(wall, dtype=np.float32) / 255.0
+        # shading: the floor darkens into its walls' feet, and the walls throw a shadow down-right outside
+        near = np.asarray(wall.filter(ImageFilter.GaussianBlur(0.3 * self.pps)), np.float32) / 255.0
+        cast = np.asarray(wall.transform(wall.size, Image.AFFINE, (1, 0, -0.14 * self.pps, 0, 1, -0.18 * self.pps))
+                          .filter(ImageFilter.GaussianBlur(0.12 * self.pps)), np.float32) / 255.0
+        dark = np.clip(near * 1.4, 0, 1) * 0.5 * fa + cast * 0.45 * (1 - fa)
+        region = np.asarray(canvas.crop(box), np.float32) * (1 - dark * (1 - wa))[..., None]
+        canvas.paste(Image.fromarray(np.clip(region, 0, 255).astype(np.uint8)), (x0, y0))
         self.paint(canvas, room.wall, wa, box)
         d = ImageDraw.Draw(canvas, "RGBA")
         edge = Image.fromarray((wa * 255).astype(np.uint8), "L").filter(ImageFilter.FIND_EDGES)
@@ -273,8 +297,10 @@ class Renderer:
         if entry and entry["kind"] != "material":
             from . import packs
             img = packs.object_image(entry, self.pps, item.seed or seed)
-        else:
+        elif item.asset in stamps.STAMPS or not self.for_table:  # the DM's preview marks what is missing
             img = stamps.draw(item.asset, max(4, int(round(self.pps))), item.seed or seed)
+        else:
+            return  # nothing to draw it with (a pack picture still being painted): the table's copy leaves it out
         if item.scale != 1:
             img = img.resize((max(1, int(img.width * item.scale)), max(1, int(img.height * item.scale))), Image.LANCZOS)
         if item.flip:
@@ -285,10 +311,93 @@ class Renderer:
             tint = Image.new("RGBA", img.size, _hex(item.tint) + (255,))
             img = Image.composite(ImageChops.multiply(img, tint), img, img.getchannel("A"))
         x, y = self.px((item.x, item.y))
-        if item.shadow and not (entry and entry["kind"] == "decal"):  # decals lie flat: no shadow
+        if item.shadow and not self.flat(item.asset):  # decals lie flat: no shadow
+            # contact: a soft darkening right under it, where it meets the ground
+            a = img.getchannel("A").resize((max(1, int(img.width * 0.92)), max(1, int(img.height * 0.92))))
+            pad = int(0.25 * self.pps)
+            c = Image.new("L", (a.width + 2 * pad, a.height + 2 * pad), 0)
+            c.paste(a, (pad, pad))
+            c = c.filter(ImageFilter.GaussianBlur(0.1 * self.pps)).point(lambda v: int(v * 0.5))
+            contact = Image.new("RGBA", c.size, (18, 14, 10, 0))
+            contact.putalpha(c)
+            canvas.paste(contact, (int(x - c.width / 2), int(y - c.height / 2)), contact)
             sh, (ox, oy) = stamps.shadow(img, max(4, int(round(self.pps))))
             canvas.paste(sh, (int(x - img.width / 2 + ox), int(y - img.height / 2 + oy)), sh)
         canvas.paste(img, (int(x - img.width / 2), int(y - img.height / 2)), img)
+
+    def flat(self, asset: str) -> bool:
+        entry = self.pack.get(asset)
+        return (entry["kind"] == "decal") if entry else asset.startswith("decal.")
+
+    def objects(self, canvas, layer) -> None:
+        """A layer's objects: scatters spread into stamps, flat clutter first, then everything standing from the top
+        of the map down, so nearer things overlap farther ones."""
+        placed: list[tuple[Stamp, int]] = []
+        anchors = [(it.x, it.y) for it in layer.items if isinstance(it, Stamp) and not self.flat(it.asset)]
+        for ii, item in enumerate(layer.items):
+            seed = _seed(self.doc.seed, layer.id, ii)
+            if isinstance(item, Scatter):
+                placed += self.scatter(item, seed, anchors)
+            else:
+                placed.append((item, seed))
+        flat = [s for s in placed if self.flat(s[0].asset)]
+        standing = sorted((s for s in placed if not self.flat(s[0].asset)), key=lambda s: s[0].y)
+        for item, seed in flat + standing:
+            self.stamp(canvas, item, seed)
+
+    def scatter(self, item: Scatter, seed: int, anchors: list[tuple[float, float]]) -> list[tuple[Stamp, int]]:
+        """Where a scatter's things go: Poisson counts on a quarter-square grid, weighted by clumpy noise (in map
+        squares, so it never looks evenly sprinkled), the area's edge and nearby objects, as asked."""
+        q = 4  # grid cells per square
+        gw, gh = self.doc.squares_w * q, self.doc.squares_h * q
+        if item.shapes:
+            got = self.splat_alpha(Splat(material="-", shapes=item.shapes, soft=0, edge=0), seed)
+            if not got:
+                return []
+            a, (x0, y0, x1, y1) = got
+            full = Image.new("L", (self.W, self.H), 0)
+            full.paste(Image.fromarray((a * 255).astype(np.uint8)), (x0, y0))
+            area = np.asarray(full.resize((gw, gh), Image.BOX), np.float32) / 255.0
+        else:
+            area = np.ones((gh, gw), np.float32)
+        s = seed ^ (item.seed * 2654435761 & 0xFFFFFFFF)
+        n = map_noise((0, 0, gw, gh), q, s, octaves=((2.2, 0.55), (0.8, 0.3), (0.3, 0.15)))
+        w = np.clip((n - 0.5) * 2.6 + 0.5, 0, 1) ** (1 + 5 * item.clump) + 0.02 * (1 - item.clump)
+        if item.edge > 0:
+            soft = np.asarray(Image.fromarray((area * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(q * 0.8)),
+                              np.float32) / 255.0
+            rim = np.clip(1 - np.abs(2 * soft - 1), 0, 1)
+            w = w * (1 - item.edge + item.edge * 3 * rim)
+        if item.near_objects > 0 and anchors:
+            yy, xx = (np.mgrid[0:gh, 0:gw].astype(np.float32) + 0.5) / q
+            near = np.zeros_like(w)
+            for ax, ay in anchors:
+                near = np.maximum(near, np.exp(-((xx - ax) ** 2 + (yy - ay) ** 2) / (2 * 1.3 ** 2)))
+            w = w * (1 - item.near_objects + item.near_objects * 4 * near)
+        if item.avoid_rooms:  # never strewn inside buildings
+            rooms = Image.new("L", (gw, gh), 0)
+            rd = ImageDraw.Draw(rooms)
+            for layer in self.doc.layers:
+                if layer.kind == "structures" and layer.visible:
+                    for room in layer.items:
+                        rd.polygon([(x * q, y * q) for x, y in room.pts], fill=255)
+            area = area * (np.asarray(rooms, np.float32) < 128)
+        w = w * (area > 0.5)
+        total = item.density * float((area > 0.5).sum()) / (q * q)
+        if total <= 0 or w.sum() <= 0:
+            return []
+        expect = w / w.sum() * min(total, MAX_SCATTERED)
+        rng = np.random.default_rng(s)
+        counts = rng.poisson(expect)
+        out = []
+        for (cy, cx) in zip(*np.nonzero(counts)):
+            for _ in range(int(counts[cy, cx])):
+                x, y = (cx + rng.random()) / q, (cy + rng.random()) / q
+                asset = item.scatter[int(rng.integers(len(item.scatter)))]
+                st = Stamp(asset=asset, x=float(x), y=float(y), scale=float(rng.uniform(*item.scale)),
+                           flip=bool(rng.random() < 0.5), shadow=item.shadow, seed=int(rng.integers(1, 1 << 30)))
+                out.append((st, st.seed))
+        return out[:MAX_SCATTERED]
 
     def light(self, canvas, lighting):
         amb = {"day": None, "dusk": ((255, 206, 170), 0.22), "night": ((64, 78, 128), 0.62)}
@@ -321,6 +430,9 @@ class Renderer:
         for li, layer in enumerate(self.doc.layers):
             if not layer.visible or (self.for_table and (layer.dm_only or layer.kind == "notes")):
                 continue
+            if layer.kind == "objects":
+                self.objects(canvas, layer)
+                continue
             for ii, item in enumerate(layer.items):
                 seed = _seed(self.doc.seed, layer.id, ii)
                 if layer.kind == "terrain":
@@ -331,8 +443,7 @@ class Renderer:
                     self.path(canvas, item, seed)
                 elif layer.kind == "structures":
                     self.room(canvas, item, seed, dm=not self.for_table)
-                elif layer.kind == "objects":
-                    self.stamp(canvas, item, seed)
+
                 elif layer.kind == "lighting":
                     self.light(canvas, item)
                 elif layer.kind == "notes":

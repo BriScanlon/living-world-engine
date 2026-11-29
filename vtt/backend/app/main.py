@@ -498,6 +498,70 @@ async def studio_pack_reroll(pack_id: str, name: str, index: int) -> dict:
     return {"job": await svc.jobs.submit("studio_pack", {"pack": pack_id, "only": [[name, index]]})}
 
 
+MAX_PACK_ZIP = 4 * 1024 ** 3
+
+
+@app.post("/api/studio/packs/import")
+async def studio_pack_import(file: UploadFile = File(...), title: str = Form(""),
+                             px_per_square: float = Form(200.0)) -> dict:
+    """A zip of bought or downloaded pictures as a pack (#79): opaque ones become grounds, transparent ones objects or
+    clutter, sized in squares by ``px_per_square`` (the maker's stated scale)."""
+    from .studio import importer, packs
+    name = Path(file.filename or "pack.zip").name
+    if Path(name).suffix.lower() != ".zip":
+        raise HTTPException(400, "Upload a .zip of pictures")
+    dest = settings.uploads_dir / f"pack-{flows.new_id()}.zip"
+    size = 0
+    try:
+        with dest.open("wb") as fh:
+            while chunk := await file.read(4 * 1024 * 1024):
+                size += len(chunk)
+                if size > MAX_PACK_ZIP:
+                    raise HTTPException(413, "The zip is larger than 4 GB")
+                fh.write(chunk)
+        try:
+            m = await asyncio.to_thread(importer.import_zip, dest, title.strip() or Path(name).stem, px_per_square)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    finally:
+        dest.unlink(missing_ok=True)
+    summary = packs.summary(m)
+    await svc.hub.broadcast({"type": "studio_pack", "pack": summary}, role="dm")
+    return {"pack": summary, "skipped": m.get("skipped", [])}
+
+
+class PackReroll(BaseModel):
+    items: list[tuple[str, int]] = Field(default_factory=list, max_length=500)
+    flagged: bool = False  # every picture the cut-out check flags (not the ones kept)
+
+
+@app.post("/api/studio/packs/{pack_id}/audit")
+async def studio_pack_audit(pack_id: str) -> dict:
+    """Check every object's cut-out for key colour left behind; returns the ones that aren't clean."""
+    from .studio import packs
+    _pack_or_404(pack_id)
+    flagged = await asyncio.to_thread(packs.audit, pack_id)
+    return {"flagged": [list(f) for f in flagged]}
+
+
+@app.post("/api/studio/packs/{pack_id}/reroll")
+async def studio_pack_reroll_many(pack_id: str, body: PackReroll) -> dict:
+    """Throw several pictures away (or every flagged one) and paint new ones in one job."""
+    from .studio import packs
+    _pack_or_404(pack_id)
+    items = [tuple(i) for i in body.items]
+    if body.flagged:
+        items += [f for f in await asyncio.to_thread(packs.audit, pack_id) if f not in items]
+    if not items:
+        return {"job": None, "items": []}
+    try:
+        packs.reroll_many(pack_id, items)
+    except KeyError as e:
+        raise HTTPException(400, str(e)) from e
+    job = await svc.jobs.submit("studio_pack", {"pack": pack_id, "only": [list(i) for i in items]})
+    return {"job": job, "items": [list(i) for i in items]}
+
+
 @app.delete("/api/studio/packs/{pack_id}")
 async def studio_pack_delete(pack_id: str) -> dict:
     from .studio import packs
