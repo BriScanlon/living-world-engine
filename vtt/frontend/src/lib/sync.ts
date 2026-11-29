@@ -22,6 +22,7 @@ export function useTableSync(role: Role) {
   const [connected, setConnected] = useState(false)
   const [jobs, setJobs] = useState<Job[]>([])
   const [libraryVersion, setLibraryVersion] = useState(0)
+  const [packsVersion, setPacksVersion] = useState(0)
   const [scene, setScene] = useState<Scene | null>(null)
   const [log, setLog] = useState<LogEntry[]>([])
   const [tokens, setTokens] = useState<Token[]>([])
@@ -107,6 +108,10 @@ export function useTableSync(role: Role) {
           case 'library_changed':
             setLibraryVersion((v) => v + 1)
             break
+          case 'studio_pack':
+            setPacksVersion((v) => v + 1)
+            toast(`Pack “${msg.pack?.title ?? ''}” painted: ready to review`, 'success')
+            break
           case 'toast':
             toast(msg.message, msg.level ?? 'info')
             break
@@ -159,7 +164,7 @@ export function useTableSync(role: Role) {
     [fog, send],
   )
 
-  return { state, connected, send, patch, fog, fogMeta, sendFogOp, jobs, libraryVersion, scene, log, tokens, toasts, toast }
+  return { state, connected, send, patch, fog, fogMeta, sendFogOp, jobs, libraryVersion, packsVersion, scene, log, tokens, toasts, toast }
 }
 
 function deepMerge<T>(base: T, patch: any): T {

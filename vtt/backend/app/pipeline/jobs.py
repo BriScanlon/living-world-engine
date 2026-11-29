@@ -20,6 +20,7 @@ STAGE_LABELS = {
     "prompting": "Prompting",
     "base_map": "Generating Base Map",
     "animating": "Animating Loop",
+    "painting": "Painting Asset Pack",
     "saving": "Saving",
     "done": "Done",
     "error": "Failed",
@@ -95,6 +96,16 @@ class JobManager:
                 await self._publish(job)
 
         p = job["input"]
+        if job["kind"] == "studio_pack":  # Map Studio asset pack (#78): paints into the pack, not the library
+            from ..studio import packs
+            only = [(str(n), int(i)) for n, i in p.get("only") or []] or None
+            done = await packs.paint(p["pack"], report, only)
+            c = done["counts"]
+            job.update(status="done", stage="done", progress=1.0,
+                       message=f"Pack '{done['title']}': {c['pending']} to review, {c['kept']} kept")
+            await self._publish(job)
+            await self.hub.broadcast({"type": "studio_pack", "pack": done}, role="dm")
+            return
         if job["kind"] == "generate":
             asset = await flows.generate_map(
                 self.db, description=p["description"], style=p.get("style", ""), report=report,

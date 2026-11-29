@@ -204,6 +204,18 @@ with walls and doors cut from the nearest segment; `for_table` drops DM-only lay
 `/api/studio...` in `main.py`. Exit test: `tests/test_studio.py::test_squares_land_exactly_on_the_pixels`. Frontend:
 `lib/mapView.gridFor` anchors a square grid to a `studio:`-tagged map shown at `mode: "scale"` (TablePage, FogEditor).
 
+Asset packs (#78, `studio/packs.py`): `THEMES` (materials: what; objects/decals: what, size in squares, turnable),
+`create` writes `DATA_DIR/studio/packs/<id>/manifest.json` (assets -> variants with seed, status pending/kept/rejected,
+file, thumb), `paint` (job kind `studio_pack` in `pipeline/jobs.py`; ComfyUI `flux_graph` with
+`settings.flux_checkpoint`, objects on a magenta key cut by `key_out`: corner hue + darker purple shadows, flood-filled
+from the border; mock: `_mock_picture` from the code art) merges into the manifest after each picture under `_lock`.
+`art(pack)` (lru by manifest mtime) = painted, not rejected variants; the renderer uses it when `Document.pack` is set:
+`texture` -> `bombed` (seeded texture bombing of patches from anywhere in the pictures, colour-pulled, ragged soft
+masks; `KEEP_DIRECTION` half-turns only), `stamp` -> `object_image` (size in squares, seeded variant/turn/size;
+decals cast no shadow). Settings `STUDIO_MOCK` (follows `MOCK_AI_PIPELINE`), `FLUX_CHECKPOINT`. Routes
+`/api/studio/themes|packs...` are declared before `/api/studio/{doc_id}`. DM panel `dm/StudioPacks.tsx` (panel id
+`packs`; sync message `studio_pack` bumps `packsVersion`).
+
 ## The forecast pipeline (simulation/engine.py)
 
 `fork_canon -> apply_session_delta -> [select_active_agents -> run_agent_turns -> world_arbiter -> propagate_rumors]
@@ -272,7 +284,7 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 ```bash
 docker compose up --build                       # everything, mock mode, Greywater + the demo region on first start
 cd backend && python -m pytest -q               # 113 tests; needs TerminusDB on :6363 (integration ones skip otherwise)
-cd vtt/backend && python -m pytest -q           # 18 tests, self-contained (temp DATA_DIR, mock pipeline)
+cd vtt/backend && python -m pytest -q           # 23 tests, self-contained (temp DATA_DIR, mock pipeline)
 cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; `npm run build` for the VTT dist
 ```
 

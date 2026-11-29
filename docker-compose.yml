@@ -76,6 +76,9 @@ services:
       COMFY_IMAGE_WORKFLOW: ${VTT_COMFY_IMAGE_WORKFLOW:-flux_battlemap.json}
       COMFY_VIDEO_WORKFLOW: ${VTT_COMFY_VIDEO_WORKFLOW:-wan21_flf2v_loop.json}
       COMFY_TIMEOUT_S: ${VTT_COMFY_TIMEOUT_S:-1800}
+      # Map Studio asset packs: false paints them on the GPU even while the rest of the AI pipeline is mocked
+      STUDIO_MOCK: ${VTT_STUDIO_MOCK:-${VTT_MOCK_AI_PIPELINE:-true}}
+      FLUX_CHECKPOINT: ${VTT_FLUX_CHECKPOINT:-flux1-dev-fp8.safetensors}
       WATCH_INBOX: ${VTT_WATCH_INBOX:-true}
       INBOX_POLLING: ${VTT_INBOX_POLLING:-true}
       DEFAULT_HEX_PX: ${VTT_DEFAULT_HEX_PX:-91.8}

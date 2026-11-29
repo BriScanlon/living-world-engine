@@ -9,6 +9,7 @@ import { Jobs } from './Jobs'
 import { Library } from './Library'
 import { WorldPanel } from './WorldPanel'
 import { SessionLog } from './SessionLog'
+import { StudioPacks } from './StudioPacks'
 import { useNaturalSize } from '../lib/mapView'
 import { CalibrationControls, DisplayControls, FxControls, GridControls, MapScaleControls } from './TableControls'
 import { ArrangeProvider, ZoneView } from './Arrange'
@@ -92,6 +93,8 @@ export function DmPage() {
         return <WorldPanel scene={sync.scene} send={sync.send} tokens={sync.tokens} hasMap={!!state.map} />
       case 'sessionLog':
         return <SessionLog entries={sync.log} toast={toast} />
+      case 'packs':
+        return <StudioPacks version={sync.packsVersion} jobs={sync.jobs} toast={toast} />
     }
   }
 

@@ -86,6 +86,8 @@ class Renderer:
         self.H = max(1, int(round(doc.squares_h * self.pps)))
         self.masks = masks or (lambda _id: None)
         self._tiles: dict[str, Image.Image] = {}
+        from . import packs
+        self.pack = packs.art(doc.pack)  # the document's asset pack (#78): its art wins over the code-drawn art
 
     # -- helpers
     def px(self, p) -> tuple[float, float]:
@@ -93,7 +95,13 @@ class Renderer:
 
     def texture(self, name: str) -> Image.Image:
         if name not in self._tiles:
-            self._tiles[name] = materials.tiled(name, (self.W, self.H), max(1, int(round(self.pps))), self.data_dir)
+            entry = self.pack.get(name)
+            if entry and entry["kind"] == "material":
+                from . import packs
+                self._tiles[name] = packs.bombed(entry["files"], (self.W, self.H), self.pps, _seed(self.doc.seed, name),
+                                                 keep_direction=name in packs.KEEP_DIRECTION)
+            else:
+                self._tiles[name] = materials.tiled(name, (self.W, self.H), max(1, int(round(self.pps))), self.data_dir)
         return self._tiles[name]
 
     def _box(self, xs, ys, pad: float) -> tuple[int, int, int, int]:
@@ -261,7 +269,12 @@ class Renderer:
             d.polygon(q, fill=colour, outline=(34, 28, 22, 255))
 
     def stamp(self, canvas, item, seed: int):
-        img = stamps.draw(item.asset, max(4, int(round(self.pps))), item.seed or seed)
+        entry = self.pack.get(item.asset)
+        if entry and entry["kind"] != "material":
+            from . import packs
+            img = packs.object_image(entry, self.pps, item.seed or seed)
+        else:
+            img = stamps.draw(item.asset, max(4, int(round(self.pps))), item.seed or seed)
         if item.scale != 1:
             img = img.resize((max(1, int(img.width * item.scale)), max(1, int(img.height * item.scale))), Image.LANCZOS)
         if item.flip:
@@ -272,7 +285,7 @@ class Renderer:
             tint = Image.new("RGBA", img.size, _hex(item.tint) + (255,))
             img = Image.composite(ImageChops.multiply(img, tint), img, img.getchannel("A"))
         x, y = self.px((item.x, item.y))
-        if item.shadow:
+        if item.shadow and not (entry and entry["kind"] == "decal"):  # decals lie flat: no shadow
             sh, (ox, oy) = stamps.shadow(img, max(4, int(round(self.pps))))
             canvas.paste(sh, (int(x - img.width / 2 + ox), int(y - img.height / 2 + oy)), sh)
         canvas.paste(img, (int(x - img.width / 2), int(y - img.height / 2)), img)

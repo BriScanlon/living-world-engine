@@ -414,6 +414,111 @@ def _studio_row(doc_id: str) -> dict[str, Any]:
     return row
 
 
+class PackCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+    theme: str = "temperate"
+    variants: dict[str, int] = Field(default_factory=dict)  # material / object / decal -> how many of each
+    only: list[str] = Field(default_factory=list, max_length=200)  # just these assets of the theme
+    paint: bool = True
+
+
+class PackStatus(BaseModel):
+    status: str
+
+
+def _pack_or_404(pack_id: str) -> dict[str, Any]:
+    from .studio import packs
+    try:
+        m = packs.load(pack_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    if not m:
+        raise HTTPException(404, "No such pack")
+    return m
+
+
+@app.get("/api/studio/themes")
+async def studio_themes() -> list[dict]:
+    """The themes a pack can be made from (#78), with how many materials, objects and decals each has."""
+    from .studio import packs
+    return packs.themes()
+
+
+@app.get("/api/studio/packs")
+async def studio_packs() -> list[dict]:
+    from .studio import packs
+    return packs.list_packs()
+
+
+@app.post("/api/studio/packs")
+async def studio_pack_create(body: PackCreate) -> dict:
+    """A new asset pack from a theme; ``paint`` queues the GPU job that paints it (one picture per variant)."""
+    from .studio import packs
+    try:
+        m = packs.create(body.title, body.theme, body.variants, body.only or None)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    job = await svc.jobs.submit("studio_pack", {"pack": m["id"]}) if body.paint else None
+    return {"pack": packs.summary(m), "job": job}
+
+
+@app.get("/api/studio/packs/{pack_id}")
+async def studio_pack_get(pack_id: str) -> dict:
+    return _pack_or_404(pack_id)
+
+
+@app.post("/api/studio/packs/{pack_id}/paint")
+async def studio_pack_paint(pack_id: str) -> dict:
+    """Paint whatever the pack has no picture for yet (after re-rolls, or a stopped job)."""
+    _pack_or_404(pack_id)
+    return {"job": await svc.jobs.submit("studio_pack", {"pack": pack_id})}
+
+
+@app.put("/api/studio/packs/{pack_id}/assets/{name}/{index}")
+async def studio_pack_status(pack_id: str, name: str, index: int, body: PackStatus) -> dict:
+    """Keep or reject a variant (rejected ones are never drawn), or put it back to pending."""
+    from .studio import packs
+    _pack_or_404(pack_id)
+    try:
+        packs.set_status(pack_id, name, index, body.status)
+    except (KeyError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
+
+
+@app.post("/api/studio/packs/{pack_id}/assets/{name}/{index}/reroll")
+async def studio_pack_reroll(pack_id: str, name: str, index: int) -> dict:
+    """Throw a variant away and paint a new one."""
+    from .studio import packs
+    _pack_or_404(pack_id)
+    try:
+        packs.reroll(pack_id, name, index)
+    except KeyError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"job": await svc.jobs.submit("studio_pack", {"pack": pack_id, "only": [[name, index]]})}
+
+
+@app.delete("/api/studio/packs/{pack_id}")
+async def studio_pack_delete(pack_id: str) -> dict:
+    from .studio import packs
+    _pack_or_404(pack_id)
+    packs.delete(pack_id)
+    return {"ok": True}
+
+
+@app.get("/api/studio/packs/{pack_id}/files/{rel:path}")
+async def studio_pack_file(pack_id: str, rel: str):
+    from .studio import packs
+    _pack_or_404(pack_id)
+    try:
+        p = packs.file_path(pack_id, rel)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    if not p.is_file():
+        raise HTTPException(404, "No such file")
+    return FileResponse(p, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/api/studio/catalogue")
 async def studio_catalogue() -> dict:
     """What a Studio map can be made of: materials, stamps, layer kinds, path styles, doors, light."""

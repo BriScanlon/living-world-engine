@@ -179,6 +179,36 @@ grid gets the grid anchored to its corner (on the table and the DM preview), so 
 squares however it is panned; the grid's own offset is still there for other maps. Any layer can be `dm_only`: in the DM's preview,
 never on the table. Materials are seamless 512 px tiles made once and cached under `DATA_DIR/studio/materials`.
 
+### Asset packs (#78)
+
+The Studio's real art is a **pack**, painted once on the GPU and reused by every map, so a map still renders in
+seconds with no GPU. *Map Studio Packs* on `/dm`: pick a theme and *Make pack*. The GPU queue (the same one as the AI
+maps) paints every picture through ComfyUI and Flux, about 25-60 s each. The starter *Temperate wilds* theme is 13
+grounds, 32 objects and 12 kinds of clutter, about 160 pictures, so roughly one to two hours, best left running.
+
+* **Grounds** (meadow, dirt, flagstone...) are large pictures that needn't tile: the renderer blends overlapping
+  patches cut from anywhere in them, turned and flipped at random (planks and coursed stone only by half-turns), with
+  soft, ragged, colour-matched edges.
+* **Objects and clutter** are painted top-down on a flat key colour and cut out by that colour's hue (shadows
+  included). Each has a size in squares and whether it may turn freely; every copy on a map is a little different.
+* **Review** them as they arrive: ✓ keep, ✕ reject (never drawn), ↻ re-roll (paint a new one). *Paint missing* paints
+  whatever has no picture yet.
+
+A document uses a pack with `"pack": "<pack id>"`: its art wins where it has it, the code-drawn art fills in the rest.
+Packs live in `DATA_DIR/studio/packs/<id>/` (`manifest.json`, the pictures, thumbnails). `VTT_STUDIO_MOCK=false`
+paints packs on the GPU while the rest of the AI pipeline stays mocked (it follows `VTT_MOCK_AI_PIPELINE` when
+empty); `VTT_FLUX_CHECKPOINT` is the Flux file in ComfyUI's `models/checkpoints`. Mocked, packs are made from the
+code-drawn art in seconds.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/studio/themes` · `/api/studio/packs` | themes; packs with how many pictures are kept / to review / rejected / still to paint |
+| POST | `/api/studio/packs` | `{title, theme, variants?, only?, paint?}`: a new pack, and the GPU job painting it |
+| GET · DELETE | `/api/studio/packs/{id}` | a pack's manifest; delete it |
+| POST | `/api/studio/packs/{id}/paint` | paint whatever has no picture yet |
+| PUT · POST | `/api/studio/packs/{id}/assets/{name}/{i}` (`{status}`) · `.../reroll` | keep / reject / pending; throw one away and paint a new one |
+| GET | `/api/studio/packs/{id}/files/{path}` | a pack's picture or thumbnail |
+
 | Method | Path | |
 |---|---|---|
 | GET | `/api/studio/catalogue` | materials, stamps, layer kinds, path styles, door kinds |
@@ -284,7 +314,8 @@ backend/
     tokens.py      token validation, per-role visibility
     watcher.py     watchdog inbox watcher
     media.py       thumbnails + procedural mock maps/tokens
-    studio/        Map Studio: document.py (the format), materials.py, stamps.py, render.py, service.py
+    studio/        Map Studio: document.py (the format), materials.py, stamps.py, render.py, service.py,
+                   packs.py (AI-made asset packs)
     pipeline/
       llm.py       OpenAI-compatible text + vision prompting
       comfy.py     ComfyUI client + workflow param injection

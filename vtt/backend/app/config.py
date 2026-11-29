@@ -54,6 +54,9 @@ class Settings:
     watch_inbox: bool
     inbox_polling: bool
     default_hex_px: float
+    # Map Studio asset packs (#78): painted on the GPU (ComfyUI + Flux) unless mocked; follows `mock` when unset
+    studio_mock: bool
+    flux_checkpoint: str
 
     # --- derived folders (all under DATA_DIR) ---
     @property
@@ -116,6 +119,8 @@ def load_settings() -> Settings:
         watch_inbox=_bool("WATCH_INBOX", True),
         inbox_polling=_bool("INBOX_POLLING", False),
         default_hex_px=_float("DEFAULT_HEX_PX", 91.8),
+        studio_mock=_bool("STUDIO_MOCK", _bool("MOCK_AI_PIPELINE", True)),
+        flux_checkpoint=os.environ.get("FLUX_CHECKPOINT", "flux1-dev-fp8.safetensors"),
     )
 
 
