@@ -34,7 +34,15 @@ from ..config import settings
 
 Report = Callable[[str, float, str], Awaitable[None]]
 STYLE = ("hand-painted fantasy battle map asset, highly detailed, rich texture, soft even daylight from the top left")
-KEY = "a solid flat pure magenta (#ff00ff) background"
+# the colour an object is painted on, to be cut out of: magenta for plants, green for everything else (pale wood,
+# linen, stone and red things came out too near magenta: beds and chairs lost pieces, a well kept a pink pool)
+KEYS = {"magenta": "a solid flat pure magenta (#ff00ff) background",
+        "green": "a solid flat pure chroma-key green (#00ff00) background"}
+KEY = KEYS["magenta"]
+PLANT_WORDS = ("tree", "bush", "fern", "grass", "tuft", "reed", "moss", "flower", "hay", "log", "stump")
+TOP_DOWN = ("seen from directly overhead, orthographic top-down view with the camera pointing straight down at the "
+            "ground, not isometric, not perspective, no horizon")
+TRIES = 3  # pictures painted for one variant before keeping the best cut-out
 PACK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 ASSET = re.compile(r"^[a-z0-9_.-]{1,48}$")
 
@@ -84,8 +92,9 @@ THEMES: dict[str, dict[str, Any]] = {
             "well": ("a single round stone well", 1.4, False),
             "campfire": ("a single campfire in a ring of stones, glowing embers", 1.0, True),
             "haystack": ("a single round haystack", 1.6, True),
-            "statue": ("a single weathered stone statue of a hooded figure", 1.2, False),
-            "gravestone": ("a single old gravestone", 0.7, False),
+            "statue": ("a single weathered stone statue of a hooded figure on a square plinth, only the top of "
+                       "its hood, its shoulders and the plinth visible from above", 1.2, False),
+            "gravestone": ("a single old stone grave slab lying flat on the ground", 0.7, False),
             "anvil": ("a single blacksmith's anvil", 0.7, False),
             "bookshelf": ("a single tall wooden bookshelf full of books", 1.8, False),
             "rug": ("a single woven red rug with a border pattern", 2.4, False),
@@ -95,7 +104,7 @@ THEMES: dict[str, dict[str, Any]] = {
         "decals": {
             "decal.pebbles": ("a small scatter of grey and brown pebbles", 0.8, True),
             "decal.leaves": ("a small scatter of fallen autumn leaves", 1.0, True),
-            "decal.tufts": ("a small clump of tall green grass tufts", 0.6, True),
+            "decal.tufts": ("a few separate tufts of long grass blades splaying outward, sparse, see-through", 0.6, True),
             "decal.reeds": ("a small clump of green reeds and cattails", 0.9, True),
             "decal.flowers": ("a small patch of wildflowers", 0.7, True),
             "decal.mushrooms": ("a small cluster of brown mushrooms", 0.5, True),
@@ -105,6 +114,45 @@ THEMES: dict[str, dict[str, Any]] = {
             "decal.moss": ("a small patch of green moss", 0.8, True),
             "decal.twigs": ("a few scattered twigs and sticks", 0.8, True),
             "decal.blood": ("a dark red bloodstain splatter", 0.8, True),
+        },
+    },
+    "camps_taverns": {
+        "title": "Camps and taverns",
+        "materials": {
+            "tavern_floor": "worn dark tavern floorboards, wide oak planks, scuffs, spilled ale stains",
+            "tavern_flagstone": "warm brown and grey tavern flagstones, worn smooth, set in dark mortar",
+            "cobbled_yard": "a cobbled inn yard, rounded grey and brown cobbles with straw and mud between them",
+            "trampled_earth": "trampled bare earth of a camp, boot prints, flattened grass at the edges, ash flecks",
+            "straw": "loose golden straw spread over a stable floor",
+            "hearth_stone": "soot-blackened hearth stone slabs with ash and embers",
+        },
+        "objects": {
+            "tent.small": ("a single small canvas ridge tent for two, guy ropes pegged out", 2.2, True),
+            "tent.large": ("a single large round canvas pavilion tent, conical roof, guy ropes", 3.6, True),
+            "bedroll": ("a single rolled-out bedroll, wool blanket on a leather mat", 1.0, True),
+            "spit": ("a single cooking spit over a fire, a pot hanging from a tripod", 1.2, True),
+            "weapon_rack": ("a single wooden weapon rack with spears and swords", 1.4, False),
+            "hitching_post": ("a single wooden hitching post with a trough", 1.6, False),
+            "bar_counter": ("a single long wooden bar counter with tankards on it", 3.6, False),
+            "keg": ("a single wooden ale keg lying on its side on a stand", 0.9, False),
+            "hearth": ("a single stone fireplace hearth with a burning log fire", 2.2, False),
+            "bench.tavern": ("a single long wooden tavern bench", 2.0, False),
+            "stool": ("a single round wooden stool", 0.5, True),
+            "table.tavern": ("a single square wooden tavern table with tankards and plates", 1.4, False),
+            "shelf.bottles": ("a single wooden shelf of glass bottles and jars", 1.8, False),
+            "crate.open": ("a single open wooden crate full of apples", 0.9, False),
+            "woodpile": ("a single stack of split firewood logs", 1.4, False),
+            "wagon": ("a single covered wagon with a canvas top", 3.2, False),
+            "cauldron": ("a single black iron cauldron", 0.8, True),
+            "chest.small": ("a single small wooden travel chest", 0.8, False),
+        },
+        "decals": {
+            "decal.ash": ("a scatter of grey ash and charcoal", 0.9, True),
+            "decal.straw": ("a few scattered wisps of straw", 0.8, True),
+            "decal.spill": ("a spilled puddle of ale with a dropped tankard", 0.8, True),
+            "decal.footprints": ("a few muddy boot prints", 0.9, True),
+            "decal.crumbs": ("scattered bread crumbs and a gnawed bone", 0.6, True),
+            "decal.coins": ("a few scattered copper and silver coins", 0.4, True),
         },
     },
 }
@@ -172,7 +220,8 @@ def create(title: str, theme: str = "temperate", variants: dict[str, int] | None
         assets[name] = {"kind": "material", "what": what, "turn": True, "size": 3.2}
     for kind in ("objects", "decals"):
         for name, (what, size, turn) in th[kind].items():
-            assets[name] = {"kind": kind[:-1], "what": what, "size": size, "turn": turn}
+            assets[name] = {"kind": kind[:-1], "what": what, "size": size, "turn": turn,
+                            "key": key_for(name, {"what": what})}
     if only:
         assets = {k: v for k, v in assets.items() if k in set(only)}
     for a in assets.values():
@@ -199,18 +248,54 @@ def set_status(pack_id: str, name: str, index: int, status: str) -> dict[str, An
 
 def reroll(pack_id: str, name: str, index: int) -> dict[str, Any]:
     """Throw a variant away and give it a new seed: the next paint job paints it again."""
+    return reroll_many(pack_id, [(name, index)])
+
+
+def reroll_many(pack_id: str, items: list[tuple[str, int]]) -> dict[str, Any]:
     with _lock:
         m = load(pack_id)
-        if not m or name not in m["assets"] or not 0 <= index < len(m["assets"][name]["variants"]):
-            raise KeyError(f"{pack_id}/{name}/{index}")
-        v = m["assets"][name]["variants"][index]
-        for key in ("file", "thumb"):
-            if v.get(key):
-                (pack_dir(pack_id) / v[key]).unlink(missing_ok=True)
-        v.update(seed=random.randrange(1 << 31), status="pending", file=None, thumb=None)
+        for name, index in items:
+            if not m or name not in m["assets"] or not 0 <= index < len(m["assets"][name]["variants"]):
+                raise KeyError(f"{pack_id}/{name}/{index}")
+        theme = THEMES.get(m.get("theme"), {})
+        for name, index in items:
+            a = m["assets"][name]
+            current = theme.get(a["kind"] + "s", {}).get(name)  # the theme's wording may have improved since
+            if current:
+                a["what"] = current if isinstance(current, str) else current[0]
+                if a["kind"] != "material":
+                    a["key"] = key_for(name, a)
+            v = a["variants"][index]
+            for key in ("file", "thumb"):
+                if v.get(key):
+                    (pack_dir(pack_id) / v[key]).unlink(missing_ok=True)
+            v.update(seed=random.randrange(1 << 31), status="pending", file=None, thumb=None, quality=None)
         save(m)
     _art.cache_clear()
     return m
+
+
+def audit(pack_id: str) -> list[tuple[str, int]]:
+    """Check every painted object's cut-out (``quality``), store the result, and return the ones not clean (only
+    those still pending review: kept and rejected are the DM's call). Older pictures, painted before keys were chosen per asset, were magenta."""
+    flagged = []
+    with _lock:
+        m = load(pack_id)
+        if not m:
+            raise KeyError(pack_id)
+        for name, a in m["assets"].items():
+            if a["kind"] == "material" or a.get("imported"):  # bought art has no key colour to check
+                continue
+            for i, v in enumerate(a["variants"]):
+                if not v.get("file"):
+                    continue
+                if (v.get("quality") or {}).get("check") != 2:  # never checked, or by the first (looser) check
+                    v["quality"] = quality(_picture(pack_dir(pack_id) / v["file"], "RGBA"), None,
+                                           _KEY_RGB[v.get("key") or "magenta"])
+                if not v["quality"]["ok"] and v["status"] == "pending":  # kept and rejected are the DM's call
+                    flagged.append((name, i))
+        save(m)
+    return flagged
 
 
 def delete(pack_id: str) -> None:
@@ -229,13 +314,19 @@ def file_path(pack_id: str, rel: str) -> Path:
 
 # --- painting -----------------------------------------------------------------------------------------------------
 
-def prompt_for(asset: dict[str, Any]) -> str:
+def key_for(name: str, asset: dict[str, Any]) -> str:
+    """The key colour an object is painted on: magenta for plants (green would eat them), green for the rest."""
+    words = f"{name} {asset.get('what', '')}".lower()
+    return "magenta" if any(w in words for w in PLANT_WORDS) else "green"
+
+
+def prompt_for(asset: dict[str, Any], key: str = "magenta") -> str:
     if asset["kind"] == "material":
         return (f"a flat uniform surface texture filling the entire image edge to edge, {asset['what']}, like a "
                 f"photograph of the ground taken straight down, no border, no frame, no vignette, no path, no objects, "
                 f"{STYLE}")
-    return (f"{asset['what']}, viewed from straight above, true top-down view, not isometric, not perspective, "
-            f"centered, isolated on {KEY}, game asset, {STYLE}")
+    return (f"{asset['what']}, {TOP_DOWN}, centered with space around it, isolated on {KEYS[key]}, game asset, "
+            f"{STYLE}")
 
 
 def flux_graph(prompt: str, size: int, seed: int) -> dict[str, Any]:
@@ -261,6 +352,37 @@ def _hsv(a: np.ndarray):
     return h, d / (mx + 1e-9), mx
 
 
+def _keyish(a: np.ndarray, key_rgb: np.ndarray) -> np.ndarray:
+    """Pixels whose colour leans the same way as the key's (chroma direction), however dark."""
+    kc = key_rgb - key_rgb.mean()
+    pc = a - a.mean(axis=-1, keepdims=True)
+    dot = (pc * kc).sum(-1)
+    return (dot > 0.45 * np.linalg.norm(pc, axis=-1) * np.linalg.norm(kc) + 1e-6) & (np.linalg.norm(pc, axis=-1) > 10)
+
+
+def quality(cut: Image.Image, painted_px: int | None = None, key_rgb=None) -> dict[str, Any]:
+    """How clean a cut-out is: ``residue`` = share of its solid pixels still the key colour (bright and saturated),
+    ``fill`` = its share of the painted picture (near 1 means the key wasn't found). ``ok`` when both are small."""
+    a = np.asarray(cut.convert("RGBA"), np.float32)
+    solid = a[..., 3] > 200
+    n = int(solid.sum())
+    if n < 50:
+        return {"residue": 1.0, "fill": 0.0, "ok": False}
+    rgb = a[..., :3][solid]
+    key = np.asarray(key_rgb if key_rgb is not None else _KEY_RGB["magenta"], np.float32)
+    kh, _, _ = _hsv(key[None, None])
+    h, s, v = _hsv(rgb[None])
+    dh = np.abs((h - float(kh.ravel()[0]) + 180) % 360 - 180)
+    residue = float(((dh < 18) & (s > 0.45) & (v > 0.5)).mean())
+    fill = n / painted_px if painted_px else None
+    ok = residue < 0.012 and (fill is None or 0.004 < fill < 0.82)
+    return {"residue": round(residue, 4), "fill": None if fill is None else round(fill, 4), "ok": bool(ok),
+            "check": 2}
+
+
+_KEY_RGB = {"magenta": (236, 70, 150), "green": (40, 220, 60)}
+
+
 def key_out(img: Image.Image) -> Image.Image:
     """Cut an object out of its key colour: the background's hue (sampled at the corners) at any brightness, and its
     darker purple shadows, wherever they join the border; the key's tint taken off the edge. Cropped to the object."""
@@ -271,7 +393,7 @@ def key_out(img: Image.Image) -> Image.Image:
     ch, _, _ = _hsv(c[None])
     bh = float(np.degrees(np.angle(np.mean(np.exp(1j * np.radians(ch))))) % 360)
     dh = np.abs((h - bh + 180) % 360 - 180)
-    purple = (a[..., 2] > a[..., 1] + 6) & (a[..., 0] > a[..., 1] + 6)
+    purple = _keyish(a, c.mean(0))  # leaning the key's way (for magenta: purple): its darker shadows
     bgish = ((dh < 30) & (s > 0.2)) | ((dh < 75) & (v < 0.6) & (s > 0.12) & purple)
     hh, ww = bgish.shape
     bg = np.zeros_like(bgish)
@@ -330,17 +452,34 @@ async def paint(pack_id: str, report: Report, only: list[tuple[str, int]] | None
         v = asset["variants"][i]
         await report("painting", k / max(1, len(todo)), f"{name} ({i + 1}/{len(asset['variants'])}), "
                                                        f"{k + 1} of {len(todo)}" + (" [mock]" if mock else ""))
+        key = asset.get("key") or key_for(name, asset)
+        seed, q = v["seed"], None
         if mock:
-            pic = _mock_picture(name, asset, v["seed"])
+            pic = _mock_picture(name, asset, seed)
         else:
             size = 1024 if asset["kind"] == "material" else 768
-            files = await client.run(flux_graph(prompt_for(asset), size, v["seed"]), expected_s=40)
-            pic = Image.open(io.BytesIO(files[0][1])).convert("RGB")
-            if asset["kind"] != "material":
-                pic = key_out(pic)
+            best = None
+            for attempt in range(1 if asset["kind"] == "material" else TRIES):
+                s_try = v["seed"] if attempt == 0 else (v["seed"] * 1103515245 + 12345 * attempt) % (1 << 31)
+                files = await client.run(flux_graph(prompt_for(asset, key), size, s_try), expected_s=40)
+                raw = Image.open(io.BytesIO(files[0][1])).convert("RGB")
+                if asset["kind"] == "material":
+                    best = (raw, s_try, None)
+                    break
+                cut = key_out(raw)
+                # measured against the key's true colour: Flux's background is sometimes off-tint (rose, peach),
+                # and measuring against that let pink patches through
+                qq = quality(cut, size * size, _KEY_RGB[key])
+                if best is None or (qq["ok"], -qq["residue"]) > (best[2]["ok"], -best[2]["residue"]):
+                    best = (cut, s_try, qq)
+                if qq["ok"]:
+                    break
+                await report("painting", k / max(1, len(todo)), f"{name}: cut-out not clean "
+                             f"({qq['residue']:.1%} key left), painting another")
+            pic, seed, q = best
         folder = "materials" if asset["kind"] == "material" else "objects"
-        rel = f"{folder}/{name}/{i}-{v['seed']}.png"
-        thumb = f"thumbs/{name}-{i}-{v['seed']}.webp"
+        rel = f"{folder}/{name}/{i}-{seed}.png"
+        thumb = f"thumbs/{name}-{i}-{seed}.webp"
         (d / rel).parent.mkdir(parents=True, exist_ok=True)
         (d / thumb).parent.mkdir(parents=True, exist_ok=True)
         pic.save(d / rel, "PNG")
@@ -351,7 +490,8 @@ async def paint(pack_id: str, report: Report, only: list[tuple[str, int]] | None
             cur = load(pack_id) or m
             cv = cur["assets"].get(name, {}).get("variants", [])
             if i < len(cv) and cv[i]["seed"] == v["seed"]:
-                cv[i].update(file=rel, thumb=thumb, made_at=time.time(), prompt=None if mock else prompt_for(asset))
+                cv[i].update(seed=seed, file=rel, thumb=thumb, made_at=time.time(), key=key, quality=q,
+                             prompt=None if mock else prompt_for(asset, key))
                 save(cur)
             m = cur
         _art.cache_clear()
@@ -373,6 +513,15 @@ def _art(pack_id: str, stamp: float) -> dict[str, Any]:
     return out
 
 
+def art_many(pack_ids: str | list[str] | None) -> dict[str, Any]:
+    """What several packs can draw together: the first pack that has an asset wins."""
+    out: dict[str, Any] = {}
+    for pid in ([pack_ids] if isinstance(pack_ids, str) else pack_ids or []):
+        for name, entry in art(pid).items():
+            out.setdefault(name, entry)
+    return out
+
+
 def art(pack_id: str | None) -> dict[str, Any]:
     """What a pack can draw: name -> {kind, size, turn, files} (painted, not rejected variants)."""
     if not pack_id:
@@ -391,48 +540,69 @@ def _picture(path: Path, mode: str) -> Image.Image:
 
 def bombed(files: list[Path], size: tuple[int, int], pps: float, seed: int, keep_direction: bool = False,
            patch_squares: float = 3.2) -> Image.Image:
-    """A material over ``size``: overlapping patches cut from anywhere in its pictures, turned (freely, or only by
-    half-turns for boards and coursed stone), flipped and placed at random, each pulled towards the material's mean
-    colour and blended with a soft, ragged edge, over a smear of that colour. No seams, no visible repeat."""
+    """A material over ``size`` by texture bombing: patches cut from anywhere in its pictures, turned (freely, or only
+    by half-turns for boards and coursed stone), flipped and placed at random. Only each patch's *detail* (the
+    picture less its blurred self) is blended, with a variance-preserving weighting so detail stays crisp where
+    patches overlap; the broad colour is the material's own, varied gently over the map by noise in squares. So
+    there is no seam, no blotch where a darker patch lands, and no visible repeat."""
     W, H = size
     P = max(16, int(patch_squares * pps))
     r = random.Random(seed)
     srcs = [_picture(f, "RGB") for f in files]
-    mean = np.mean([np.asarray(s.resize((16, 16), Image.BOX), np.float32).reshape(-1, 3).mean(0) for s in srcs], axis=0)
-    out = Image.new("RGB", (W, H), tuple(int(c) for c in mean))
-    smear = srcs[0].resize((8, 8), Image.BOX).resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(P * 0.3))
-    out = Image.blend(out, smear, 0.6)
+    means = np.array([np.asarray(s.resize((32, 32), Image.BOX), np.float32).reshape(-1, 3).mean(0) for s in srcs])
+    mean = means.mean(0)
+    blur = max(2.0, P * 0.12)
     pieces = []
-    for _ in range(16):
+    for _ in range(18):
         s = r.choice(srcs)
         cs = int(min(s.size) * r.uniform(0.38, 0.5))
         x, y = r.randint(0, s.width - cs), r.randint(0, s.height - cs)
-        piece = np.asarray(s.crop((x, y, x + cs, y + cs)).resize((P, P), Image.LANCZOS), np.float32)
-        piece = piece + (mean - piece.reshape(-1, 3).mean(0)) * 0.55  # nearer the material's own colour: no blotches
-        pieces.append(Image.fromarray(np.clip(piece, 0, 255).astype(np.uint8)))
-    m = Image.new("L", (P, P), 0)
-    ImageDraw.Draw(m).ellipse([P * 0.06, P * 0.06, P * 0.94, P * 0.94], fill=255)
-    n = P // 5 + 1  # seeded noise (PIL's effect_noise isn't: the same map must give the same picture)
-    noise = Image.fromarray((np.random.default_rng(r.randrange(1 << 30)).normal(128, 90, (n, n)).clip(0, 255))
-                            .astype(np.uint8)).resize((P, P), Image.BICUBIC)
-    m = Image.fromarray(np.clip(np.asarray(m, np.float32) * (0.7 + np.asarray(noise, np.float32) / 380), 0, 255)
-                        .astype(np.uint8)).filter(ImageFilter.GaussianBlur(P * 0.1))
-    step = int(P * 0.5)
+        piece = s.crop((x, y, x + cs, y + cs)).resize((P, P), Image.LANCZOS)
+        pieces.append((piece, piece.filter(ImageFilter.GaussianBlur(blur))))
+    yy, xx = (np.mgrid[0:P, 0:P].astype(np.float32) - (P - 1) / 2) / (P / 2)
+    rr = np.hypot(xx, yy)
+    n = P // 6 + 1  # seeded noise (PIL's effect_noise isn't: the same map must give the same picture)
+    wob = np.asarray(Image.fromarray((np.random.default_rng(r.randrange(1 << 30)).normal(128, 70, (n, n))
+                                      .clip(0, 255)).astype(np.uint8)).resize((P, P), Image.BICUBIC), np.float32)
+    w0 = np.clip(1 - rr * (0.95 + (wob - 128) / 900), 0, 1) ** 1.5
+    wimg = Image.fromarray((w0 * 255).astype(np.uint8))
+    acc = np.zeros((H, W, 3), np.float32)  # sum of w * detail
+    wsum = np.zeros((H, W), np.float32)
+    w2sum = np.zeros((H, W), np.float32)
+    step = max(4, int(P * 0.38))
     for y in range(-P // 2, H + P // 2, step):
         for x in range(-P // 2, W + P // 2, step):
-            p = r.choice(pieces)
+            piece, low = r.choice(pieces)
             if keep_direction:
-                p = p.rotate(r.choice([0, 180]))
-                mm = m
+                ang = r.choice([0, 180])
+                ww = wimg.rotate(ang)
             else:
                 ang = r.uniform(0, 360)
-                p = p.rotate(ang, resample=Image.BICUBIC)
-                mm = m.rotate(ang, resample=Image.BICUBIC)
-                if r.random() < 0.5:
-                    p, mm = p.transpose(Image.FLIP_LEFT_RIGHT), mm.transpose(Image.FLIP_LEFT_RIGHT)
-            jx, jy = int(x + r.uniform(-0.25, 0.25) * step), int(y + r.uniform(-0.25, 0.25) * step)
-            out.paste(p, (jx, jy), mm)
-    return out
+                ww = wimg.rotate(ang, resample=Image.BILINEAR)
+            p, lo = piece.rotate(ang, resample=Image.BICUBIC), low.rotate(ang, resample=Image.BICUBIC)
+            if not keep_direction and r.random() < 0.5:
+                p, lo, ww = (im.transpose(Image.FLIP_LEFT_RIGHT) for im in (p, lo, ww))
+            jx = int(x + r.uniform(-0.3, 0.3) * step)
+            jy = int(y + r.uniform(-0.3, 0.3) * step)
+            ax0, ay0, ax1, ay1 = max(0, jx), max(0, jy), min(W, jx + P), min(H, jy + P)
+            if ax1 <= ax0 or ay1 <= ay0:
+                continue
+            sl = (slice(ay0 - jy, ay1 - jy), slice(ax0 - jx, ax1 - jx))
+            detail = np.asarray(p, np.float32)[sl] - np.asarray(lo, np.float32)[sl]
+            w = np.asarray(ww, np.float32)[sl] / 255.0
+            acc[ay0:ay1, ax0:ax1] += detail * w[..., None]
+            wsum[ay0:ay1, ax0:ax1] += w
+            w2sum[ay0:ay1, ax0:ax1] += w * w
+    detail = acc / np.sqrt(np.maximum(w2sum, 1e-4))[..., None]  # variance-preserving: overlaps stay crisp
+    from .render import map_noise
+    broad = map_noise((0, 0, W, H), pps, seed ^ 0x5EED, octaves=((5.0, 0.6), (1.8, 0.4)))
+    # the broad colour wanders between the pictures' own colours, and a little lighter and darker
+    k = len(means)
+    base = means[0][None, None] * (1 - broad[..., None]) + means[-1][None, None] * broad[..., None] if k > 1 \
+        else np.broadcast_to(mean, (H, W, 3))
+    base = base * (0.93 + 0.14 * map_noise((0, 0, W, H), pps, seed ^ 0xB12, octaves=((3.0, 0.7), (1.0, 0.3))))[..., None]
+    covered = np.clip(wsum * 4, 0, 1)[..., None]
+    return Image.fromarray(np.clip(base + detail * covered, 0, 255).astype(np.uint8))
 
 
 def object_image(entry: dict[str, Any], pps: float, seed: int) -> Image.Image:

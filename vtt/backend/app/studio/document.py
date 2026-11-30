@@ -10,7 +10,8 @@ A map is an ordered list of layers, drawn bottom to top. Each layer has a kind a
 * ``water``: like terrain, drawn as water: deeper in the middle, foam at the shore.
 * ``paths``: roads, trails, rivers and streams along points, ``width`` squares wide.
 * ``structures``: rooms: a floor polygon, walls of a thickness round it, doors and windows on the walls.
-* ``objects``: stamps (a tree, a rock, a crate...) at a point, turned, scaled, flipped, tinted, with a shadow.
+* ``objects``: stamps (a tree, a rock, a crate...) at a point, turned, scaled, flipped, tinted, with a shadow; and
+  scatters of clutter over an area, in clumps. Flat clutter is drawn first, then objects from the top of the map down.
 * ``lighting``: ambient light (day, dusk, night or a colour) and point lights.
 * ``notes``: DM-only text pins (never drawn on the table's copy).
 
@@ -43,6 +44,9 @@ class Splat(BaseModel):
     soft: float = 0.15  # squares of soft edge
     edge: float = 0.35  # how ragged the edge is, 0 (clean) .. 1
     opacity: float = Field(default=1.0, ge=0, le=1)
+    # squares over which what lies beneath (grass) creeps back over this splat's edge; None = by material (bare
+    # ground and paving get it, grass and water don't)
+    fringe: float | None = Field(default=None, ge=0, le=3)
 
 
 class Path(BaseModel):
@@ -77,6 +81,22 @@ class Stamp(BaseModel):
     tint: str | None = None
     shadow: bool = True
     seed: int = 0  # per-instance variation
+
+
+class Scatter(BaseModel):
+    """Clutter (leaves, pebbles, tufts...) or small objects strewn over an area in clumps and gaps, never evenly:
+    ``density`` per square on average, ``clump`` how bunched (0 even .. 1 very), ``edge`` how much it gathers along
+    the area's edge, ``near_objects`` how much it gathers round the layer's other objects (leaves under trees)."""
+    scatter: list[str] = Field(min_length=1, max_length=20)  # assets, picked at random
+    shapes: list[Shape] = Field(default_factory=list, max_length=200)  # the area; none = the whole map
+    density: float = Field(default=0.5, ge=0, le=12)
+    clump: float = Field(default=0.7, ge=0, le=1)
+    edge: float = Field(default=0.0, ge=0, le=1)
+    near_objects: float = Field(default=0.0, ge=0, le=1)
+    avoid_rooms: bool = True  # keep out of the map's buildings
+    scale: tuple[float, float] = (0.75, 1.2)
+    shadow: bool = True
+    seed: int = 0
 
 
 class Light(BaseModel):
@@ -128,7 +148,7 @@ class StructureLayer(_Layer):
 
 class ObjectLayer(_Layer):
     kind: Literal["objects"] = "objects"
-    items: list[Stamp] = Field(default_factory=list, max_length=20000)
+    items: list[Scatter | Stamp] = Field(default_factory=list, max_length=20000)
 
 
 class LightingLayer(_Layer):
@@ -154,7 +174,9 @@ class Document(BaseModel):
     px_per_square: int = Field(default=140, ge=20, le=400)
     seed: int = 0
     base: str = "grass"  # the material under everything
-    pack: str | None = None  # an asset pack (#78) whose art is used where it has it
+    # asset packs (#78; several since #79, e.g. a bought pack then the AI-painted one) whose art is used where they
+    # have it, the first pack with an asset winning; the code-drawn art fills in the rest
+    pack: str | list[str] | None = Field(default=None)
     layers: list[Layer] = Field(default_factory=list, max_length=64)
     # where it came from (the world engine sets these on drafts it makes)
     tags: list[str] = Field(default_factory=list, max_length=16)

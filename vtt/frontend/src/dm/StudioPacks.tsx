@@ -24,6 +24,26 @@ export function StudioPacks({ version, jobs, toast }: { version: number; jobs: J
   const [theme, setTheme] = useState('temperate')
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState<'all' | 'pending' | 'kept' | 'rejected'>('all')
+  const [zip, setZip] = useState<File | null>(null)
+  const [zipTitle, setZipTitle] = useState('')
+  const [zipPps, setZipPps] = useState(200)
+
+  const importZip = async () => {
+    if (!zip) return
+    setBusy(true)
+    try {
+      const { pack, skipped } = await packsApi.importZip(zip, zipTitle.trim() || zip.name.replace(/\.zip$/i, ''), zipPps)
+      const n = pack.counts.pending + pack.counts.kept
+      toast(`Imported “${pack.title}”: ${n} picture(s)` + (skipped.length ? `, ${skipped.length} skipped` : ''), 'success')
+      setZip(null)
+      await reload()
+      setOpen(await packsApi.get(pack.id))
+    } catch (e) {
+      toast(`Import: ${(e as Error).message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const running = useMemo(() => jobs.find((j) => j.kind === 'studio_pack' && (j.status === 'running' || j.status === 'queued')), [jobs])
 
@@ -84,6 +104,17 @@ export function StudioPacks({ version, jobs, toast }: { version: number; jobs: J
             <Button onClick={() => act(() => packsApi.paint(open.id))} title="Paint any pictures still missing (after re-rolls)">
               Paint missing
             </Button>
+            <Button
+              title="Check every cut-out for key colour left behind, and paint the flagged ones again"
+              onClick={() =>
+                act(async () => {
+                  const { items } = await packsApi.rerollFlagged(open.id)
+                  toast(items.length ? `Painting ${items.length} flagged picture(s) again` : 'Every cut-out is clean', 'info')
+                })
+              }
+            >
+              Re-roll flagged
+            </Button>
           </>
         }
       >
@@ -114,7 +145,11 @@ export function StudioPacks({ version, jobs, toast }: { version: number; jobs: J
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {shown.map(([v, i]) => (
-                        <div key={i} className={`w-24 rounded-lg bg-black/30 p-1 ring-2 ${STATUS_RING[v.status]}`}>
+                        <div key={i} className={`relative w-24 rounded-lg bg-black/30 p-1 ring-2 ${STATUS_RING[v.status]}`}>
+                          {v.quality && !v.quality.ok && (
+                            <span className="absolute right-1 top-1 z-10 rounded bg-amber-500 px-1 text-[10px] font-bold text-slate-950"
+                              title={`Cut-out not clean: ${(v.quality.residue * 100).toFixed(1)}% key colour left`}>!</span>
+                          )}
                           {v.thumb ? (
                             <img src={packsApi.file(open.id, v.thumb)} alt={name}
                               className="h-20 w-full rounded object-contain"
@@ -164,6 +199,28 @@ export function StudioPacks({ version, jobs, toast }: { version: number; jobs: J
           </select>
         </label>
         <Button variant="primary" disabled={busy || !title.trim()} onClick={create}>Make pack</Button>
+      </div>
+      <div className="mb-4 rounded-lg bg-white/5 p-3">
+        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Import a bought pack</div>
+        <p className="mb-2 text-xs text-slate-400">
+          A .zip of top-down pictures: opaque ones become grounds, transparent ones objects or clutter. Set the maker's
+          pixels per square (it's in their readme; often 100, 140, 200 or 256) so things come out the right size.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <input type="file" accept=".zip" className="text-xs text-slate-300"
+            onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
+          <label className="text-xs text-slate-300">
+            Title
+            <input className="mt-1 block w-40 rounded bg-slate-900 px-2 py-1 text-sm ring-1 ring-white/10" value={zipTitle}
+              placeholder={zip?.name.replace(/\.zip$/i, '') ?? ''} onChange={(e) => setZipTitle(e.target.value)} />
+          </label>
+          <label className="text-xs text-slate-300">
+            px per square
+            <input type="number" min={20} max={1000} className="mt-1 block w-24 rounded bg-slate-900 px-2 py-1 text-sm ring-1 ring-white/10"
+              value={zipPps} onChange={(e) => setZipPps(Number(e.target.value) || 200)} />
+          </label>
+          <Button disabled={busy || !zip} onClick={importZip}>{busy && zip ? 'Importing…' : 'Import'}</Button>
+        </div>
       </div>
       {running && (
         <div className="mb-3 space-y-1 text-xs text-slate-300">

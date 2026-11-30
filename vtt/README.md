@@ -185,16 +185,56 @@ The Studio's real art is a **pack**, painted once on the GPU and reused by every
 seconds with no GPU. *Map Studio Packs* on `/dm`: pick a theme and *Make pack*. The GPU queue (the same one as the AI
 maps) paints every picture through ComfyUI and Flux, about 25-60 s each. The starter *Temperate wilds* theme is 13
 grounds, 32 objects and 12 kinds of clutter, about 160 pictures, so roughly one to two hours, best left running.
+*Camps and taverns* (#79) adds 6 grounds (tavern floor and flagstones, cobbled yard, trampled earth, straw, hearth
+stone), 18 objects (tents, bedrolls, a spit, weapon rack, hitching post, bar counter, kegs, hearth, benches, stools,
+tables, bottle shelves, a wagon, a cauldron...) and 6 kinds of clutter, 84 pictures.
 
-* **Grounds** (meadow, dirt, flagstone...) are large pictures that needn't tile: the renderer blends overlapping
-  patches cut from anywhere in them, turned and flipped at random (planks and coursed stone only by half-turns), with
-  soft, ragged, colour-matched edges.
-* **Objects and clutter** are painted top-down on a flat key colour and cut out by that colour's hue (shadows
-  included). Each has a size in squares and whether it may turn freely; every copy on a map is a little different.
-* **Review** them as they arrive: ✓ keep, ✕ reject (never drawn), ↻ re-roll (paint a new one). *Paint missing* paints
-  whatever has no picture yet.
+* **Grounds** (meadow, dirt, flagstone...) are large pictures that needn't tile: the renderer bombs the map with
+  patches cut from anywhere in them, turned and flipped at random (planks and coursed stone only by half-turns). Only
+  each patch's fine detail is blended (variance-preserving, so it stays crisp); the broad colour is the material's
+  own, wandering gently over the map, so no patch shows as a lighter or darker blotch (#79).
+* **Objects and clutter** are painted top-down on a flat key colour, magenta for plants and green for everything else
+  (pale wood, linen and red things came apart on magenta), and cut out by that colour's hue, shadows included. Every
+  cut-out is checked for key colour left behind, measured against the key's true colour (Flux's background is
+  sometimes rose or peach instead); a dirty one is painted again (up to 3 tries, the cleanest kept).
+  Each has a size in squares and whether it may turn freely; every copy on a map is a little different.
+* **Review** them as they arrive: ✓ keep, ✕ reject (never drawn), ↻ re-roll (paint a new one); a **!** marks a
+  cut-out the check flagged. *Re-roll flagged* checks every cut-out and paints the flagged ones again (kept ones are
+  left alone); *Paint missing* paints whatever has no picture yet. A re-roll picks up the theme's current wording.
 
-A document uses a pack with `"pack": "<pack id>"`: its art wins where it has it, the code-drawn art fills in the rest.
+A document uses a pack with `"pack": "<pack id>"`, or several with `"pack": ["<bought>", "<painted>"]`: the first
+pack that has an asset wins, and the code-drawn art fills in the rest.
+
+### Bought asset packs (#79)
+
+*Import a bought pack* on the same panel takes a **.zip of top-down pictures** (from an asset maker, or anything
+you've made) and makes a pack of it, reviewed and used like the painted ones:
+
+* **opaque** pictures big enough to cover two squares become **grounds** (texture-bombed like the rest);
+* **transparent** ones become **objects**, or **clutter** (flat, no shadow) when the name says so (leaves, debris,
+  blood, pebbles, straw...);
+* the **size in squares** is the picture's size over the maker's **pixels per square** (in their readme: often 100,
+  140, 200 or 256). The empty margin is trimmed and the size kept true;
+* files named alike but for a trailing number or letter (`Oak_Tree_A1`, `Oak_Tree_A2`) are **variants** of one asset;
+  furniture, carts, tents, walls and the like keep their angle, everything else turns freely;
+* unreadable files and pictures over 12,000 px are skipped and listed. Up to 6,000 pictures and 4 GB per zip.
+
+Bought art stays in the VTT's data volume and never in this repository: check that the maker's licence covers
+personal use in your own tools.
+
+### How a map is put together (#79)
+
+* **Edges:** bare ground and paving (dirt, mud, gravel, sand, stone, cobbles, flagstone, forest floor) get a fringe:
+  what lay beneath creeps back over the edge in little clumps, and the rim is a touch darker. A splat's `fringe`
+  (squares; `0` for none) overrides the material's. Water keeps its damp, darker bank.
+* **Shading:** a room's floor darkens into the feet of its walls, and the walls throw a shadow down and to the right
+  outside. Standing objects get a soft contact shadow under them as well as their cast shadow.
+* **Order:** in an objects layer, flat clutter (decals) is drawn first, then everything standing from the top of the
+  map down, so nearer things overlap farther ones whatever order the document lists them in.
+* **Scatter:** an objects-layer item `{"scatter": ["decal.leaves", ...], "shapes": [...], "density": 0.5,
+  "clump": 0.7, "edge": 0, "near_objects": 0}` strews things over an area (or the whole map) in clumps and gaps:
+  Poisson counts on a quarter-square grid weighted by noise in map squares; `edge` gathers them along the area's edge,
+  `near_objects` round the layer's other objects (leaves under trees). The same document gives the same scatter.
 Packs live in `DATA_DIR/studio/packs/<id>/` (`manifest.json`, the pictures, thumbnails). `VTT_STUDIO_MOCK=false`
 paints packs on the GPU while the rest of the AI pipeline stays mocked (it follows `VTT_MOCK_AI_PIPELINE` when
 empty); `VTT_FLUX_CHECKPOINT` is the Flux file in ComfyUI's `models/checkpoints`. Mocked, packs are made from the
@@ -206,6 +246,9 @@ code-drawn art in seconds.
 | POST | `/api/studio/packs` | `{title, theme, variants?, only?, paint?}`: a new pack, and the GPU job painting it |
 | GET · DELETE | `/api/studio/packs/{id}` | a pack's manifest; delete it |
 | POST | `/api/studio/packs/{id}/paint` | paint whatever has no picture yet |
+| POST | `/api/studio/packs/import` | multipart `file` (.zip), `title`, `px_per_square`: a pack from bought pictures |
+| POST | `/api/studio/packs/{id}/audit` | check every cut-out; `{flagged: [[name, i]...]}` (kept ones never) |
+| POST | `/api/studio/packs/{id}/reroll` | `{items?: [[name, i]...], flagged?: true}`: paint several again in one job |
 | PUT · POST | `/api/studio/packs/{id}/assets/{name}/{i}` (`{status}`) · `.../reroll` | keep / reject / pending; throw one away and paint a new one |
 | GET | `/api/studio/packs/{id}/files/{path}` | a pack's picture or thumbnail |
 
@@ -315,7 +358,7 @@ backend/
     watcher.py     watchdog inbox watcher
     media.py       thumbnails + procedural mock maps/tokens
     studio/        Map Studio: document.py (the format), materials.py, stamps.py, render.py, service.py,
-                   packs.py (AI-made asset packs)
+                   packs.py (AI-made asset packs), importer.py (bought packs from a zip)
     pipeline/
       llm.py       OpenAI-compatible text + vision prompting
       comfy.py     ComfyUI client + workflow param injection

@@ -12,6 +12,7 @@ import numpy as np
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="vtt-packs-"))
 os.environ.setdefault("MOCK_AI_PIPELINE", "true")
+os.environ["STUDIO_MOCK"] = "true"  # never the GPU in tests, whatever the container says
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest  # noqa: E402
@@ -20,6 +21,9 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.studio import packs  # noqa: E402
+from app.config import settings  # noqa: E402
+
+object.__setattr__(settings, "studio_mock", True)  # an earlier test module may have loaded the container's env
 from app.studio.document import Document  # noqa: E402
 from app.studio.render import render  # noqa: E402
 
