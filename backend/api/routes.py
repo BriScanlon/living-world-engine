@@ -39,6 +39,11 @@ def _err(e: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(e))
 
 
+def _same_campaign(run, store) -> bool:
+    """A run belongs to this campaign (runs from before campaigns were recorded count as the default one's)."""
+    return (run.campaign or get_settings().terminusdb_db) == store.db
+
+
 # =========================================================================== health / meta
 @router.get("/health")
 def health() -> dict[str, Any]:
@@ -49,7 +54,8 @@ def health() -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001
         tdb = {"ok": False, "error": str(e)}
     return {"status": "ok", "terminusdb": tdb, "mock_llm": s.mock_llm, "campaign": _store().db,
-            "default_campaign": s.terminusdb_db,
+            "default_campaign": s.terminusdb_db, "vtt_public_url": s.vtt_public_url or None,
+            "fmg_public_url": s.fmg_public_url or None,
             "llm_model": None if s.mock_llm else s.llm_model, "database": s.terminusdb_db,
             "docling": documents.docling_available(), "whisper": audio.whisper_available()}
 
@@ -101,7 +107,7 @@ def branches() -> list[dict[str, Any]]:
             if doc:
                 info["run"] = {k: doc.get(k) for k in ("session_number", "start_day", "end_day", "created_at",
                                                        "status", "mock_llm", "base_commit", "summary")}
-        live = next((r for r in registry.all() if to_branch_id(r.branch) == b["id"]), None)
+        live = next((r for r in registry.all() if to_branch_id(r.branch) == b["id"] and _same_campaign(r, store)), None)
         if live:
             info["live"] = {"id": live.id, "status": live.status}
         out.append(info)
@@ -167,7 +173,8 @@ def rerun(name: str) -> dict[str, Any]:
     _not_while_running(name, "re-run")
     store = _store()
     run = load_run(WorldView(store.all_documents(name)), name)
-    live = next((r for r in registry.all() if to_branch_id(r.branch) == to_branch_id(name)), None)
+    live = next((r for r in registry.all() if to_branch_id(r.branch) == to_branch_id(name) and _same_campaign(r, store)),
+                None)
     if run and run["report"].get("request"):
         req = ForecastRequest(**run["report"]["request"])
     elif live:
@@ -603,7 +610,21 @@ def vtt_session_log() -> dict[str, Any]:
 # =========================================================================== campaigns (one database per world)
 @router.get("/campaigns")
 def campaigns() -> list[dict[str, Any]]:
-    return _store().list_campaigns()
+    """The campaigns this user may open, with who owns each, who it's shared with and what they may do with it."""
+    import auth
+    from graph import access
+    user, store = auth.current(), _store()
+    out = []
+    for c in store.list_campaigns():
+        role = access.role(user, c["id"])
+        if role is None:
+            continue
+        e = access.entry(c["id"])
+        out.append({**c, "active": c["id"] == store.db, "role": role, "owner": e.get("owner"),
+                    "shared": e.get("shared") or [], "writable": access.can_write(user, c["id"]),
+                    "manageable": access.can_manage(user, c["id"]) and c["id"] != access.demo_db(),
+                    "demo": c["id"] == access.demo_db()})
+    return sorted(out, key=lambda c: (not c["active"], c["role"] == "demo", c["label"].lower()))
 
 
 class CampaignBody(BaseModel):
@@ -620,23 +641,89 @@ def campaign_activate(body: CampaignBody) -> dict[str, Any]:
     return {"active": body.id}
 
 
+class CopyBody(BaseModel):
+    label: str = Field(default="", max_length=100)
+
+
+@router.post("/campaigns/{campaign_id}/copy")
+def campaign_copy(campaign_id: str, body: CopyBody | None = None) -> dict[str, Any]:
+    """Make the signed-in user their own copy of a world they can open (history included), and open it."""
+    import uuid as _uuid
+
+    import auth
+    from graph import access
+    from graph.store import set_active_campaign
+    user = auth.current()
+    if not access.can_read(user, campaign_id):
+        raise HTTPException(404, f"No campaign called {campaign_id}")
+    src = next((c for c in _store().list_campaigns() if c["id"] == campaign_id), None)
+    if not src:
+        raise HTTPException(404, f"No campaign called {campaign_id}")
+    base = "Greywater demo" if campaign_id == access.demo_db() else src["label"]
+    label = ((body.label if body else "") or f"{base} ({user.label})").strip()
+    db = f"campaign_{user.slug}_{_uuid.uuid4().hex[:6]}"[:62]
+    try:
+        _store().clone_campaign(campaign_id, db, label)
+    except GraphStoreError as e:
+        raise _err(e) from e
+    if auth.multi_user():
+        access.set_owner(db, user)
+    set_active_campaign(db)
+    return {"id": db, "label": label, "active": db}
+
+
+class ShareBody(BaseModel):
+    users: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.put("/campaigns/{campaign_id}/share")
+def campaign_share(campaign_id: str, body: ShareBody) -> dict[str, Any]:
+    """Who else may open and change this world (co-DMs). Only its owner or an admin can change it."""
+    import auth
+    from graph import access
+    if campaign_id == access.demo_db() or not access.can_manage(auth.current(), campaign_id):
+        raise HTTPException(403, "Only the world's owner can share it")
+    return {"id": campaign_id, "shared": access.set_shared(campaign_id, body.users)}
+
+
 @router.delete("/campaigns/{campaign_id}")
 def campaign_delete(campaign_id: str) -> dict[str, Any]:
+    import auth
+    from graph import access
     store = _store()
+    if not access.can_manage(auth.current(), campaign_id):
+        raise HTTPException(403, "Only the world's owner can delete it")
     if campaign_id == store.db:
         raise HTTPException(400, "Switch to another campaign before deleting this one")
     try:
         store.delete_campaign(campaign_id)
     except GraphStoreError as e:
         raise _err(e) from e
+    if auth.multi_user():
+        access.forget(campaign_id)
     return {"deleted": campaign_id}
+
+
+# =========================================================================== users
+@router.get("/me")
+def me() -> dict[str, Any]:
+    import auth
+    u = auth.current()
+    return {"name": u.name, "display": u.label, "admin": u.admin, "multi_user": auth.multi_user()}
+
+
+@router.get("/users")
+def users() -> list[dict[str, Any]]:
+    """People who have signed in, to share worlds with."""
+    from graph import access
+    return access.known_users()
 
 
 # =========================================================================== new-world wizard
 @router.get("/wizard/spec")
 def wizard_spec() -> dict[str, Any]:
     from wizard.spec import spec
-    return {**spec(), "fmg_port": get_settings().fmg_port}
+    return {**spec(), "fmg_port": get_settings().fmg_port, "fmg_url": get_settings().fmg_public_url or None}
 
 
 @router.post("/wizard/upload")
@@ -781,22 +868,37 @@ def create_forecast(req: ForecastRequest) -> dict[str, Any]:
     return {"run_id": run.id, "branch": run.branch}
 
 
+def _run_visible(run, write: bool = False) -> bool:
+    """Runs belong to campaigns: only people who may open (or change) a run's campaign see (or resume) it."""
+    import auth
+    from graph import access
+    campaign = run.campaign or get_settings().terminusdb_db
+    user = auth.current()
+    return access.can_write(user, campaign) if write else access.can_read(user, campaign)
+
+
+def _run_or_404(run_id: str, write: bool = False):
+    run = registry.get(run_id)
+    if not run or not _run_visible(run, write):
+        raise HTTPException(404, "Unknown run")
+    return run
+
+
 @router.get("/forecasts")
 def list_forecasts() -> list[dict[str, Any]]:
-    return [r.summary() for r in registry.all()]
+    return [r.summary() for r in registry.all() if _run_visible(r)]
 
 
 @router.get("/forecasts/{run_id}")
 def get_forecast(run_id: str) -> dict[str, Any]:
-    run = registry.get(run_id)
-    if not run:
-        raise HTTPException(404, "Unknown run")
+    run = _run_or_404(run_id)
     return {**run.summary(), "events": run.events, "result": run.result}
 
 
 @router.post("/forecasts/{run_id}/resume")
 def resume_run(run_id: str) -> dict[str, Any]:
     """Continue an interrupted (backend restarted) or failed run from its last checkpoint."""
+    _run_or_404(run_id, write=True)
     try:
         run = resume_forecast(run_id)
     except KeyError as e:
@@ -809,9 +911,7 @@ def resume_run(run_id: str) -> dict[str, Any]:
 @router.get("/forecasts/{run_id}/events")
 async def forecast_events(run_id: str) -> StreamingResponse:
     """Server-sent events: live LangGraph step progress."""
-    run = registry.get(run_id)
-    if not run:
-        raise HTTPException(404, "Unknown run")
+    run = _run_or_404(run_id)
 
     async def gen():
         sent = 0

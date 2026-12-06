@@ -74,6 +74,16 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in
   `<data>/active_campaign.txt`; use `graph.store.get_store()` in request code. The Greywater demo is `living_world`.
+- **Multi-user** (`AUTH_MODE=header`, `docker-compose.multiuser.yml`): `auth.py` reads the user from the proxy's
+  headers (`X-authentik-username`, groups; `X-LWE-Proxy-Key` must match `AUTH_PROXY_SECRET`); `main.UserMiddleware`
+  (pure ASGI) sets `auth.current()` and a per-request store (`store_for(access.active_for(user))`), so `get_store()`
+  is the user's open world, and refuses non-GETs on a world they can't write (except `OWN_CHECKS` routes, which check
+  for themselves). `graph/access.py` (`access.json`): owner / shared / admin / demo (read-only) / none. Start threads
+  for long jobs with `auth.spawn` (copies the context: same user, same world), never bare `threading.Thread`, if they
+  call `get_store()`, `homebrew.library()` (per user: `homebrew_library_<user>`) or the VTT. `vtt_link.client` sends
+  `X-LWE-Table` + `X-LWE-Engine-Key`; the VTT gateway (`vtt/backend/gateway`) runs one `app.main` process per user
+  (`/data/tables/<user>`) and a no-sign-in screen listener (:8001, `/join/<key>` cookie, table role only).
+  `AUTH_MODE=none` = one admin `local`: single-DM behaviour, no `access.json`.
 - **Writes** go through `store.upsert(docs, branch, message)`; commit messages are prefixed (`[forecast]`,
   `[vtt]`, `[party]`, `[atlas]`, `[setup]`). Ids are deterministic: `graph.schema.stable_uid(prefix, *parts)` and
   `graph.schema.doc_id(type, uid)` (`"Location/the-drowned-lantern"`).

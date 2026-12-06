@@ -1,6 +1,8 @@
 """Thin HTTP client for the virtual tabletop (``vtt/``), called server-side.
 
-Inside docker compose the VTT is ``http://vtt:8000``; set ``VTT_URL`` when running elsewhere.
+Inside docker compose the VTT is ``http://vtt:8000``; set ``VTT_URL`` when running elsewhere. In multi-user mode the
+VTT runs one table per DM behind a gateway (``vtt/backend/gateway``): every call names the signed-in user's table and
+carries ``VTT_ENGINE_KEY``, so only the engine can act on a table by name.
 """
 from __future__ import annotations
 
@@ -23,11 +25,20 @@ def configured() -> bool:
     return bool(base_url())
 
 
+def _headers() -> dict[str, str]:
+    import auth
+    s = get_settings()
+    if not auth.multi_user(s):
+        return {}
+    return {"X-LWE-Table": auth.current().name, "X-LWE-Engine-Key": s.vtt_engine_key}
+
+
 def _call(method: str, path: str, **kw) -> Any:
     if not configured():
         raise VTTError("The virtual tabletop isn't linked (set VTT_URL)")
     try:
-        r = httpx.request(method, base_url() + path, timeout=get_settings().vtt_timeout_seconds, **kw)
+        r = httpx.request(method, base_url() + path, timeout=get_settings().vtt_timeout_seconds, headers=_headers(),
+                          **kw)
     except httpx.HTTPError as e:
         raise VTTError(f"Can't reach the virtual tabletop at {base_url()}: {e}") from e
     if r.status_code >= 400:
@@ -80,7 +91,7 @@ def media(path: str) -> httpx.Response:
     if not path.startswith(("maps/", "thumbs/", "starter_pack/")) or ".." in path:
         raise VTTError("Not a VTT media path")
     try:
-        r = httpx.get(f"{base_url()}/media/{path}", timeout=30)
+        r = httpx.get(f"{base_url()}/media/{path}", timeout=30, headers=_headers())
     except httpx.HTTPError as e:
         raise VTTError(str(e)) from e
     if r.status_code != 200:

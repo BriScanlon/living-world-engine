@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { api, Branch, Campaign, Health } from "./api";
-import { Badge, cx } from "./ui";
+import { api, Branch, Campaign, Health, Me } from "./api";
+import { Badge, Button, cx } from "./ui";
 import Branches from "./views/Branches";
 import Briefing from "./views/Briefing";
 import Forecaster from "./views/Forecaster";
@@ -35,6 +35,10 @@ export default function App() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [me, setMe] = useState<Me | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
 
   const refresh = useCallback(() => {
     api.branches().then(setBranches).catch(() => undefined);
@@ -42,6 +46,7 @@ export default function App() {
   const refreshAll = useCallback(() => {
     api.health().then(setHealth).catch(() => setHealth(null));
     api.campaigns().then(setCampaigns).catch(() => undefined);
+    api.me().then(setMe).catch(() => undefined);
     refresh();
   }, [refresh]);
 
@@ -53,6 +58,19 @@ export default function App() {
     await api.activateCampaign(id);
     setSelected(null);
     refreshAll();
+  };
+  const copyActive = async () => {
+    if (!active) return;
+    setCopying(true);
+    try {
+      await api.copyCampaign(active.id);
+      setSelected(null);
+      refreshAll();
+    } catch (e) {
+      window.alert(`Couldn't copy the world: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setCopying(false);
+    }
   };
 
   // Poll while any forecast is running so lists stay live.
@@ -105,9 +123,22 @@ export default function App() {
                 value={health.campaign}
                 onChange={(e) => switchCampaign(e.target.value)}
               >
-                {campaigns.map((c) => <option key={c.id} value={c.id}>{c.label === "Living World" ? `Greywater demo${c.id !== health.default_campaign ? ` (${c.id})` : ""}` : c.label}</option>)}
+                {campaigns.map((c) => <option key={c.id} value={c.id}>{campaignName(c, health, me)}</option>)}
               </select>
             )}
+            {me?.multi_user && active?.manageable && (
+              <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setSharing(true)}
+                title="Let other people open and change this world (co-DMs)">
+                👥 Share{active.shared.length ? ` (${active.shared.length})` : ""}
+              </Button>
+            )}
+            {health?.vtt_public_url && (
+              <a href={`${health.vtt_public_url.replace(/\/$/, "")}/dm`} target="_blank" rel="noreferrer"
+                className="rounded-md px-2 py-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100" title="Your virtual tabletop">
+                🎲 Tabletop ↗
+              </a>
+            )}
+            {me?.multi_user && <Badge tone={me.admin ? "violet" : "neutral"} title={me.name}>{me.display}</Badge>}
             {health ? (
               <>
                 <Badge tone={health.terminusdb.ok ? "green" : "red"} title={health.terminusdb.error}>
@@ -121,6 +152,18 @@ export default function App() {
           </div>
         </div>
       </header>
+      {active && !active.writable && (
+        <div className="border-b border-ember-600/40 bg-ember-600/15">
+          <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-5 py-2 text-sm text-ember-300">
+            <span>You can look around <b>{campaignName(active, health, me)}</b>, but not change it. Make your own copy to
+              run forecasts, ingest notes and mark what the party knows.</span>
+            <Button variant="primary" className="py-1" disabled={copying} onClick={copyActive}>
+              {copying ? "Copying…" : "✦ Make my own copy"}
+            </Button>
+          </div>
+        </div>
+      )}
+      {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-5 py-6">
         {view === "forecast" && <Forecaster health={health} onOpenBriefing={openBriefing} onChanged={refresh} />}
@@ -136,6 +179,61 @@ export default function App() {
         {view === "homebrew" && <Homebrew />}
         {view === "new" && <NewWorld onSwitched={() => { refreshAll(); go("atlas"); }} />}
       </main>
+    </div>
+  );
+}
+
+function campaignName(c: Campaign, health: Health | null, me: Me | null): string {
+  const name = c.label === "Living World" ? `Greywater demo${health && c.id !== health.default_campaign ? ` (${c.id})` : ""}` : c.label;
+  if (!me?.multi_user || c.demo || c.role === "owner") return name;
+  return c.owner ? `${name} · ${c.owner}'s` : name;
+}
+
+/** Who else may open and change this world. */
+function ShareDialog({ campaign, me, onClose }: { campaign: Campaign; me: Me | null; onClose: () => void }) {
+  const [known, setKnown] = useState<{ name: string; display: string }[]>([]);
+  const [chosen, setChosen] = useState<string[]>(campaign.shared);
+  const [extra, setExtra] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.users().then(setKnown).catch(() => undefined);
+  }, []);
+  const people = [...known.filter((u) => u.name !== campaign.owner && u.name !== me?.name),
+    ...chosen.filter((n) => !known.some((u) => u.name === n)).map((n) => ({ name: n, display: n }))];
+  const toggle = (n: string) => setChosen((c) => (c.includes(n) ? c.filter((x) => x !== n) : [...c, n]));
+  const save = async () => {
+    const add = extra.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+    try {
+      await api.shareCampaign(campaign.id, [...new Set([...chosen, ...add])]);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-30 grid place-items-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-xl border border-ink-700 bg-ink-900 p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="font-display text-lg text-ink-100">Share “{campaign.label}”</h2>
+        <p className="mt-1 text-sm text-ink-300">
+          People you share with can open this world and change it, like a co-DM. Each of them still has their own tabletop.
+        </p>
+        <div className="mt-4 max-h-64 space-y-1 overflow-auto">
+          {people.length === 0 && <div className="text-sm text-ink-400">Nobody else has signed in yet: add them by username below.</div>}
+          {people.map((u) => (
+            <label key={u.name} className="flex items-center gap-2 rounded px-2 py-1 text-sm text-ink-100 hover:bg-ink-800">
+              <input type="checkbox" checked={chosen.includes(u.name)} onChange={() => toggle(u.name)} />
+              {u.display} {u.display !== u.name && <span className="text-xs text-ink-400">{u.name}</span>}
+            </label>
+          ))}
+        </div>
+        <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other usernames (comma separated)"
+          className="mt-3 w-full rounded-md border border-ink-600 bg-ink-950 px-2 py-1.5 text-sm text-ink-100 focus:border-ember-500 focus:outline-none" />
+        {error && <div className="mt-2 text-sm text-rose-300">{error}</div>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save}>Save</Button>
+        </div>
+      </div>
     </div>
   );
 }

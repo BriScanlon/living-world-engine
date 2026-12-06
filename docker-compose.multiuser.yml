@@ -1,0 +1,78 @@
+# Multi-user: behind Traefik with authentik (or any) forward auth that passes the username in a header.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.multiuser.yml up -d --build
+#
+# Each signed-in user has their own worlds (shareable with co-DMs) and their own virtual tabletop; the Greywater demo
+# is read-only for everyone but admins (AUTH_ADMIN_GROUP). Traefik reaches the containers over LWE_PROXY_NETWORK;
+# nothing else is published except TerminusDB on the host's localhost (as in the base file). Set in .env (see
+# .env.example, "Multi-user"):
+#   LWE_WORLD_HOST, LWE_TABLE_HOST, LWE_SCREEN_HOST, LWE_MAPGEN_HOST   hostnames
+#   LWE_PROXY_SECRET, VTT_ENGINE_KEY                                     long random strings
+#   LWE_AUTH_MIDDLEWARE (authentik@docker), LWE_CERT_RESOLVER, LWE_ENTRYPOINT, LWE_PROXY_NETWORK
+services:
+  backend:
+    ports: !reset []
+    environment:
+      AUTH_MODE: header
+      AUTH_PROXY_SECRET: ${LWE_PROXY_SECRET:?set LWE_PROXY_SECRET in .env}
+      AUTH_ADMIN_GROUP: ${AUTH_ADMIN_GROUP:-Admin}
+      VTT_ENGINE_KEY: ${VTT_ENGINE_KEY:?set VTT_ENGINE_KEY in .env}
+      VTT_PUBLIC_URL: https://${LWE_TABLE_HOST}
+      FMG_PUBLIC_URL: https://${LWE_MAPGEN_HOST}
+
+  frontend:
+    ports: !reset []
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${LWE_PROXY_NETWORK:-family-cloud-proxy}
+      # Proves to the backend and the VTT that a request came through the sign-in proxy
+      traefik.http.middlewares.lwe-proxy-key.headers.customrequestheaders.X-LWE-Proxy-Key: ${LWE_PROXY_SECRET}
+      traefik.http.routers.lwe-world.rule: Host(`${LWE_WORLD_HOST}`)
+      traefik.http.routers.lwe-world.entrypoints: ${LWE_ENTRYPOINT:-websecure}
+      traefik.http.routers.lwe-world.tls.certresolver: ${LWE_CERT_RESOLVER:-cloudflare}
+      traefik.http.routers.lwe-world.middlewares: ${LWE_AUTH_MIDDLEWARE:-authentik@docker},lwe-proxy-key@docker
+      traefik.http.services.lwe-world.loadbalancer.server.port: "80"
+
+  # One tabletop per DM behind the gateway (vtt/backend/gateway): the DM screen on LWE_TABLE_HOST (signed in), the
+  # players' display on LWE_SCREEN_HOST (no sign-in: opened with the private link from the DM screen)
+  vtt:
+    ports: !reset []
+    command: ["python", "-m", "gateway"]
+    environment:
+      AUTH_PROXY_SECRET: ${LWE_PROXY_SECRET}
+      VTT_ENGINE_KEY: ${VTT_ENGINE_KEY}
+      SCREEN_URL: https://${LWE_SCREEN_HOST}
+      GATEWAY_IDLE_MINUTES: ${VTT_IDLE_MINUTES:-120}
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${LWE_PROXY_NETWORK:-family-cloud-proxy}
+      traefik.http.routers.lwe-table.rule: Host(`${LWE_TABLE_HOST}`)
+      traefik.http.routers.lwe-table.entrypoints: ${LWE_ENTRYPOINT:-websecure}
+      traefik.http.routers.lwe-table.tls.certresolver: ${LWE_CERT_RESOLVER:-cloudflare}
+      traefik.http.routers.lwe-table.middlewares: ${LWE_AUTH_MIDDLEWARE:-authentik@docker},lwe-proxy-key@docker
+      traefik.http.routers.lwe-table.service: lwe-table
+      traefik.http.services.lwe-table.loadbalancer.server.port: "8000"
+      traefik.http.routers.lwe-screen.rule: Host(`${LWE_SCREEN_HOST}`)
+      traefik.http.routers.lwe-screen.entrypoints: ${LWE_ENTRYPOINT:-websecure}
+      traefik.http.routers.lwe-screen.tls.certresolver: ${LWE_CERT_RESOLVER:-cloudflare}
+      traefik.http.routers.lwe-screen.service: lwe-screen
+      traefik.http.services.lwe-screen.loadbalancer.server.port: "8001"
+
+  fmg:
+    ports: !reset []
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${LWE_PROXY_NETWORK:-family-cloud-proxy}
+      traefik.http.routers.lwe-mapgen.rule: Host(`${LWE_MAPGEN_HOST}`)
+      traefik.http.routers.lwe-mapgen.entrypoints: ${LWE_ENTRYPOINT:-websecure}
+      traefik.http.routers.lwe-mapgen.tls.certresolver: ${LWE_CERT_RESOLVER:-cloudflare}
+      traefik.http.routers.lwe-mapgen.middlewares: ${LWE_AUTH_MIDDLEWARE:-authentik@docker}
+      traefik.http.services.lwe-mapgen.loadbalancer.server.port: "80"
+
+networks:
+  proxy:
+    external: true
+    name: ${LWE_PROXY_NETWORK:-family-cloud-proxy}

@@ -7,6 +7,20 @@ export interface Campaign {
   label: string;
   description: string;
   active: boolean;
+  /** owner | shared | admin | demo (read-only) */
+  role: "owner" | "shared" | "admin" | "demo";
+  owner: string | null;
+  shared: string[];
+  writable: boolean;
+  manageable: boolean;
+  demo: boolean;
+}
+
+export interface Me {
+  name: string;
+  display: string;
+  admin: boolean;
+  multi_user: boolean;
 }
 
 export type WizardField = {
@@ -22,6 +36,7 @@ export type WizardField = {
 
 export interface WizardSpec {
   fmg_port?: number | null;  // the self-hosted map generator, when it runs
+  fmg_url?: string | null;  // its public address behind a proxy (wins over fmg_port)
   approaches: Record<string, { label: string; order: string[]; blurb: string }>;
   focuses: Record<string, { label: string; defaults: WizardAnswers }>;
   steps: Record<string, { title: string; guide: string; fields: WizardField[] }>;
@@ -46,6 +61,8 @@ export interface Health {
   mock_llm: boolean;
   llm_model: string | null;
   database: string;
+  vtt_public_url: string | null;
+  fmg_public_url: string | null;
   docling: boolean;
   whisper: boolean;
 }
@@ -438,6 +455,11 @@ export const api = {
   campaigns: () => req<Campaign[]>("/campaigns"),
   activateCampaign: (id: string) => req<{ active: string }>("/campaigns/active", json({ id })),
   deleteCampaign: (id: string) => req<any>(`/campaigns/${enc(id)}`, { method: "DELETE" }),
+  copyCampaign: (id: string, label = "") => req<{ id: string; label: string }>(`/campaigns/${enc(id)}/copy`, json({ label })),
+  shareCampaign: (id: string, users: string[]) =>
+    req<{ id: string; shared: string[] }>(`/campaigns/${enc(id)}/share`, { ...json({ users }), method: "PUT" }),
+  me: () => req<Me>("/me"),
+  users: () => req<{ name: string; display: string }[]>("/users"),
   wizardSpec: () => req<WizardSpec>("/wizard/spec"),
   wizardBuild: (answers: WizardAnswers) => req<WizardJob>("/wizard/build", json(answers)),
   wizardJob: (id: string) => req<WizardJob>(`/wizard/jobs/${id}`),

@@ -123,8 +123,7 @@ export function TablePage() {
       )}
       {cursorVisible && !isFullscreen && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-5 py-2 text-sm text-slate-200 ring-1 ring-white/20">
-          Click anywhere for fullscreen · open <span className="font-mono text-amber-300">{location.host}/dm</span> on
-          the DM's device
+          Click anywhere for fullscreen · the DM drives this screen from their DM control panel
         </div>
       )}
     </div>

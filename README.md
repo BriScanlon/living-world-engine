@@ -93,6 +93,37 @@ parallel (`LLM_CONCURRENCY`).
 
 These are build args (docling pulls in PyTorch, ~2 GB): set them in `.env`, then `docker compose build backend`.
 
+### Multi-user (behind Traefik + authentik)
+
+`docker-compose.multiuser.yml` runs the engine for several DMs behind a reverse proxy with forward auth (authentik's
+proxy outpost, or anything else that passes the username in a header):
+
+```bash
+# .env: LWE_WORLD_HOST, LWE_TABLE_HOST, LWE_SCREEN_HOST, LWE_MAPGEN_HOST, LWE_PROXY_SECRET, VTT_ENGINE_KEY (see .env.example)
+docker compose -f docker-compose.yml -f docker-compose.multiuser.yml up -d --build
+```
+
+* **Your worlds are yours.** Each world (TerminusDB database) has an owner: whoever built it in the wizard or copied it.
+  The owner can **share** it with other users as co-DMs (they can open and change it); members of `AUTH_ADMIN_GROUP`
+  see and change everything. Worlds made before multi-user mode belong to nobody, so only admins see them until an
+  admin shares them. Who owns what, and which world each person has open, is kept in `access.json` beside the atlas
+  folder.
+* **The Greywater demo is read-only** for everyone but admins: **✦ Make my own copy** clones it (history included).
+* **Each user has their own open world, homebrew library and tabletop.** Forecasts, ingestion and wizard builds keep
+  running as whoever started them, on the world they started on.
+* **One tabletop per DM.** The VTT runs behind a gateway (`vtt/backend/gateway`, `python -m gateway`) that starts a
+  separate VTT process per user, with its own data folder (`/data/tables/<user>`), on first use, and stops it after
+  `VTT_IDLE_MINUTES` without use. The DM screen is on `LWE_TABLE_HOST`, behind sign-in. The players' display is on
+  `LWE_SCREEN_HOST`, with no sign-in: **🔗 Player screen link** on the DM screen copies a private link that opens your
+  table there, and **↻** replaces it, so old links stop working. The screen host serves only the table page, its media and a
+  `role=table` socket, so hidden tokens and the DM's scene never reach it.
+* **Trust.** Only the proxy may say who someone is: it adds `X-LWE-Proxy-Key` (`LWE_PROXY_SECRET`), and the backend
+  and the VTT gateway refuse requests without it. The engine names a table to the gateway with `VTT_ENGINE_KEY`.
+  Nothing is published on host ports except TerminusDB on the host's localhost, as in the base file.
+
+With `AUTH_MODE=none` (the default, plain `docker compose up`) there is one implicit admin and everything works as a
+single-DM install.
+
 ---
 
 ## How it works
@@ -519,6 +550,8 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |
 | GET · POST · DELETE | `/api/campaigns` · `/api/campaigns/active` · `/api/campaigns/{id}` | campaigns (one database per world) |
+| POST · PUT | `/api/campaigns/{id}/copy` · `/api/campaigns/{id}/share` | your own copy of a world (opened) · co-DMs `{users}` (owner or admin) |
+| GET | `/api/me` · `/api/users` | the signed-in user · people who have signed in (to share with) |
 | GET | `/api/srd` · `/api/srd/entry/{id}` · `/api/srd/search?q=&kind=` | SRD catalogue info, entries (also `home:` ids), search |
 | GET · POST · DELETE | `/api/homebrew` · `/api/homebrew/{uid}` | the homebrew library: list (with this world's copies), save `{entry, replace_uid?}`, remove |
 | GET · POST | `/api/homebrew/from-srd/{srd_id}` · `/export` · `/import` · `/copy-to-world` | start from an SRD entry · JSON export/import · copy into the current campaign |
