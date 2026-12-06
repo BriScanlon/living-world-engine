@@ -227,6 +227,14 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   feature-state, so dragging the day slider recolours borders without re-tiling), places with who is there,
   events of the last 30 days (ringed when new on the branch), and tavern rumors. `GET /api/atlas/place/{id}` gives
   a place's holder, people, history and rumors.
+* **Town plans** (`backend/atlas/townplan.py`): a town, city or capital's panel shows its street plan from Watabou's
+  free [Medieval Fantasy City Generator](https://watabou.github.io/city-generator/), and a small place (under 2,000
+  people, or a village dot on the globe) its [Village Generator](https://watabou.github.io/village-generator/) plan,
+  linked exactly as Azgaar's burg editor links them: size from population, river, coast, walls, citadel, plaza,
+  temple and shanty town, and a fixed seed, so a place always gets the same plan. An Azgaar import keeps each burg's
+  own features, MFCG seed and custom link (in `burgs.geojson`); other places get them by Azgaar's rules, seeded from
+  the place. Plans are drawn on Watabou's site (an embedded preview plus "Open full size"); nothing is stored. The
+  party view shows the plan of places the party has been to.
 * **Labels** are real MapLibre symbol layers with glyphs bundled in `frontend/public/fonts` (Noto Sans, OFL; no
   glyph server): continents and capitals on the whole globe, cities from zoom 3, towns from 4.5, taverns, manors and
   other local places from 8, and province names (one per province, at its centre) from 3.2. They collide instead of

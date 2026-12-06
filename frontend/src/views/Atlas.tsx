@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, VttMap } from "../api";
+import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, TownPlan, VttMap } from "../api";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 let protocolAdded = false;
@@ -406,7 +406,8 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         const p = f.properties ?? {};
         new maplibregl.Popup({ closeButton: false, maxWidth: "240px" })
           .setLngLat(e.lngLat)
-          .setHTML(`<div style="color:#14171c"><b>${escape(p.name)}</b><br/>A ${escape(p.kind)}${p.near ? `, ${escape(String(p.near_km))} km from ${escape(p.near)}` : ""}</div>`)
+          .setHTML(`<div style="color:#14171c"><b>${escape(p.name)}</b><br/>A ${escape(p.kind)}${p.near ? `, ${escape(String(p.near_km))} km from ${escape(p.near)}` : ""}`
+            + `<br/><a href="${escape(villagePlanUrl(String(p.name ?? ""), String(p.kind ?? "village"), a.slug))}" target="_blank" rel="noreferrer" style="color:#b86d12">Village plan ↗</a></div>`)
           .addTo(map);
         return;
       }
@@ -681,6 +682,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 {detail.controller && <div><span className="text-ink-400">Held by</span> <span className="text-ink-100">{detail.controller.name}</span></div>}
                 {detail.province && <div><span className="text-ink-400">Province</span> <button className="text-ember-300 hover:underline" onClick={() => openDetail(detail.province!.id)}>{detail.province.name}</button></div>}
               </div>
+              {detail.town_plan && <TownPlanView plan={detail.town_plan} name={detail.name} />}
               {!!detail.people.length && <Section title="Who's here">{detail.people.map((p) => (
                 <li key={p.id}>{p.name} <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
               ))}</Section>}
@@ -757,6 +759,49 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       </div>
     </div>
   );
+}
+
+/** A settlement's plan from Watabou's generators (City Generator for towns and cities, Village Generator for small
+ * places), linked the way Azgaar's map generator links it. Drawn on Watabou's site; nothing is stored. */
+function TownPlanView({ plan, name }: { plan: TownPlan; name: string }) {
+  const [open, setOpen] = useState(false);
+  const what = plan.generator === "village" ? "Village plan" : "Town plan";
+  return (
+    <div className="mt-3">
+      <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-400">
+        {what}
+        <a className="ml-auto normal-case tracking-normal text-ember-300 hover:underline" href={plan.link} target="_blank"
+          rel="noreferrer" title={`Open ${name} full size on Watabou's ${plan.generator === "village" ? "Village" : "Medieval Fantasy City"} Generator`}>
+          Open full size ↗
+        </a>
+      </div>
+      {open ? (
+        <iframe src={plan.preview} title={`${what}: ${name}`} loading="lazy"
+          className="h-56 w-full rounded-lg border border-ink-700 bg-[#f4efe1]" referrerPolicy="no-referrer" />
+      ) : (
+        <button type="button" onClick={() => setOpen(true)}
+          className="flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-ink-600 text-sm text-ink-300 hover:border-ember-500 hover:text-ember-300">
+          ▦ Show the {what.toLowerCase()} of {name}
+        </button>
+      )}
+      <p className="mt-1 text-[11px] text-ink-500">
+        Drawn by Watabou's free generators, the same plan every time. Save it from there to use it on the table.
+      </p>
+    </div>
+  );
+}
+
+/** A village or hamlet on the globe (villages.geojson isn't in the graph): its Village Generator plan. */
+function villagePlanUrl(name: string, kind: string, slug: string) {
+  let h = 2166136261;
+  for (const ch of `${slug}|${name}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const hamlet = kind === "hamlet";
+  const pop = hamlet ? 30 + (h % 60) : 150 + (h % 250);
+  const width = pop > 200 ? 800 : pop > 100 ? 600 : 400;
+  const tags = ["highway", "farmland", ...(hamlet ? ["no square"] : []), pop < 100 ? "sparse" : ""].filter(Boolean);
+  const q = new URLSearchParams({ pop: String(pop), name, seed: String(h % 1_000_000_000), width: String(width),
+    height: String(Math.round(width / 2.05)), style: "default", tags: tags.join(",") });
+  return `https://watabou.github.io/village-generator/?${q}`;
 }
 
 const LOCAL_ZOOM = 9; // close enough to pick a spot for a battle map

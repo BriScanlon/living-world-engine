@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -360,8 +361,9 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     known_state = pv.place_state(doc_id) if pv else None
     if pv and not known_state:
         return {}
-    if pv:
-        return {**_party_place(w, d, pv, known_state), "travel": _travel(w, pv, doc_id)}
+    if pv:  # the players get the plan of a place they have been to
+        return {**_party_place(w, d, pv, known_state), "travel": _travel(w, pv, doc_id),
+                "town_plan": _town_plan(w, d) if known_state == party.VISITED else None}
     marks = party.view(w)
     inside = {doc_id} | {l["@id"] for l in w.of_type("Location") if l.get("parent") == doc_id or l.get("province") == doc_id}
     ctl = w.controller_of(doc_id) or (w.controller_of(d["province"]) if d.get("province") else None)
@@ -387,11 +389,27 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
                   "thumb": f"/api/vtt/media/{m['thumb_path']}" if m.get("thumb_path") else None}
                  for m in w.of_type("Map") if m.get("place") == doc_id],
         "travel": _travel(w, marks, doc_id),
+        "town_plan": _town_plan(w, d),
         "party": {"state": marks.place_state(doc_id), "here": marks.where == doc_id,
                   "marked": next((e["kind"] for e in w.of_type("EpistemicEdge") if marks.party
                                   and e["agent_id"] == marks.party["@id"] and e["fact_or_event_id"] == doc_id), None)}
         if marks.party else None,
     }
+
+
+def _town_plan(w: WorldView, d: dict[str, Any]) -> dict[str, Any] | None:
+    """A settlement's plan from Watabou's generators, as Azgaar links it (see atlas.townplan)."""
+    from atlas import townplan
+    atlases = w.of_type("WorldAtlas")
+    slug = (atlases[0].get("slug") or atlases[0]["@id"].split("/", 1)[1]) if atlases else None
+    # a hand-made town (the demo's) isn't in the atlas's burgs layer: its docks or harbour make it coastal
+    harbour = any(re.search(r"\b(docks?|harbou?r|port|quay|wharf)\b", l["name"], re.I) for l in w.of_type("Location")
+                  if l.get("parent") == d["@id"])
+    try:
+        return townplan.plan(d, atlas_path(slug) if slug else None, slug or "", coastal=harbour)
+    except Exception:  # noqa: BLE001 - a missing or odd layer file just means no plan
+        log.warning("No town plan for %s", d.get("@id"), exc_info=True)
+        return None
 
 
 def _travel(w: WorldView, pv: party.PartyView, doc_id: str) -> dict[str, Any] | None:

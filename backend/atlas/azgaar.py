@@ -181,9 +181,15 @@ class AzgaarWorld:
         burgs = []
         for bg in burg_list:
             lon, lat = self.lonlat(bg["x"], bg["y"])
+            cell = cells[bg["cell"]] if 0 <= bg.get("cell", -1) < len(cells) else {}
+            # what a town plan needs (atlas.townplan): Azgaar's own features and seed when the export has them
+            plan = {k: int(bg[k]) for k in ("citadel", "walls", "plaza", "temple", "shanty") if k in bg}
+            plan.update({k: bg[k] for k in ("MFCG", "link") if bg.get(k)})
             burgs.append({"type": "Feature", "geometry": mapping(Point(lon, lat)),
                           "properties": {"name": bg.get("name", ""), "capital": bool(bg.get("capital")),
-                                         "port": bool(bg.get("port")), "uid": self.uid("b", bg["i"], bg.get("name", ""))}})
+                                         "port": bool(bg.get("port")), "uid": self.uid("b", bg["i"], bg.get("name", "")),
+                                         "people": int((bg.get("population") or 0) * 1000),
+                                         "river": bool(cell.get("r")), "biome": cell.get("biome"), **plan}})
         # relief: one point per land cell (height, biome), for maps drawn with terrain symbols (#54)
         relief = []
         for c in land:

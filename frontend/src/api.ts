@@ -332,6 +332,12 @@ export type AtlasView = "dm" | "party";
 /** What the party knows of a place: been there, heard of it, or nothing (fog). */
 export type PartyKnows = "visited" | "heard" | null;
 
+export interface TownPlan {
+  generator: "city" | "village" | "custom";
+  link: string;
+  preview: string;
+}
+
 export interface PlaceDetail {
   id: string;
   type: string;
@@ -350,6 +356,8 @@ export interface PlaceDetail {
   party?: { state: PartyKnows; here: boolean; marked: "KNOWS" | "BELIEVES" | null } | null;
   view?: AtlasView;
   travel?: Travel | null;
+  /** The settlement's plan on Watabou's generators, linked as Azgaar does (towns, cities, villages) */
+  town_plan?: TownPlan | null;
 }
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
