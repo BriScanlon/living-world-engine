@@ -239,7 +239,11 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   job kind `plan`: the full plan with names, compass and scale bar at 2880 x 1620, the generator's Menu button painted
   over; only `https://watabou.github.io/` links), saves it to the DM's map library (tag `lwe-plan`, shown whole on the
   table, no battle grid), and links it to the place as its `town` map. A town map sits beside the place's battle
-  map (a new link only ends a map of the same kind) and has no footprint on the globe.
+  map (a new link only ends a map of the same kind) and has no footprint on the globe. Zoomed in, **Local map here**
+  uses the plan too when the crosshair is on a settlement (a town within its reach, which grows with its size, or a
+  village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
+  first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
+  Anywhere else it is still painted from the world around it.
 * **Labels** are real MapLibre symbol layers with glyphs bundled in `frontend/public/fonts` (Noto Sans, OFL; no
   glyph server): continents and capitals on the whole globe, cities from zoom 3, towns from 4.5, taverns, manors and
   other local places from 8, and province names (one per province, at its centre) from 3.2. They collide instead of

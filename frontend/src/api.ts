@@ -513,6 +513,11 @@ export const api = {
     req<LocalBrief>(`/atlas/local-brief?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   paintLocal: (body: { lon: number; lat: number; branch: string; day: number | null; name?: string; description?: string }) =>
     req<{ place: string; name: string; job: string }>("/atlas/local-map", json(body)),
+  /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
+  planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
+    req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
+  villagePlan: (name: string, kind: string, lon: number, lat: number) =>
+    req<TownPlan>(`/atlas/village-plan?name=${enc(name)}&kind=${enc(kind)}&lon=${lon}&lat=${lat}`),
 };
 
 /** A spot on the globe, described from the world around it (for a zoom-in battle map). */
@@ -521,7 +526,11 @@ export interface LocalBrief {
   description: string;
   day: number;
   existing: string | null;
-  look: { lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string } };
+  look: {
+    lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string };
+    /** A town, city or village under the spot: its plan is the local map, rather than a painting */
+    settlement?: { id: string | null; name: string; kind: string; km: number; plan: TownPlan | null } | null;
+  };
 }
 
 export interface MapBrief {

@@ -82,6 +82,18 @@ def _preview(link: str) -> str:
     return link + ("&" if "?" in link else "?") + "preview=1"
 
 
+def village_doc(name: str, kind: str, lon: float, lat: float, world_seed: str) -> dict[str, Any]:
+    """A village or hamlet dot on the globe (``villages.geojson``, not in the graph) as the Location it becomes when its
+    plan is saved: the same id, size and coordinates every time, so its pop-up link and the saved plan always match."""
+    from graph.schema import stable_uid
+    lon, lat = round(lon, 6), round(lat, 6)
+    uid = stable_uid("village", name, round(lon, 4), round(lat, 4))
+    s = _seed(world_seed, uid, "people")
+    hamlet = kind == "hamlet"
+    return {"@id": f"Location/{uid}", "@type": "Location", "name": name, "location_type": "hamlet" if hamlet else "village",
+            "population": 30 + s % 60 if hamlet else 150 + s % 250, "lon": lon, "lat": lat, "tags": ["village"]}
+
+
 # ------------------------------------------------------------------------------------------- from an atlas
 @lru_cache(maxsize=32)
 def _burgs(path: str, mtime: float) -> dict[str, dict[str, Any]]:

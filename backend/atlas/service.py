@@ -397,11 +397,16 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     }
 
 
+def plan_slug(w: WorldView) -> str | None:
+    """The atlas a world's town plans are seeded from (and whose layers they read)."""
+    atlases = w.of_type("WorldAtlas")
+    return (atlases[0].get("slug") or atlases[0]["@id"].split("/", 1)[1]) if atlases else None
+
+
 def _town_plan(w: WorldView, d: dict[str, Any]) -> dict[str, Any] | None:
     """A settlement's plan from Watabou's generators, as Azgaar links it (see atlas.townplan)."""
     from atlas import townplan
-    atlases = w.of_type("WorldAtlas")
-    slug = (atlases[0].get("slug") or atlases[0]["@id"].split("/", 1)[1]) if atlases else None
+    slug = plan_slug(w)
     # a hand-made town (the demo's) isn't in the atlas's burgs layer: its docks or harbour make it coastal
     harbour = any(re.search(r"\b(docks?|harbou?r|port|quay|wharf)\b", l["name"], re.I) for l in w.of_type("Location")
                   if l.get("parent") == d["@id"])

@@ -404,17 +404,26 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       if (!f) return;
       if (layer === "villages") {
         const p = f.properties ?? {};
-        new maplibregl.Popup({ closeButton: false, maxWidth: "240px" })
+        const popup = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" })
           .setLngLat(e.lngLat)
           .setHTML(`<div style="color:#14171c"><b>${escape(p.name)}</b><br/>A ${escape(p.kind)}${p.near ? `, ${escape(String(p.near_km))} km from ${escape(p.near)}` : ""}`
-            + `<br/><a href="${escape(villagePlanUrl(String(p.name ?? ""), String(p.kind ?? "village"), a.slug))}" target="_blank" rel="noreferrer" style="color:#b86d12">Village plan ↗</a></div>`)
+            + `<br/><span class="lwe-village-plan" style="color:#6b7280">Village plan…</span></div>`)
           .addTo(map);
+        const [vlon, vlat] = (f.geometry as GeoJSON.Point).coordinates;
+        api.villagePlan(String(p.name ?? ""), String(p.kind ?? "village"), vlon, vlat).then((plan) => {
+          const el = popup.getElement()?.querySelector(".lwe-village-plan");
+          if (el) el.outerHTML = `<a href="${escape(plan.link)}" target="_blank" rel="noreferrer" style="color:#b86d12">Village plan ↗</a>`;
+        }).catch(() => undefined);
+        if (map.getZoom() >= LOCAL_ZOOM) map.easeTo({ center: [vlon, vlat] });  // under the crosshair: map it from there
         return;
       }
       if (layer === "province-fill" && map.getLayer("villages")
         && map.queryRenderedFeatures(e.point, { layers: ["villages"] }).length) return;  // the village's note instead
       const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}` : f.properties?.id;
       if (id && layer !== "events") openRef.current(id);
+      if (layer === "places" && map.getZoom() >= LOCAL_ZOOM && f.geometry.type === "Point") {
+        map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number] });
+      }
       if (layer === "events") {
         new maplibregl.Popup({ closeButton: false, maxWidth: "280px" })
           .setLngLat(e.lngLat)
@@ -839,19 +848,6 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
   );
 }
 
-/** A village or hamlet on the globe (villages.geojson isn't in the graph): its Village Generator plan. */
-function villagePlanUrl(name: string, kind: string, slug: string) {
-  let h = 2166136261;
-  for (const ch of `${slug}|${name}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-  const hamlet = kind === "hamlet";
-  const pop = hamlet ? 30 + (h % 60) : 150 + (h % 250);
-  const width = pop > 200 ? 800 : pop > 100 ? 600 : 400;
-  const tags = ["highway", "farmland", ...(hamlet ? ["no square"] : []), pop < 100 ? "sparse" : ""].filter(Boolean);
-  const q = new URLSearchParams({ pop: String(pop), name, seed: String(h % 1_000_000_000), width: String(width),
-    height: String(Math.round(width / 2.05)), style: "default", tags: tags.join(",") });
-  return `https://watabou.github.io/village-generator/?${q}`;
-}
-
 const LOCAL_ZOOM = 9; // close enough to pick a spot for a battle map
 
 /** Zoomed in close: paint a battle map of the spot under the crosshair, described from the world around it. */
@@ -875,6 +871,32 @@ function LocalPaint({ mapRef, branch, day, onLinked }: {
       const b = await api.localBrief(+c.lng.toFixed(6), +c.lat.toFixed(6), branch, day);
       setBrief(b); setName(b.name); setText(b.description);
     } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  // A town or village under the crosshair: its Watabou plan is the local map (saved to the tabletop library, linked
+  // to the place, and with `push` put on the table), polled like a painting.
+  const savePlan = async (push: boolean) => {
+    if (!brief) return;
+    const s = brief.look.settlement!;
+    setErr(null); setBusy(true);
+    try {
+      const r = await api.planHere({ lon: brief.look.lon, lat: brief.look.lat, branch, day, push });
+      setBrief(null); setStatus(`Drawing the plan of ${s.name}…`);
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 2000));
+        if (!alive.current) return;
+        const st = await api.collectPaint(r.job);
+        if (!alive.current) return;
+        if (st.status === "error") { setErr(st.error ?? "The tabletop couldn't save the plan"); setStatus(null); return; }
+        if (st.linked) {
+          setStatus(push ? `${s.name}'s plan is saved and on the table.` : `${s.name}'s plan is saved to your library.`);
+          onLinked(r.place);
+          return;
+        }
+        setStatus(`Drawing the plan of ${s.name}… ${st.progress != null ? Math.round(st.progress * 100) + "%" : ""}`);
+      }
+    } catch (e) { setErr((e as Error).message); setStatus(null); }
     finally { setBusy(false); }
   };
 
@@ -912,10 +934,31 @@ function LocalPaint({ mapRef, branch, day, onLinked }: {
       <div className="absolute bottom-10 left-1/2 w-[min(28rem,90%)] -translate-x-1/2 rounded-lg bg-ink-950/90 p-2.5 text-sm shadow-lg ring-1 ring-ink-700">
         {!brief ? (
           <div className="flex items-center gap-2">
-            <Button variant="primary" disabled={busy} onClick={look} title="Describe the spot under the crosshair from the world around it">
-              {busy ? <Spinner /> : "✦"} Paint a local map here
+            <Button variant="primary" disabled={busy} onClick={look}
+              title="A town or village under the crosshair: its plan. Anywhere else: a painted battle map of the spot">
+              {busy ? <Spinner /> : "✦"} Local map here
             </Button>
             {status && <span className="text-xs text-ink-300">{status}</span>}
+          </div>
+        ) : brief.look.settlement?.plan ? (
+          <div className="space-y-1.5">
+            <div className="flex items-baseline gap-2">
+              <span className="font-display text-base text-ink-100">{brief.look.settlement.name}</span>
+              <span className="text-xs text-ink-400">{brief.look.settlement.kind}</span>
+              <a className="ml-auto text-xs text-ember-300 hover:underline" href={brief.look.settlement.plan.link}
+                target="_blank" rel="noreferrer">Open the plan ↗</a>
+            </div>
+            <p className="text-xs text-ink-300">
+              Its {brief.look.settlement.plan.generator === "village" ? "village" : "town"} plan from Watabou's generators,
+              saved to your tabletop's library{brief.look.settlement.id ? "" : " (the village is added to the world)"}.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant="primary" disabled={busy} onClick={() => savePlan(true)}>
+                {busy ? <Spinner /> : "▶"} Show on the table
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => savePlan(false)}>Save to library</Button>
+              <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-1.5">

@@ -302,6 +302,42 @@ class LocalMapBody(BaseModel):
     animate: bool = False
 
 
+class LocalPlanBody(BaseModel):
+    lon: float
+    lat: float
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True
+
+
+@router.post("/atlas/local-plan")
+def atlas_local_plan(body: LocalPlanBody) -> dict[str, Any]:
+    """Save the plan of the town or village under a spot (Watabou's generators) to the VTT library, and the table;
+    poll /vtt/jobs/{job}/collect to link it to the place."""
+    from atlas.local import plan_here
+    from vtt_link import client
+    try:
+        return plan_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/atlas/village-plan")
+def atlas_village_plan(name: str, kind: str, lon: float, lat: float) -> dict[str, Any]:
+    """The plan link of a village dot on the globe (the same one its saved plan will have)."""
+    from atlas import townplan
+    from atlas.local import _atlas_dir
+    from atlas.service import plan_slug
+    w = WorldView(_store().all_documents(MAIN))
+    slug = plan_slug(w) or ""
+    plan = townplan.plan(townplan.village_doc(name, kind, lon, lat, slug), _atlas_dir(w), slug)
+    if not plan:
+        raise HTTPException(404, "No plan")
+    return plan
+
+
 @router.post("/atlas/local-map")
 def atlas_local_map(body: LocalMapBody) -> dict[str, Any]:
     """Paint a battle map of a spot on the globe; poll /vtt/jobs/{job}/collect to link it where it belongs."""
