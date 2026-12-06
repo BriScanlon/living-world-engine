@@ -47,6 +47,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const [tableNote, setTableNote] = useState<string | null>(null);
   const [tableBusy, setTableBusy] = useState(false);
   const [mapStyle, setMapStyle] = useState<PartyMapStyle>("colour");
+  const [optsOpen, setOptsOpen] = useState(false); // phones: the display options are folded away
   const partyToTable = async () => {
     setTableBusy(true); setTableNote(null); setError(null);
     try {
@@ -562,12 +563,17 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   return (
     <div className="space-y-4">
       <Card>
-        <div className="grid items-end gap-4 md:grid-cols-[1fr_2fr_auto]">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 gap-y-3 md:grid-cols-[1fr_2fr_auto] md:gap-4">
           <Field label="Branch">
             <select className={inputCls} value={branch} onChange={(e) => { setBranch(e.target.value); setDay(null); setDetail(null); }}>
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
             </select>
           </Field>
+          <Button variant="secondary" className="md:hidden" onClick={() => setOptsOpen(!optsOpen)}
+            title="DM or party view, the map's look, and more">
+            ⚙ Options {optsOpen ? "▴" : "▾"}
+          </Button>
+          <div className="col-span-2 md:col-span-1">
           <Field label={`In-world day: ${day ?? "…"}${state ? ` of ${state.max_day}` : ""}`}>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
@@ -576,7 +582,8 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
               <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? 0} onChange={(e) => setDay(+e.target.value)} className="w-full accent-amber-500" />
             </div>
           </Field>
-          <div className="flex flex-wrap items-center gap-3 pb-1 text-sm text-ink-300">
+          </div>
+          <div className={cx(optsOpen ? "flex" : "hidden", "col-span-2 flex-wrap items-center gap-3 pb-1 text-sm text-ink-300 md:col-span-1 md:flex")}>
             <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="Party view: only what the player characters know">
               {(["dm", "party"] as const).map((v) => (
                 <button key={v} type="button"
@@ -634,13 +641,13 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(300px,1fr)]">
         <div className="relative overflow-hidden rounded-xl border border-ink-700/70">
-          <div ref={mapEl} className="h-[70vh] min-h-[480px] w-full" />
+          <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
           {view === "dm" && zoom >= LOCAL_ZOOM && (
             <LocalPaint mapRef={mapRef} branch={branch} day={day}
               onLinked={(place) => { load(); openDetail(place); }} />
           )}
           {state?.atlas && (
-            <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-ink-950/80 px-3 py-2 text-xs text-ink-200">
+            <div className="pointer-events-none absolute left-2 top-2 max-w-[65%] rounded-lg bg-ink-950/80 px-2.5 py-1.5 text-[11px] text-ink-200 sm:left-3 sm:top-3 sm:px-3 sm:py-2 sm:text-xs">
               <div className="font-display text-sm text-ink-100">{state.atlas.name}</div>
               <div>Day {state.day} · {state.branch}{compareTo && view === "dm" ? " vs main" : ""}</div>
               {state.view === "party" && (
@@ -657,7 +664,11 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
 
         <div className="space-y-4">
           {detail ? (
-            <Card title={detail.name} subtitle={[detail.type, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
+            <div className="fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none">
+            <div className="sticky top-0 z-10 flex justify-center rounded-t-2xl bg-ink-900 pt-2 xl:hidden" aria-hidden>
+              <div className="h-1 w-10 rounded-full bg-ink-600" />
+            </div>
+            <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<Button variant="ghost" onClick={() => setDetail(null)}>✕</Button>}>
               {detail.view === "party" && (
                 <p className="mb-1 text-xs text-ember-300">
@@ -688,6 +699,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
               )}
               {!!detail.rumors.length && <Section title="Rumors heard here">{detail.rumors.map((r, i) => <li key={i} className="italic">{r.dialogue} {r.accuracy && <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>}</li>)}</Section>}
             </Card>
+            </div>
           ) : (
             <Card title="Realms" subtitle="Click a province, town or event pin on the map.">
               <ul className="scroll-thin max-h-72 space-y-1.5 overflow-auto text-sm">
