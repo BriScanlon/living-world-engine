@@ -682,7 +682,10 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 {detail.controller && <div><span className="text-ink-400">Held by</span> <span className="text-ink-100">{detail.controller.name}</span></div>}
                 {detail.province && <div><span className="text-ink-400">Province</span> <button className="text-ember-300 hover:underline" onClick={() => openDetail(detail.province!.id)}>{detail.province.name}</button></div>}
               </div>
-              {detail.town_plan && <TownPlanView plan={detail.town_plan} name={detail.name} />}
+              {detail.town_plan && (
+                <TownPlanView plan={detail.town_plan} name={detail.name} placeId={detail.id} branch={branch} day={day}
+                  dm={detail.view !== "party"} onSaved={() => { openDetail(detail.id); load(); }} />
+              )}
               {!!detail.people.length && <Section title="Who's here">{detail.people.map((p) => (
                 <li key={p.id}>{p.name} <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
               ))}</Section>}
@@ -763,9 +766,40 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
 
 /** A settlement's plan from Watabou's generators (City Generator for towns and cities, Village Generator for small
  * places), linked the way Azgaar's map generator links it. Drawn on Watabou's site; nothing is stored. */
-function TownPlanView({ plan, name }: { plan: TownPlan; name: string }) {
+function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
+  plan: TownPlan; name: string; placeId: string; branch: string; day: number | null; dm: boolean; onSaved: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const what = plan.generator === "village" ? "Village plan" : "Town plan";
+  // Render it into the tabletop's library (Chromium on the VTT draws Watabou's page), link it to this place, and
+  // with `push` put it on the table: polled like a painting.
+  const save = async (push: boolean) => {
+    setBusy(true); setErr(null); setStatus("Asking the tabletop to draw it…");
+    try {
+      const { job } = await api.saveTownPlan(placeId, { branch, day, push });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (!alive.current) return;
+        const s = await api.collectPaint(job);
+        if (s.status === "error") throw new Error(s.error ?? "The tabletop couldn't save the plan");
+        if (s.status === "done" && s.linked) {
+          setStatus(push ? `Saved to your tabletop library and put on the table.` : `Saved to your tabletop library.`);
+          onSaved();
+          return;
+        }
+        setStatus(`${s.message || "Drawing the plan"}… ${s.progress != null ? Math.round(s.progress * 100) + "%" : ""}`);
+      }
+    } catch (e) {
+      if (alive.current) { setErr(e instanceof Error ? e.message : String(e)); setStatus(null); }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
   return (
     <div className="mt-3">
       <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-400">
@@ -784,8 +818,22 @@ function TownPlanView({ plan, name }: { plan: TownPlan; name: string }) {
           ▦ Show the {what.toLowerCase()} of {name}
         </button>
       )}
+      {dm && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Button variant="primary" disabled={busy} onClick={() => save(true)}
+            title="Save this plan to your tabletop's library, link it to this place, and show it on the table">
+            {busy ? <Spinner /> : "▶"} Show on the table
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => save(false)}
+            title="Save it to your tabletop's library and link it to this place, without changing the table">
+            Save to library
+          </Button>
+        </div>
+      )}
+      {status && <p className="mt-1 text-xs text-emerald-300">{status}</p>}
+      {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
       <p className="mt-1 text-[11px] text-ink-500">
-        Drawn by Watabou's free generators, the same plan every time. Save it from there to use it on the table.
+        Drawn by Watabou's free generators, the same plan every time{dm ? "; saved plans stay in your tabletop's map library" : ""}.
       </p>
     </div>
   );

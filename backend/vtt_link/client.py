@@ -111,6 +111,11 @@ def make_token(name: str, description: str, tags: list[str] | None = None) -> di
     return _call("POST", "/api/tokens", json={"name": name[:80], "description": description[:600], "tags": tags or []})
 
 
+def save_plan(url: str, *, title: str, tags: list[str] | None = None, push: bool = False) -> dict[str, Any]:
+    """Queue rendering a town plan (a Watabou generator link) into the library. Returns the job (poll with :func:`job`)."""
+    return _call("POST", "/api/plans", json={"url": url, "title": title[:80], "tags": tags or [], "push": push})
+
+
 def job(job_id: str) -> dict[str, Any]:
     return _call("GET", f"/api/jobs/{job_id}")
 

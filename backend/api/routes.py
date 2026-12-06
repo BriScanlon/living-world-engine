@@ -566,6 +566,26 @@ def place_paint_map(place_id: str, body: PaintMapBody) -> dict[str, Any]:
         raise HTTPException(404, str(e)) from e
 
 
+class TownPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True  # put it on the table as soon as it's saved
+
+
+@router.post("/places/{place_id:path}/town-plan")
+def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
+    """Save this settlement's town plan (Watabou's generators) to the VTT library and link it to the place; poll
+    /vtt/jobs/{job}/collect like a painting."""
+    from vtt_link import client
+    from vtt_link.session import save_town_plan
+    try:
+        return save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 @router.get("/vtt/jobs/{job_id}/collect")
 def vtt_collect(job_id: str) -> dict[str, Any]:
     """A paint job's progress; once it's done, its map is linked to the place from the day it was painted for."""

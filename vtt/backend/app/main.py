@@ -310,6 +310,24 @@ async def upload(
     return {"queued": False, "asset": asset}
 
 
+class PlanRequest(BaseModel):
+    url: str = Field(min_length=10, max_length=2000)
+    title: str = Field(default="Town plan", max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    push: bool = False
+
+
+@app.post("/api/plans")
+async def save_plan(body: PlanRequest) -> dict:
+    """Queue saving a town plan (a Watabou generator link) to the library; poll the job like a painting."""
+    from .pipeline import plans
+    try:
+        plans.check_url(body.url)
+    except plans.PlanError as e:
+        raise HTTPException(400, str(e)) from e
+    return await svc.jobs.submit("plan", body.model_dump())
+
+
 @app.get("/api/jobs")
 async def list_jobs() -> list[dict]:
     return svc.db.list_jobs()

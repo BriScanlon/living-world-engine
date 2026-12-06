@@ -97,9 +97,27 @@ def collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     if existing:
         out["linked"] = {"map": existing["@id"], "place": place_id, "day": existing.get("in_world_start")}
         return out
-    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day)
+    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day,
+                      kind=_tag(tags, "lwe-kind:") or "battle")
     out["linked"] = {**linked, "day": day}
     return out
+
+
+# --------------------------------------------------------------------------- town plans
+def save_town_plan(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None,
+                   push: bool = False) -> dict[str, Any]:
+    """Have the VTT render this settlement's town plan into its library (optionally onto the table); poll
+    :func:`collect` to link it to the place as its town map from that day."""
+    from atlas.service import place_detail
+    w = _world(store, branch, day)
+    detail = place_detail(store, place_id, branch, w.day)
+    plan = (detail or {}).get("town_plan")
+    if not plan:
+        raise ValueError(f"{place_id} has no town plan")
+    what = "Village plan" if plan["generator"] == "village" else "Town plan"
+    tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town"]
+    job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push)
+    return {"job": job["id"], "plan": plan}
 
 
 # --------------------------------------------------------------------------- portrait tokens

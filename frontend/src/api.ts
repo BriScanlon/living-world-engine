@@ -492,6 +492,9 @@ export const api = {
   paintMap: (placeId: string, body: { branch: string; day: number | null; description?: string; animate?: boolean }) =>
     req<{ job: string; brief: MapBrief }>(`/places/${placeId}/paint-map`, json(body)),
   collectPaint: (jobId: string) => req<PaintStatus>(`/vtt/jobs/${jobId}/collect`),
+  /** Render a settlement's town plan into the VTT library (and onto the table); poll collectPaint with the job */
+  saveTownPlan: (placeId: string, body: { branch: string; day: number | null; push: boolean }) =>
+    req<{ job: string; plan: TownPlan }>(`/places/${placeId}/town-plan`, json(body)),
   paintTokens: (placeId: string, body: { branch: string; day: number | null }) =>
     req<{ queued: { name: string; job: string }[]; already: string[] }>(`/places/${placeId}/tokens`, json(body)),
   tableLog: () => req<TableLog>("/vtt/session-log"),

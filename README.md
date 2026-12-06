@@ -233,8 +233,13 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   linked exactly as Azgaar's burg editor links them: size from population, river, coast, walls, citadel, plaza,
   temple and shanty town, and a fixed seed, so a place always gets the same plan. An Azgaar import keeps each burg's
   own features, MFCG seed and custom link (in `burgs.geojson`); other places get them by Azgaar's rules, seeded from
-  the place. Plans are drawn on Watabou's site (an embedded preview plus "Open full size"); nothing is stored. The
-  party view shows the plan of places the party has been to.
+  the place. Plans are drawn on Watabou's site (an embedded preview plus "Open full size"). The
+  party view shows the plan of places the party has been to. **Show on the table** / **Save to library**
+  (`POST /api/places/{id}/town-plan`) has the VTT render the plan in headless Chromium (`vtt/backend/app/pipeline/plans.py`,
+  job kind `plan`: the full plan with names, compass and scale bar at 2880 x 1620, the generator's Menu button painted
+  over; only `https://watabou.github.io/` links), saves it to the DM's map library (tag `lwe-plan`, shown whole on the
+  table, no battle grid), and links it to the place as its `town` map. A town map sits beside the place's battle
+  map (a new link only ends a map of the same kind) and has no footprint on the globe.
 * **Labels** are real MapLibre symbol layers with glyphs bundled in `frontend/public/fonts` (Noto Sans, OFL; no
   glyph server): continents and capitals on the whole globe, cities from zoom 3, towns from 4.5, taverns, manors and
   other local places from 8, and province names (one per province, at its centre) from 3.2. They collide instead of

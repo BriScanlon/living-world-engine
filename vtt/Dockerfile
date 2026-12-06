@@ -9,12 +9,13 @@ RUN npm run build
 # ---- Stage 2: Python runtime (FastAPI serves API, WebSockets, media, SPA) --
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    CHROMIUM_BIN=/usr/bin/chromium \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-dejavu-core \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core chromium \
  && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt backend/requirements.txt
