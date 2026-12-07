@@ -230,7 +230,7 @@ def test_a_town_plan_links_beside_the_battle_map(world, vtt, monkeypatch):
 
     saved = {}
 
-    def save_plan(url, *, title, tags=None, push=False):
+    def save_plan(url, *, title, tags=None, push=False, legend=None):
         jid = f"job-{len(vtt.jobs)}"
         saved.update(url=url, title=title, push=push)
         vtt.jobs[jid] = {"id": jid, "kind": "plan", "status": "running", "input": {"url": url, "tags": tags or []},

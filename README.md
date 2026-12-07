@@ -244,6 +244,11 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
   first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
   Anywhere else it is still painted from the world around it.
+  * **Settlement sizes** (`backend/atlas/settlements.py`, the Dungeon Master's Guide's): hamlet 20-60, village
+    61-200, town 201-5,000, city 5,001-25,000, capital 25,001-60,000. A generated world's realm capitals get capital
+    sizes, its province seats city sizes and its other towns town sizes (the better the land, the bigger; most towns
+    small), village and hamlet dots get theirs when they become places, and an imported town is a town or a city by
+    its population (`kind_for`). The population sizes every plan drawn of the place.
   * **Following the lore**: the place's own population wins over the import's (features are decided again for a
     town that has grown or shrunk), and words in its lore turn features on (`townplan.LORE`: markets -> a square,
     a priestess -> a temple, slums or urchins -> a shanty town; the panel says which words did it).

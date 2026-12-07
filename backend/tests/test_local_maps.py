@@ -116,7 +116,7 @@ def test_a_village_dot_becomes_a_place_with_the_same_plan(world, vtt, monkeypatc
     from vtt_link import client
     from vtt_link.session import collect
 
-    def save_plan(url, *, title, tags=None, push=False):
+    def save_plan(url, *, title, tags=None, push=False, legend=None):
         jid = f"job{len(vtt)}"
         vtt[jid] = {"id": jid, "status": "done", "result_asset_id": f"plan-{jid}", "input": {"url": url, "tags": tags or []}}
         return vtt[jid]

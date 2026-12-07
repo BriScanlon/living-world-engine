@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
+from atlas.settlements import population_for
+
 CITY = "https://watabou.github.io/city-generator/"
 VILLAGE = "https://watabou.github.io/village-generator/"
 VILLAGE_MAX = 2000  # people: Azgaar's "village" group ends at 2 population points
@@ -112,7 +114,8 @@ def village_doc(name: str, kind: str, lon: float, lat: float, world_seed: str) -
     s = _seed(world_seed, uid, "people")
     hamlet = kind == "hamlet"
     return {"@id": f"Location/{uid}", "@type": "Location", "name": name, "location_type": "hamlet" if hamlet else "village",
-            "population": 30 + s % 60 if hamlet else 150 + s % 250, "lon": lon, "lat": lat, "tags": ["village"]}
+            "population": population_for("hamlet" if hamlet else "village", (s % 1000) / 1000),  # DMG sizes
+            "lon": lon, "lat": lat, "tags": ["village"]}
 
 
 # ------------------------------------------------------------------------------------------- from an atlas
