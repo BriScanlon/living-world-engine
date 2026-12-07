@@ -71,21 +71,40 @@ def view(w: WorldView) -> PartyView:
     for a in agents:
         known |= w.known_ids(a)
 
-    # where the party has been, with the day it was there (latest wins for "where it is now")
+    # where the party has been, with the day it was there (latest wins for "where it is now") and how we know: on
+    # the same day something it did there (2) beats where its members are (1) beats a place marked visited (0), since
+    # lore facts all start on day 0
     been: dict[str, int] = {}
+    how: dict[str, int] = {}
+
+    def saw(place: str, day: int, rank: int) -> None:
+        if day > been.get(place, -1) or (day == been[place] and rank > how[place]):
+            been[place], how[place] = day, rank
+
     for e in w.of_type("EpistemicEdge"):
         if e["agent_id"] in agents and e["kind"] == "KNOWS" and (w.get(e["fact_or_event_id"]) or {}).get("@type") == "Location":
-            been[e["fact_or_event_id"]] = max(been.get(e["fact_or_event_id"], -1), e.get("in_world_start") or 0)
+            saw(e["fact_or_event_id"], e.get("in_world_start") or 0, 0)
     took_part = set()
     for e in w.of_type("Event"):
         if set(e.get("actors", [])) & agents:
             took_part.add(e["@id"])
             if e.get("location"):
-                been[e["location"]] = max(been.get(e["location"], -1), e.get("in_world_start") or 0)
+                saw(e["location"], e.get("in_world_start") or 0, 2)
     for c in w.members_of(party["@id"]):
         if c.get("location"):
-            been[c["location"]] = max(been.get(c["location"], -1), c.get("in_world_start") or 0)
-    where = max(been, key=lambda k: (been[k], k)) if been else None
+            saw(c["location"], c.get("in_world_start") or 0, 1)
+    # a place that has since ended (a tavern burned down, the wizard's invented version replaced by the DM's lore)
+    # counts as the nearest place around it that still stands
+    for place, day in list(been.items()):
+        if not w.get(place):
+            del been[place]
+            rank = how.pop(place)
+            up = (w.all.get(place) or {}).get("parent")
+            while up and not w.get(up):
+                up = (w.all.get(up) or {}).get("parent")
+            if up:
+                saw(up, day, rank)
+    where = max(been, key=lambda k: (been[k], how[k], k)) if been else None
 
     places: dict[str, str] = {}
     for loc in been:

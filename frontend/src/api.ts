@@ -296,6 +296,8 @@ export interface AtlasState {
   rumors: GeoJSON.FeatureCollection;
   changed_provinces: number;
   maps?: MapFootprint[];
+  /** towns whose saved plan is drawn on the globe at true scale (GeoJSON, a `layer` on every feature) */
+  towns?: { place: string; name: string; url: string }[];
 }
 
 export interface MapFootprint {
@@ -336,6 +338,24 @@ export interface TownPlan {
   generator: "city" | "village" | "custom";
   link: string;
   preview: string;
+  /** features the place's lore turned on, with the words that did it */
+  from_lore?: Record<string, string[]>;
+}
+
+/** A town's places on its saved plan: `bare` is the plan without pins or key (null until the plan is saved) and
+ * each pin is [x, y] as fractions of it. */
+export interface PlanPins {
+  place: string;
+  name: string;
+  link: string;
+  map: string | null;
+  bare: string | null;
+  places: { id: string; name: string; kind: string; faction: string | null; pin: [number, number] | null }[];
+}
+
+export interface WizardVersion {
+  place: string; name: string; day: number; dry_run: boolean; ended: number; links: number;
+  places: Ref[]; people: Ref[]; factions: Ref[]; goals: Ref[]; rumors: Ref[];
 }
 
 export interface PlaceDetail {
@@ -492,9 +512,16 @@ export const api = {
   paintMap: (placeId: string, body: { branch: string; day: number | null; description?: string; animate?: boolean }) =>
     req<{ job: string; brief: MapBrief }>(`/places/${placeId}/paint-map`, json(body)),
   collectPaint: (jobId: string) => req<PaintStatus>(`/vtt/jobs/${jobId}/collect`),
+  replaceGenerated: (placeId: string, body: { branch: string; day: number | null; dry_run: boolean }) =>
+    req<WizardVersion>(`/places/${placeId}/replace-generated`, json(body)),
   /** Render a settlement's town plan into the VTT library (and onto the table); poll collectPaint with the job */
   saveTownPlan: (placeId: string, body: { branch: string; day: number | null; push: boolean }) =>
     req<{ job: string; plan: TownPlan }>(`/places/${placeId}/town-plan`, json(body)),
+  planPins: (placeId: string, branch: string, day: number | null) =>
+    req<PlanPins>(`/places/${placeId}/plan-pins?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  /** Pin places on the town's saved plan and redraw it; `job` (poll collectPaint) when it had to be drawn afresh */
+  setPlanPins: (placeId: string, body: { branch: string; day: number | null; pins: Record<string, [number, number] | null> }) =>
+    req<PlanPins & { asset: VttMap | null; job: string | null }>(`/places/${placeId}/plan-pins`, json(body)),
   paintTokens: (placeId: string, body: { branch: string; day: number | null }) =>
     req<{ queued: { name: string; job: string }[]; already: string[] }>(`/places/${placeId}/tokens`, json(body)),
   tableLog: () => req<TableLog>("/vtt/session-log"),

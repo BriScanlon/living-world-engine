@@ -361,6 +361,12 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   max_towns=, mesh="voronoi")`): ~20k km2 provinces, towns a day or two apart. `generate(seed)` with no region is the
   old hex **planet** (coarse, India-sized provinces), kept only for older tests; its output must stay byte-identical.
 - `atlas_state(day=None)` means "max day on the branch", so ended facts drop out.
+- A new schema field reaches every user's world only through `main._bootstrap` (multi-user applies the schema to
+  every campaign at start-up); before that fix, writes of a new field to a user's world failed "Schema check failure".
+  Existing forecast branches keep the schema they were made with.
+- Town plans on the globe (`atlas/townmap.py`) depend on driving Watabou's in-canvas menu (`plans.MENU_*`, CSS px
+  from the top-right of a 1600 x 900 window): if Watabou moves it, saving still works (the picture), only the
+  geometry is missing. At 1.5x a 2430 px square, the software renderer drops the plan's sea.
 
 ## Conventions
 

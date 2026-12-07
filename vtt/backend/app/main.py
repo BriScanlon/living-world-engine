@@ -181,6 +181,10 @@ async def delete_map(asset_id: str) -> dict:
         p = (settings.data_dir / rel).resolve()
         if settings.data_dir in p.parents and p.is_file():
             p.unlink(missing_ok=True)
+    if asset.get("source") == "plan":
+        from .pipeline.plans import bare_path, geometry_path
+        bare_path(asset_id).unlink(missing_ok=True)
+        geometry_path(asset_id).unlink(missing_ok=True)
     await svc.table.asset_deleted(asset_id)
     await svc.hub.broadcast({"type": "library_changed"}, role="dm")
     return {"ok": True}
@@ -315,6 +319,7 @@ class PlanRequest(BaseModel):
     title: str = Field(default="Town plan", max_length=80)
     tags: list[str] = Field(default_factory=list, max_length=8)
     push: bool = False
+    legend: dict[str, Any] | None = None  # {"title", "places": [{"name", "kind", "faction"}]}: a key beside the plan
 
 
 @app.post("/api/plans")
@@ -326,6 +331,26 @@ async def save_plan(body: PlanRequest) -> dict:
     except plans.PlanError as e:
         raise HTTPException(400, str(e)) from e
     return await svc.jobs.submit("plan", body.model_dump())
+
+
+class PlanKey(BaseModel):
+    legend: dict[str, Any] | None = None
+
+
+@app.post("/api/plans/{asset_id}/key")
+async def rekey_plan(asset_id: str, body: PlanKey) -> dict:
+    """Redraw a saved plan's key and pins (no new render); the table follows if the plan is on it."""
+    from .pipeline import plans
+    try:
+        asset = await asyncio.to_thread(plans.rekey, svc.db, asset_id, body.legend)
+    except KeyError as e:
+        raise HTTPException(404, "No such town plan") from e
+    except plans.PlanError as e:
+        raise HTTPException(409, str(e)) from e
+    if (svc.table.state.get("map") or {}).get("id") == asset_id:
+        await svc.table.push_map(asset)
+    await svc.hub.broadcast({"type": "library_changed"}, role="dm")
+    return {"asset": asset, "bare": f"/media/maps/plans/{asset_id}.png"}
 
 
 @app.get("/api/jobs")

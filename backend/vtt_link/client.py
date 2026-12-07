@@ -111,9 +111,18 @@ def make_token(name: str, description: str, tags: list[str] | None = None) -> di
     return _call("POST", "/api/tokens", json={"name": name[:80], "description": description[:600], "tags": tags or []})
 
 
-def save_plan(url: str, *, title: str, tags: list[str] | None = None, push: bool = False) -> dict[str, Any]:
-    """Queue rendering a town plan (a Watabou generator link) into the library. Returns the job (poll with :func:`job`)."""
-    return _call("POST", "/api/plans", json={"url": url, "title": title[:80], "tags": tags or [], "push": push})
+def save_plan(url: str, *, title: str, tags: list[str] | None = None, push: bool = False,
+              legend: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Queue rendering a town plan (a Watabou generator link) into the library, with a key of the town's places
+    (``legend``: ``{"title", "places": [{"name", "kind", "faction"}]}``). Returns the job (poll with :func:`job`)."""
+    return _call("POST", "/api/plans", json={"url": url, "title": title[:80], "tags": tags or [], "push": push,
+                                             "legend": legend})
+
+
+def rekey_plan(asset_id: str, legend: dict[str, Any]) -> dict[str, Any]:
+    """Redraw a saved plan's key and pins (``places[].pin``: [x, y] fractions of the plan) without rendering it
+    again. VTTError (409) if it was saved before bare plans were kept."""
+    return _call("POST", f"/api/plans/{asset_id}/key", json={"legend": legend})
 
 
 def job(job_id: str) -> dict[str, Any]:

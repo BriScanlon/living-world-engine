@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, TownPlan, VttMap } from "../api";
+import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 let protocolAdded = false;
@@ -30,6 +30,59 @@ const PLACE_OPACITY: any = ["step", ["zoom"],
 /** Villages and hamlets (#72): map only, between the towns, from regional-close zoom. */
 const VILLAGE_DOTS_FROM = 8.5, VILLAGE_NAMES_FROM = 9.5, HAMLET_NAMES_FROM = 10.5;
 
+// ------------------------------------------------------------------ town plans at true scale (atlas/townmap.py)
+// Level of detail: the town as district blocks with their names from zoom 11, its buildings from 12, each one
+// outlined from 15.5, so you can go down to street level. Widths are metres (walls 7.6 m, roads 8 m) at any zoom.
+const TOWN_FROM = 11, BUILDINGS_FROM = 12, OUTLINES_FROM = 15.5;
+const TOWN_INK = "#2a2418", TOWN_PAPER = "#f3ead2";
+/** A line `metres` wide whatever the zoom (Web Mercator at mid latitudes: ~0.48 m/px at zoom 18 near 37°). */
+const metres = (m: number, min = 0.6): any =>
+  ["interpolate", ["exponential", 2], ["zoom"], 10, Math.max(min, m / 123), 18, Math.max(min, m / 0.48)];
+/** One source per town and version (`?v=` changes when its plan is drawn again, so the old one is swapped out). */
+const townSource = (url: string) => {
+  const [file, query = ""] = url.split("/towns/")[1].split("?");
+  return `town-${file.replace(".geojson", "")}-${new URLSearchParams(query).get("v") ?? "0"}`;
+};
+const TOWN_LAYERS = ["water", "fields", "greens", "districts", "squares", "buildings", "outlines", "roads", "walls",
+  "planks", "labels"];
+
+function removeTown(map: MlMap, sid: string) {
+  for (const l of TOWN_LAYERS) if (map.getLayer(`${sid}-${l}`)) map.removeLayer(`${sid}-${l}`);
+  if (map.getSource(sid)) map.removeSource(sid);
+}
+
+function addTown(map: MlMap, sid: string, url: string) {
+  if (map.getSource(sid)) return;
+  map.addSource(sid, { type: "geojson", data: url });
+  const before = map.getLayer("footprint-line") ? "footprint-line" : undefined;  // battle maps stay on top
+  const of = (layer: string) => ["==", ["get", "layer"], layer];
+  const fadeIn = (from: number, to: number, opacity: number): any =>
+    ["interpolate", ["linear"], ["zoom"], from, 0, from + 0.8, opacity, to, opacity];
+  const add = (l: any) => map.addLayer({ ...l, id: `${sid}-${l.id}`, source: sid, minzoom: l.minzoom ?? TOWN_FROM }, before);
+  add({ id: "water", type: "fill", filter: of("water"), paint: { "fill-color": "#1c3354", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  add({ id: "fields", type: "fill", filter: of("fields"), paint: { "fill-color": "#c8bd8a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.35) } });
+  add({ id: "greens", type: "fill", filter: of("greens"), paint: { "fill-color": "#7d9a5a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.75) } });
+  // far out the town reads as its districts; they fade as the buildings come in
+  add({ id: "districts", type: "fill", filter: of("districts"), paint: {
+    "fill-color": TOWN_PAPER, "fill-outline-color": TOWN_INK,
+    "fill-opacity": ["interpolate", ["linear"], ["zoom"], TOWN_FROM, 0, TOWN_FROM + 0.6, 0.55, BUILDINGS_FROM + 1, 0.55, 14, 0.2] } });
+  add({ id: "squares", type: "fill", minzoom: BUILDINGS_FROM, filter: of("squares"), paint: { "fill-color": "#e4d9bc", "fill-opacity": 0.9 } });
+  add({ id: "buildings", type: "fill", minzoom: BUILDINGS_FROM, filter: of("buildings"), paint: {
+    "fill-color": "#4a5165", "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
+  add({ id: "outlines", type: "line", minzoom: OUTLINES_FROM, filter: of("buildings"), paint: {
+    "line-color": "#1b1e26", "line-width": 0.6, "line-opacity": fadeIn(OUTLINES_FROM, 22, 0.9) } });
+  add({ id: "roads", type: "line", filter: of("roads"), layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#e9dfc3", "line-width": metres(8), "line-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  add({ id: "walls", type: "line", filter: of("walls"), layout: { "line-join": "round" },
+    paint: { "line-color": TOWN_INK, "line-width": metres(7.6, 1), "line-opacity": fadeIn(TOWN_FROM, 22, 0.95) } });
+  add({ id: "planks", type: "line", minzoom: 13, filter: of("planks"), paint: { "line-color": "#7a6648", "line-width": metres(3) } });
+  add({ id: "labels", type: "symbol", minzoom: TOWN_FROM + 0.5, maxzoom: 16.5, filter: of("district-label"),
+    layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 15, 14], "text-letter-spacing": 0.2,
+      "text-max-width": 8, "symbol-sort-key": 8 },
+    paint: { "text-color": "#7a2a1e", "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+}
+
 export default function Atlas({ branches }: { branches: Branch[] }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -37,6 +90,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const [outerAdded, setOuterAdded] = useState(0);
   const openRef = useRef<(id: string) => void>(() => undefined);
   const footprintIds = useRef<string[]>([]);
+  const townIds = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
   const [branch, setBranch] = useState("main");
   const [compare, setCompare] = useState(true);
@@ -122,6 +176,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       mapRef.current = null;
       loadedSlug.current = null; // a new map needs its layers added again
       footprintIds.current = [];
+      townIds.current = [];
       setReady(false);
     };
   }, []);
@@ -522,6 +577,13 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         if (map.getSource(old)) map.removeSource(old);
       }
     }
+    // Town plans at true scale (atlas/townmap.py): districts first, buildings and streets as you zoom in
+    const towns = state.towns ?? [];
+    for (const old of townIds.current) {
+      if (!towns.some((t) => townSource(t.url) === old)) removeTown(map, old);
+    }
+    townIds.current = towns.map((t) => townSource(t.url));
+    for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`);
     footprintIds.current = [];
     for (const f of fps) {
       if (!f.thumb_path) continue;
@@ -711,6 +773,10 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 <TableLink detail={detail} branch={branch} day={day}
                   onChanged={() => { openDetail(detail.id); load(); }} />
               )}
+              {detail.view !== "party" && ["capital", "city", "town", "village"].includes(detail.kind ?? "") && (
+                <ReplaceWizardVersion placeId={detail.id} name={detail.name} branch={branch} day={day}
+                  onDone={() => { openDetail(detail.id); load(); }} />
+              )}
               {!!detail.rumors.length && <Section title="Rumors heard here">{detail.rumors.map((r, i) => <li key={i} className="italic">{r.dialogue} {r.accuracy && <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>}</li>)}</Section>}
             </Card>
             </div>
@@ -779,6 +845,7 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
   plan: TownPlan; name: string; placeId: string; branch: string; day: number | null; dm: boolean; onSaved: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [pinning, setPinning] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -827,6 +894,12 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
           ▦ Show the {what.toLowerCase()} of {name}
         </button>
       )}
+      {plan.from_lore && Object.keys(plan.from_lore).length > 0 && (
+        <p className="mt-1 text-[11px] text-ink-400">
+          Matches its lore: {Object.entries(plan.from_lore).map(([k, words]) =>
+            `${{ plaza: "a market square", temple: "a temple", walls: "walls", citadel: "a castle", shanty: "a shanty town" }[k] ?? k} (${words.join(", ")})`).join("; ")}.
+        </p>
+      )}
       {dm && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Button variant="primary" disabled={busy} onClick={() => save(true)}
@@ -837,13 +910,190 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
             title="Save it to your tabletop's library and link it to this place, without changing the table">
             Save to library
           </Button>
+          {plan.generator !== "custom" && (
+            <Button variant="secondary" disabled={busy} onClick={() => setPinning(true)}
+              title="Show where this place's districts, buildings and hideouts are on its saved plan">
+              📍 Pin places
+            </Button>
+          )}
         </div>
+      )}
+      {pinning && (
+        <PlanPinEditor placeId={placeId} branch={branch} day={day} onClose={() => setPinning(false)}
+          onResave={() => save(false)} onSaved={onSaved} />
       )}
       {status && <p className="mt-1 text-xs text-emerald-300">{status}</p>}
       {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
       <p className="mt-1 text-[11px] text-ink-500">
         Drawn by Watabou's free generators, the same plan every time{dm ? "; saved plans stay in your tabletop's map library" : ""}.
       </p>
+    </div>
+  );
+}
+
+/** Pin a town's places on its saved plan: Watabou's plan doesn't say where its districts are, so the DM shows where
+ * each place is. Pins are numbered like the key; saving redraws the library map (and the table, if it's showing). */
+function PlanPinEditor({ placeId, branch, day, onClose, onResave, onSaved }: {
+  placeId: string; branch: string; day: number | null; onClose: () => void; onResave: () => void; onSaved: () => void;
+}) {
+  const [info, setInfo] = useState<PlanPins | null>(null);
+  const [pins, setPins] = useState<Record<string, [number, number] | null>>({});
+  const [pick, setPick] = useState<string | null>(null);
+  const [broken, setBroken] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.planPins(placeId, branch, day).then((i) => {
+      setInfo(i);
+      setPins(Object.fromEntries(i.places.map((p) => [p.id, p.pin])));
+      setPick(i.places.find((p) => !p.pin)?.id ?? i.places[0]?.id ?? null);
+    }).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
+  }, [placeId, branch, day]);
+  const places = info?.places ?? [];
+  const place = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!pick) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const xy: [number, number] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    const next = { ...pins, [pick]: xy };
+    setPins(next);
+    // then the next place still without a pin, so placing them all is click, click, click
+    const after = places.slice(places.findIndex((p) => p.id === pick) + 1).concat(places);
+    setPick(after.find((p) => !next[p.id])?.id ?? pick);
+  };
+  const changed = places.some((p) => JSON.stringify(p.pin) !== JSON.stringify(pins[p.id] ?? null));
+  const save = async () => {
+    setBusy(true); setErr(null); setStatus("Redrawing the plan…");
+    try {
+      const r = await api.setPlanPins(placeId, { branch, day, pins });
+      if (r.job) {
+        for (;;) {
+          await new Promise((res) => setTimeout(res, 2000));
+          const s = await api.collectPaint(r.job);
+          if (s.status === "error") throw new Error(s.error ?? "The tabletop couldn't draw the plan");
+          if (s.status === "done") break;
+          setStatus(`${s.message || "Drawing the plan"}…`);
+        }
+      }
+      setStatus(r.map ? "Saved: the plan in your library has its pins (and the table, if it's showing it)."
+        : "Pins saved. Save the plan to your library to see them on it.");
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setStatus(null); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col gap-2 overflow-auto bg-ink-950/95 p-3" role="dialog"
+      aria-label={`Pin places on the plan of ${info?.name ?? "this town"}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-ink-100">Pin places on the plan of {info?.name ?? "…"}</h2>
+        <span className="text-xs text-ink-400">Pick a place, then click where it is on the plan.</span>
+        <div className="ml-auto flex gap-1.5">
+          <Button variant="primary" disabled={busy || !changed} onClick={save}>{busy ? <Spinner /> : null} Save pins</Button>
+          <Button variant="ghost" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+      {status && <p className="text-xs text-emerald-300">{status}</p>}
+      {err && <p className="text-xs text-rose-300">{err}</p>}
+      {info && !places.length && (
+        <p className="text-sm text-ink-300">{info.name} has no places in it yet: add some (or ingest your notes), then pin them.</p>)}
+      {info && places.length > 0 && (!info.bare || broken) && (
+        <div className="space-y-2 text-sm text-ink-300">
+          <p>{info.bare ? "This plan was saved before pins could be added." : "The plan isn't in your tabletop's library yet."}
+            {" "}Save it there first, then pin its places.</p>
+          <Button variant="secondary" onClick={() => { onResave(); onClose(); }}>Save the plan to the library</Button>
+        </div>
+      )}
+      {info?.bare && !broken && places.length > 0 && (
+        <div className="flex flex-col gap-3 lg:flex-row">
+          <div className={`relative min-w-0 flex-1 self-start ${pick ? "cursor-crosshair" : ""}`} onClick={place}>
+            <img src={info.bare} alt={`Plan of ${info.name}`} onError={() => setBroken(true)}
+              className="block w-full select-none rounded border border-ink-700" draggable={false} />
+            {places.map((p, i) => pins[p.id] && (
+              <span key={p.id} title={p.name}
+                className={`pointer-events-none absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 text-xs font-bold shadow ${p.id === pick ? "border-ember-400 bg-ember-200 text-ink-950" : "border-[#342822] bg-[#faf4e6] text-[#342822]"}`}
+                style={{ left: `${pins[p.id]![0] * 100}%`, top: `${pins[p.id]![1] * 100}%` }}>{i + 1}</span>
+            ))}
+          </div>
+          <ol className="space-y-1 lg:w-72">
+            {places.map((p, i) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => setPick(p.id)}
+                  className={`flex w-full items-start gap-2 rounded px-2 py-1 text-left text-sm ${p.id === pick ? "bg-ember-900/40 text-ember-200 ring-1 ring-ember-600" : "text-ink-200 hover:bg-ink-800"}`}>
+                  <span className="w-5 shrink-0 text-right font-semibold">{i + 1}.</span>
+                  <span className="min-w-0 flex-1">
+                    {p.name}
+                    <span className="block text-[11px] text-ink-400">
+                      {[p.kind, p.faction].filter(Boolean).join(", ")}{pins[p.id] ? " · pinned" : p.id === pick ? " · click the plan" : " · in the key only"}
+                    </span>
+                  </span>
+                  {pins[p.id] && (
+                    <span role="button" tabIndex={0} className="text-[11px] text-ink-400 hover:text-rose-300"
+                      onClick={(e) => { e.stopPropagation(); setPins({ ...pins, [p.id]: null }); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setPins({ ...pins, [p.id]: null }); } }}>
+                      unpin
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** End what the New World wizard invented at a town (its districts, notables, factions based there, their goals and
+ * rumors) so the DM's own lore stands alone: lists it first, ends it on confirmation (kept in history). */
+function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
+  placeId: string; name: string; branch: string; day: number | null; onDone: () => void;
+}) {
+  const [found, setFound] = useState<WizardVersion | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (dry_run: boolean) => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.replaceGenerated(placeId, { branch, day, dry_run });
+      if (dry_run) {
+        setFound(r);
+        if (!r.places.length && !r.people.length && !r.factions.length && !r.goals.length && !r.rumors.length) {
+          setMsg(`Nothing the wizard invented is left in ${name}.`); setFound(null);
+        }
+      } else {
+        setFound(null); setMsg(`Ended ${r.ended} invented facts in ${name} from day ${r.day}. They stay in its history.`);
+        onDone();
+      }
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  const group = (label: string, refs: { id: string; name: string }[]) => refs.length > 0 && (
+    <li><span className="text-ink-400">{label}:</span> {refs.map((r) => r.name).join(", ")}</li>
+  );
+  return (
+    <div className="mt-3 border-t border-ink-800 pt-2">
+      {!found ? (
+        <button type="button" disabled={busy} onClick={() => run(true)} className="text-xs text-ink-400 hover:text-ember-300"
+          title="Your own lore for this place replaces what the New World wizard made up">
+          {busy ? "Looking…" : "Replace the wizard's version of this place…"}
+        </button>
+      ) : (
+        <div className="space-y-1.5 text-xs text-ink-200">
+          <p>The New World wizard invented these for {name}. End them from day {found.day}, so only your own lore is
+            left here? They stay in history; your party, your own additions and past events are kept.</p>
+          <ul className="space-y-0.5">
+            {group("Places", found.places)}{group("People", found.people)}{group("Factions", found.factions)}
+            {group("Goals", found.goals)}{group("Rumors", found.rumors)}
+          </ul>
+          <div className="flex gap-1.5">
+            <Button variant="danger" disabled={busy} onClick={() => run(false)}>{busy ? <Spinner /> : null} End them</Button>
+            <Button variant="ghost" onClick={() => setFound(null)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="mt-1 text-xs text-emerald-300">{msg}</p>}
+      {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
     </div>
   );
 }

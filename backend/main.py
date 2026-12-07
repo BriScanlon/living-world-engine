@@ -35,6 +35,13 @@ def _bootstrap() -> None:
             log.info("Waiting for TerminusDB at %s (%s)…", settings.terminusdb_url, attempt + 1)
             time.sleep(2)
     created = store.ensure_database()
+    if auth.multi_user():  # every user's world gets new schema fields too, not just the shared demo
+        for c in store.list_campaigns():
+            if c["id"] != store.db:
+                try:
+                    store_for(c["id"]).apply_schema()
+                except Exception:  # noqa: BLE001 - one odd world mustn't stop the server starting
+                    log.warning("Couldn't update the schema of %s", c["id"], exc_info=True)
     if store.db != settings.terminusdb_db:  # a wizard-made campaign: only keep its schema current
         log.info("Active campaign: %s", store.db)
         _warm_parchment(store)

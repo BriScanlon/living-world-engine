@@ -422,6 +422,29 @@ def atlas_file(slug: str, name: str) -> FileResponse:
     return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=300"})
 
 
+@router.get("/atlas/files/{slug}/towns/{name}")
+def atlas_town_file(slug: str, name: str) -> FileResponse:
+    """A town's saved plan at true scale (atlas.townmap)."""
+    from atlas.townmap import town_dir
+    if not slug.replace("-", "").isalnum() or not name.endswith(".geojson") or \
+            not name.removesuffix(".geojson").replace("-", "").isalnum():
+        raise HTTPException(404, "Unknown town plan")
+    path = town_dir(atlas_path(slug)) / name
+    if not path.exists():
+        raise HTTPException(404, "No plan on the globe for that town")
+    return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.post("/places/{place_id:path}/plan-on-globe")
+def place_plan_on_globe(place_id: str, branch: str = MAIN) -> dict[str, Any]:
+    """Draw the town's saved plan on the globe again (from the geometry saved with it)."""
+    from vtt_link.session import plan_on_globe
+    placed = plan_on_globe(_store(), place_id, branch)
+    if not placed:
+        raise HTTPException(404, "That town's saved plan has no geometry: save the plan again")
+    return placed
+
+
 @router.get("/atlas/files/{slug}/outer/{name}")
 def atlas_outer_file(slug: str, name: str) -> FileResponse:
     """The world round a region (#74): its vector tiles and its names. Made in the background the first time (404
@@ -602,6 +625,23 @@ def place_paint_map(place_id: str, body: PaintMapBody) -> dict[str, Any]:
         raise HTTPException(404, str(e)) from e
 
 
+class ReplaceBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    dry_run: bool = True  # first say what would end
+
+
+@router.post("/places/{place_id:path}/replace-generated")
+def place_replace_generated(place_id: str, body: ReplaceBody) -> dict[str, Any]:
+    """End what the New World wizard invented at this place (its districts, notables, factions based there, their
+    goals and rumors), so the DM's own lore stands alone. With dry_run, only list it."""
+    from graph.lore import replace_generated
+    try:
+        return replace_generated(_store(), place_id, branch=body.branch, day=body.day, dry_run=body.dry_run)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 class TownPlanBody(BaseModel):
     branch: str = MAIN
     day: int | None = None
@@ -616,6 +656,37 @@ def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
     from vtt_link.session import save_town_plan
     try:
         return save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/places/{place_id:path}/plan-pins")
+def place_plan_pins(place_id: str, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """The town's saved plan (bare, for placing pins) and its places with their pins on it."""
+    from vtt_link.session import plan_pins
+    try:
+        return plan_pins(_store(), place_id, branch, day)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class PlanPinsBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    pins: dict[str, list[float] | None]  # place id -> [x, y] as fractions of the plan, or None to unpin
+
+
+@router.post("/places/{place_id:path}/plan-pins")
+def place_set_plan_pins(place_id: str, body: PlanPinsBody) -> dict[str, Any]:
+    """Pin the town's places on its plan and redraw the saved plan's pins and key (the table follows)."""
+    from vtt_link import client
+    from vtt_link.session import set_plan_pins
+    if any(xy is not None and len(xy) != 2 for xy in body.pins.values()):
+        raise HTTPException(400, "A pin is [x, y]")
+    try:
+        return set_plan_pins(_store(), place_id, body.pins, body.branch, body.day)
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:

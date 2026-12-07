@@ -57,6 +57,10 @@ def test_an_azgaar_import_keeps_its_own_features_seed_and_link(tmp_path):
         {"citadel": "0", "walls": "1", "plaza": "1", "temple": "1", "shantytown": "0"}
     custom = townplan.plan(town("custom", "town", 5000), tmp_path, "w")
     assert custom == {"generator": "custom", "link": "https://example.com/my-city", "preview": "https://example.com/my-city"}
+    # the DM made it a great city: its own figure wins, and features are decided again for that size
+    grown = q(townplan.plan(town("brinstead", "city", 80000), tmp_path, "w")["link"])
+    assert grown["population"] == "80000" and grown["seed"] == "4242"
+    assert grown["walls"] == "1" and grown["shantytown"] == "1" and grown["temple"] == "1"  # sure from 30/60/50k
 
 
 def test_a_river_through_town_is_found_from_the_rivers_layer(tmp_path):

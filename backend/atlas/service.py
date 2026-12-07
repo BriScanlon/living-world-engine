@@ -334,7 +334,25 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
         "places": fc(places), "events": fc(events), "rumors": fc(rumors),
         "changed_provinces": sum(p["changed"] for p in provinces.values()),
         "maps": [m for m in _footprints(w) if not pv or pv.places.get(m["place"]) == party.VISITED],
+        "towns": _town_plans(w, a["uid"], pv),
     }
+
+
+def _town_plans(w: WorldView, slug: str, pv: party.PartyView | None) -> list[dict[str, Any]]:
+    """Towns whose saved plan is drawn on the globe (atlas.townmap); in the party view only those it has been to."""
+    from atlas.townmap import town_dir
+    folder = town_dir(atlas_path(slug))
+    if not folder.exists():
+        return []
+    out = []
+    for f in sorted(folder.glob("*.geojson")):
+        place_id = f"Location/{f.stem}"
+        d = w.get(place_id)
+        if not d or (pv and pv.places.get(place_id) != party.VISITED):
+            continue
+        out.append({"place": place_id, "name": d["name"],
+                    "url": f"/api/atlas/files/{slug}/towns/{f.name}?v={int(f.stat().st_mtime)}"})
+    return out
 
 
 def _party_summary(w: WorldView, pv: party.PartyView | None) -> dict[str, Any]:
@@ -397,6 +415,57 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     }
 
 
+def places_inside(w: WorldView, place_id: str) -> list[dict[str, Any]]:
+    """Districts in a place, and the buildings and spots in them (active on the view's day)."""
+    found, frontier = [], {place_id}
+    while frontier:
+        nxt = [l for l in w.of_type("Location") if l.get("parent") in frontier and l["@id"] not in {f["@id"] for f in found}]
+        found += nxt
+        frontier = {l["@id"] for l in nxt}
+    return found
+
+
+def place_lore(w: WorldView, place_id: str) -> str:
+    """Everything the world says about a place: its description, what is in it, who is based there."""
+    d = w.get(place_id) or {}
+    inside = places_inside(w, place_id)
+    ids = {place_id} | {l["@id"] for l in inside}
+    parts = [d.get("description") or ""]
+    parts += [f"{l['name']}. {l.get('description') or ''}" for l in inside]
+    parts += [f"{f['name']}. {f.get('description') or ''}" for f in w.of_type("Faction") if f.get("headquarters") in ids]
+    parts += [f"{c['name']}, {c.get('role') or ''}. {c.get('description') or ''}" for c in w.of_type("Character")
+              if c.get("location") in ids]
+    return "\n".join(p for p in parts if p.strip())
+
+
+def plan_tag(link: str) -> str:
+    """Which plan a pin was set on: the same link always draws the same plan, another link (a new population, a
+    new seed) a different one, where old pins would be in the wrong streets."""
+    return hashlib.sha1(link.encode()).hexdigest()[:10]
+
+
+def read_pin(d: dict[str, Any], link: str | None) -> list[float] | None:
+    tag, _, xy = (d.get("plan_pin") or "").partition(":")
+    if not link or tag != plan_tag(link):
+        return None
+    try:
+        x, y = (float(v) for v in xy.split(","))
+    except ValueError:
+        return None
+    return [x, y] if 0 <= x <= 1 and 0 <= y <= 1 else None
+
+
+def plan_key(w: WorldView, place_id: str, limit: int = 24, link: str | None = None) -> list[dict[str, Any]]:
+    """The places in a town for the key beside its saved plan: districts first, each with who is based there and,
+    if the DM pinned it on this plan (``link``), where."""
+    inside = places_inside(w, place_id)
+    hq = {f.get("headquarters"): f["name"] for f in w.of_type("Faction") if f.get("headquarters")}
+    order = {"district": 0, "ward": 0, "quarter": 0}
+    rows = sorted(inside, key=lambda l: (order.get((l.get("location_type") or "").lower(), 1), l["name"].lower()))
+    return [{"id": l["@id"], "name": l["name"], "kind": l.get("location_type") or "", "faction": hq.get(l["@id"]),
+             "pin": read_pin(l, link)} for l in rows[:limit]]
+
+
 def plan_slug(w: WorldView) -> str | None:
     """The atlas a world's town plans are seeded from (and whose layers they read)."""
     atlases = w.of_type("WorldAtlas")
@@ -411,7 +480,8 @@ def _town_plan(w: WorldView, d: dict[str, Any]) -> dict[str, Any] | None:
     harbour = any(re.search(r"\b(docks?|harbou?r|port|quay|wharf)\b", l["name"], re.I) for l in w.of_type("Location")
                   if l.get("parent") == d["@id"])
     try:
-        return townplan.plan(d, atlas_path(slug) if slug else None, slug or "", coastal=harbour)
+        return townplan.plan(d, atlas_path(slug) if slug else None, slug or "", coastal=harbour,
+                             lore=place_lore(w, d["@id"]))
     except Exception:  # noqa: BLE001 - a missing or odd layer file just means no plan
         log.warning("No town plan for %s", d.get("@id"), exc_info=True)
         return None

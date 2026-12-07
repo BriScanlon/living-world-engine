@@ -244,6 +244,29 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
   first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
   Anywhere else it is still painted from the world around it.
+  * **Following the lore**: the place's own population wins over the import's (features are decided again for a
+    town that has grown or shrunk), and words in its lore turn features on (`townplan.LORE`: markets -> a square,
+    a priestess -> a temple, slums or urchins -> a shanty town; the panel says which words did it).
+  * **A key and pins**: a saved plan gets a numbered key of the town's places down its right side (with each one's
+    kind and who is based there). **📍 Pin places** opens the bare plan (`GET/POST /api/places/{id}/plan-pins`):
+    pick a place, click where it is; the VTT redraws the library map's pins and key without rendering again
+    (`POST /api/plans/{asset}/key` on the VTT; the table follows). A pin (`Location.plan_pin`) belongs to the plan
+    it was set on (`service.plan_tag` of its link): a new population or seed draws other streets, so old pins drop.
+  * **Big cities** that run off the 16:9 frame are drawn again in a square, then an upright, window
+    (`plans.REFRAMES`, a fresh load each: resizing a drawn page loses its sea, and it ignores a scripted wheel).
+  * **On the globe at true scale** (`backend/atlas/townmap.py`): saving a City Generator plan also takes its own
+    "Export as JSON" (buildings, walls, roads, greens, squares, piers, water and named districts, in metres) through
+    its menu; linking the plan places it round the town, turned so its sea faces the atlas's sea and slid so the two
+    shores meet (`townmap.fit`), in `<atlas>/towns/<uid>.geojson` (`atlas_state.towns`,
+    `POST /api/places/{id}/plan-on-globe` to place it again). The globe draws it with level of detail: districts and
+    their names from zoom 11, buildings from 12, each outlined from 15.5, walls and roads at their width in metres.
+* **The DM's own lore over the wizard's** (`backend/graph/lore.py`): **Replace the wizard's version of this
+  place…** in a town's panel lists what the New World wizard invented there (its districts, notables, factions based
+  there, their goals, rumors and links) and, on confirmation, ends it from the slider's day
+  (`POST /api/places/{id}/replace-generated`, `dry_run` first), so ingested campaign notes stand alone. The party,
+  the DM's own additions and past events stay; nothing is deleted. A party standing in a place that has ended is in
+  the nearest place round it that still stands, and on the same day where it acted beats where its members are beats
+  a place only marked visited (`atlas/party.py`).
 * **Labels** are real MapLibre symbol layers with glyphs bundled in `frontend/public/fonts` (Noto Sans, OFL; no
   glyph server): continents and capitals on the whole globe, cities from zoom 3, towns from 4.5, taverns, manors and
   other local places from 8, and province names (one per province, at its centre) from 3.2. They collide instead of

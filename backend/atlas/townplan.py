@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import random
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,26 @@ def features(people: int, capital: bool, seed: int) -> dict[str, int]:
     plaza = capital or t > 5 or chance(.5)
     return {"citadel": int(bool(citadel)), "walls": int(bool(walls)), "shanty": int(bool(shanty)),
             "temple": int(bool(temple)), "plaza": int(bool(plaza))}
+
+
+# What the DM's lore says about a place turns a feature on (never off): a town plan that matches the setting.
+LORE = {
+    "plaza": r"\b(market(place)?s?|plaza|square|bazaar|forum|fair)\b",
+    "temple": r"\b(temples?|cathedral|church|shrine|chapel|priest(ess)?|monaster(y|ies))\b",
+    "walls": r"\b(city walls?|city's walls|town walls?|town's walls|the walls|ramparts|gatehouse|city gates?)\b",
+    "citadel": r"\b(citadel|castle|fortress|stronghold|palace|(the|a|its) keep)\b",
+    "shanty": r"\b(slums?|shanty|squalor|poverty|urchins?|beggars?|den of iniquity|shadow of its former)\b",
+}
+
+
+def lore_features(text: str) -> dict[str, list[str]]:
+    """Features the lore names, with the words that named them (for the panel to show why)."""
+    out = {}
+    for k, pat in LORE.items():
+        hits = sorted({m.group(0).lower() for m in re.finditer(pat, text or "", re.I)})
+        if hits:
+            out[k] = hits[:3]
+    return out
 
 
 def city_link(name: str, people: int, seed: int | str, *, river: bool, coast: bool, farms: bool,
@@ -136,7 +157,8 @@ def burg_props(folder: Path | None, uid: str) -> dict[str, Any] | None:
     return _burgs(str(p), p.stat().st_mtime).get(uid)
 
 
-def plan(doc: dict[str, Any], folder: Path | None, world_seed: str, *, coastal: bool = False) -> dict[str, Any] | None:
+def plan(doc: dict[str, Any], folder: Path | None, world_seed: str, *, coastal: bool = False,
+         lore: str = "") -> dict[str, Any] | None:
     """The town plan for a settlement Location: which generator, the link, and an embeddable preview."""
     if doc.get("@type") != "Location" or doc.get("location_type") not in ("capital", "city", "town", "village",
                                                                            "hamlet", "port"):
@@ -145,7 +167,8 @@ def plan(doc: dict[str, Any], folder: Path | None, world_seed: str, *, coastal: 
     burg = burg_props(folder, uid) or {}
     if burg.get("link"):  # the DM's own MFCG link in Azgaar wins, as there
         return {"generator": "custom", "link": burg["link"], "preview": burg["link"]}
-    people = int(burg.get("people") or doc.get("population") or 0) or 1000
+    # the world's own figure (the DM may have changed it) wins over the import's
+    people = int(doc.get("population") or burg.get("people") or 0) or 1000
     capital = doc.get("location_type") == "capital" or bool(burg.get("capital"))
     seed = burg.get("MFCG") or _seed(world_seed, uid) % 10**9
     lon, lat = doc.get("lon"), doc.get("lat")
@@ -154,14 +177,18 @@ def plan(doc: dict[str, Any], folder: Path | None, world_seed: str, *, coastal: 
         folder is not None and lon is not None and lat is not None and _near_river(folder, lon, lat))
     biome = burg.get("biome")
     farms = biome is None or biome in (range(1, 9) if river else range(5, 9))
-    known = all(k in burg for k in ("citadel", "walls", "plaza", "temple", "shanty"))
+    # Azgaar's features were decided for its own population: a place that has since grown or shrunk is re-decided
+    known = all(k in burg for k in ("citadel", "walls", "plaza", "temple", "shanty")) and \
+        int(burg.get("people") or people) == people
     feats = {k: int(burg[k]) for k in ("citadel", "walls", "plaza", "temple", "shanty")} if known else \
         features(people, capital, _seed(world_seed, uid, "features"))
+    from_lore = lore_features(lore)
+    feats.update({k: 1 for k in from_lore})
     name = doc.get("name") or ""
     if people < VILLAGE_MAX and not capital:
         link = village_link(name, people, seed, river=river, coast=coast, road=True, farms=farms,
                             plaza=bool(feats["plaza"]), walls=bool(feats["walls"]), biome=biome)
-        return {"generator": "village", "link": link, "preview": _preview(link)}
+        return {"generator": "village", "link": link, "preview": _preview(link), "from_lore": from_lore}
     link = city_link(name, people, seed, river=river, coast=coast, farms=farms, feats=feats,
                      hub=capital, sea=burg.get("sea"))
-    return {"generator": "city", "link": link, "preview": _preview(link)}
+    return {"generator": "city", "link": link, "preview": _preview(link), "from_lore": from_lore}

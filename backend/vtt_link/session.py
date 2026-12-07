@@ -97,10 +97,30 @@ def collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     if existing:
         out["linked"] = {"map": existing["@id"], "place": place_id, "day": existing.get("in_world_start")}
         return out
-    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day,
-                      kind=_tag(tags, "lwe-kind:") or "battle")
+    kind = _tag(tags, "lwe-kind:") or "battle"
+    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day, kind=kind)
     out["linked"] = {**linked, "day": day}
+    if kind == "town":
+        out["globe"] = plan_on_globe(store, place_id, branch)
     return out
+
+
+def plan_on_globe(store: GraphStore, place_id: str, branch: str = "main") -> dict[str, Any] | None:
+    """Draw the town's saved plan on the globe at true scale from the geometry the VTT exported with it (none for
+    village plans, or a plan saved before geometry was kept). Returns how it was placed, or None."""
+    from atlas import townmap
+    from atlas.service import atlas_path, plan_slug
+    w = _world(store, branch, None)
+    saved = _saved_plan(w, place_id)
+    slug = plan_slug(w)
+    place = w.get(place_id)
+    if not saved or not slug or not place:
+        return None
+    try:
+        geometry = client.media(f"maps/plans/{saved['vtt_map_id']}.json").json()
+    except (client.VTTError, ValueError):
+        return None
+    return townmap.place_on_globe(atlas_path(slug), place, geometry)
 
 
 # --------------------------------------------------------------------------- town plans
@@ -115,9 +135,67 @@ def save_town_plan(store: GraphStore, place_id: str, branch: str = "main", day: 
     if not plan:
         raise ValueError(f"{place_id} has no town plan")
     what = "Village plan" if plan["generator"] == "village" else "Town plan"
+    from atlas.service import plan_key
     tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town"]
-    job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push)
+    job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push,
+                           legend={"title": detail["name"], "places": plan_key(w, place_id, link=plan["link"])})
     return {"job": job["id"], "plan": plan}
+
+
+def _saved_plan(w, place_id: str) -> dict[str, Any] | None:
+    """The place's current town plan in the VTT library (the newest linked map of kind "town")."""
+    maps = [m for m in w.of_type("Map") if m.get("place") == place_id and m.get("kind") == "town"]
+    return max(maps, key=lambda m: m.get("in_world_start") or 0) if maps else None
+
+
+def plan_pins(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None) -> dict[str, Any]:
+    """What the pin editor needs: the saved plan's bare picture (no pins, no key) and the town's places with their
+    pins on this plan. ``bare`` is None until the plan is saved (or if it was saved before bare plans were kept)."""
+    from atlas.service import place_detail, plan_key
+    w = _world(store, branch, day)
+    detail = place_detail(store, place_id, branch, w.day)
+    plan = (detail or {}).get("town_plan")
+    if not plan:
+        raise ValueError(f"{place_id} has no town plan")
+    saved = _saved_plan(w, place_id)
+    return {"place": place_id, "name": detail["name"], "link": plan["link"],
+            "map": saved["vtt_map_id"] if saved else None,
+            "bare": f"/api/vtt/media/maps/plans/{saved['vtt_map_id']}.png" if saved else None,
+            "places": plan_key(w, place_id, link=plan["link"])}
+
+
+def set_plan_pins(store: GraphStore, place_id: str, pins: dict[str, list[float] | None], branch: str = "main",
+                  day: int | None = None) -> dict[str, Any]:
+    """Pin places on their town's plan (``{place id: [x, y] fractions, or None to unpin}``) and redraw the saved
+    plan's pins and key. A plan saved before bare plans were kept is rendered again (returns a ``job``)."""
+    from atlas.service import plan_tag
+    info = plan_pins(store, place_id, branch, day)
+    w = _world(store, branch, day)
+    allowed = {p["id"] for p in info["places"]}
+    tag, docs = plan_tag(info["link"]), []
+    for pid, xy in pins.items():
+        if pid not in allowed:
+            raise ValueError(f"{pid} isn't in {info['name']}")
+        d = dict(w.all[pid])
+        if xy is None:
+            d.pop("plan_pin", None)
+        else:
+            x, y = (min(1.0, max(0.0, float(v))) for v in xy)
+            d["plan_pin"] = f"{tag}:{x:.4f},{y:.4f}"
+        docs.append(d)
+    if docs:  # where a place is drawn isn't an in-world change: the docs are updated as they are
+        store.upsert(docs, branch, f"[atlas] {info['name']}: places pinned on its town plan")
+    info = plan_pins(store, place_id, branch, day)
+    if not info["map"]:
+        return {**info, "asset": None, "job": None}
+    try:
+        asset = client.rekey_plan(info["map"], {"title": info["name"], "places": info["places"]})["asset"]
+        return {**info, "asset": asset, "job": None}
+    except client.VTTError as e:
+        if "409" not in str(e):
+            raise
+    job = save_town_plan(store, place_id, branch, day)  # an older plan without its bare copy: draw it afresh
+    return {**info, "asset": None, "job": job["job"]}
 
 
 # --------------------------------------------------------------------------- portrait tokens
