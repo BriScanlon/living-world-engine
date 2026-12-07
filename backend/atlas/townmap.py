@@ -176,7 +176,7 @@ def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: floa
             return out
         out = shapely.make_valid(out).intersection(clip)
         dim = 2 if g.geom_type.endswith("Polygon") else 1
-        parts = [p for p in shapely.get_parts(out) if shapely.get_dimensions(p) == dim]
+        parts = [p for p in shapely.get_parts(out) if shapely.get_dimensions(p) == dim and not p.is_empty]
         if not parts:
             return None
         if len(parts) == 1:

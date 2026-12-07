@@ -75,6 +75,26 @@ def test_a_city_running_off_the_frame_is_noticed():
     corner = fits.copy()
     corner.paste((40, 30, 30), (1450, 750, 1600, 900))  # the compass in a corner doesn't count
     assert not plans.runs_off(_png(corner))
+    tongue = fits.copy()
+    tongue.paste(roofs, (700, 700, 760, 900))           # a narrow street of houses reaching the bottom
+    assert plans.runs_off(_png(tongue))
+    framed = fits.copy()
+    framed.paste((40, 40, 50), (1599, 0, 1600, 900))    # the canvas's own 1 px line down the right edge
+    framed.paste((40, 30, 30), (700, 10, 900, 60))      # and the title, top middle
+    assert not plans.runs_off(_png(framed))
+
+
+def test_a_page_still_drawing_is_not_taken_for_the_plan():
+    paper = (191, 191, 181)
+    blank = Image.new("RGB", (1600, 900), paper)
+    blank.paste((150, 150, 145), (0, 450, 1600, 453))   # a road across bare paper: still drawing
+    assert not plans.drawn(_png(blank))
+    town = blank.copy()
+    town.paste((102, 112, 127), (500, 200, 1100, 700))  # roofs
+    assert plans.drawn(_png(town))
+    village = blank.copy()
+    village.paste((170, 160, 120), (400, 300, 900, 600))  # a village's fields and pale roofs count too
+    assert plans.drawn(_png(village))
 
 
 def test_rekey_redraws_pins_on_the_same_library_map():

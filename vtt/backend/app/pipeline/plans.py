@@ -37,7 +37,8 @@ VIEW = (1920, 1080)   # CSS px: 16:9 like the table
 SCALE = 1.5           # device pixels per CSS px: a 2880 x 1620 picture
 MENU_BOX = (70, 44)   # CSS px from the top-right corner covering the generator's "Menu" button
 SETTLE_S = 5.0        # after the page has loaded, time for the generator to draw
-TIMEOUT_S = 150.0  # a big city is drawn up to three times, then opened once more for its geometry
+DRAW_WAIT_S = 30.0    # then up to this long for a big city's roofs to appear
+TIMEOUT_S = 240.0  # a big city is drawn up to three times (each up to SETTLE_S + DRAW_WAIT_S), then opened for its geometry
 
 
 class PlanError(RuntimeError):
@@ -161,7 +162,13 @@ async def _capture(port: int, url: str, report: Report, want_data: bool) -> tupl
                                 returnByValue=True)
             if not (canvas.get("result") or {}).get("value"):
                 raise PlanError("The generator didn't draw a plan")
-            return base64.b64decode((await call("Page.captureScreenshot", format="png"))["data"])
+            # a big city (a capital of 80,000) is still being drawn after SETTLE_S: wait for its roofs
+            for _ in range(int(DRAW_WAIT_S / 2)):
+                shot = base64.b64decode((await call("Page.captureScreenshot", format="png"))["data"])
+                if drawn(shot):
+                    return shot
+                await asyncio.sleep(2)
+            raise PlanError("The generator didn't finish drawing the plan")
 
         await call("Page.enable")
         await report("drawing", 0.4, "Drawing the plan")
@@ -244,16 +251,33 @@ REFRAMES = [((1620, 1620), 1.25), ((1215, 1620), 1.25)]
 EDGE = 0.012          # of the picture's width: the strip along each edge that should be clear of the city
 
 
+def drawn(png: bytes) -> bool:
+    """Whether the plan has been drawn: a page still drawing is bare paper (a line or two). Anything else (roofs,
+    fields, water, in any of the generators' styles) differs from the paper's colour."""
+    img = Image.open(io.BytesIO(png)).convert("L")
+    img.thumbnail((400, 400))
+    hist = img.histogram()
+    paper = max(range(256), key=lambda v: hist[v])
+    other = sum(n for v, n in enumerate(hist) if abs(v - paper) > 12)
+    return other > 0.02 * img.width * img.height
+
+
+EDGE_INSET = 4       # px: the canvas has a 1 px dark line down its right edge
+EDGE_DARK = 0.004    # of a strip: even a narrow tongue of the city reaching the edge counts
+
+
 def runs_off(png: bytes) -> bool:
-    """Whether the city's dark roofs reach an edge of the picture (corners skipped: title, compass, scale bar)."""
+    """Whether the city's dark roofs reach an edge of the picture (skipping the corners, with the compass and the
+    scale bar, and the title in the middle of the top)."""
     img = Image.open(io.BytesIO(png)).convert("L")
     w, h = img.size
-    e = max(4, int(w * EDGE))
-    strips = [img.crop((int(w * .2), 0, int(w * .8), e)), img.crop((int(w * .2), h - e, int(w * .8), h)),
-              img.crop((0, int(h * .2), e, int(h * .8))), img.crop((w - e, int(h * .2), w, int(h * .8)))]
+    e, i = max(8, int(w * EDGE)), EDGE_INSET
+    strips = [img.crop((int(w * .2), i, int(w * .38), e)), img.crop((int(w * .62), i, int(w * .8), e)),
+              img.crop((int(w * .2), h - e, int(w * .8), h - i)),
+              img.crop((i, int(h * .2), e, int(h * .8))), img.crop((w - e, int(h * .2), w - i, int(h * .8)))]
     for s in strips:
         dark = sum(s.histogram()[:120])  # roofs are dark slate; paper, fields, water and roads are pale
-        if dark > 0.03 * s.width * s.height:
+        if dark > EDGE_DARK * s.width * s.height:
             return True
     return False
 
