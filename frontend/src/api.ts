@@ -388,6 +388,17 @@ export interface PlaceDetail {
   day?: number | null;
 }
 
+/** Our own city generator drawing a town's plan (atlas/citygen): polled until done or failed. */
+export interface OwnPlanJob {
+  job: string;
+  status: "running" | "done" | "failed";
+  message: string | null;
+  error: string | null;
+  linked: { map: string } | null;
+  globe: { on_land: number; docks_at_sea: number | null } | null;
+  spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[] } | null;
+}
+
 export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
@@ -481,6 +492,9 @@ export const api = {
     ),
   place: (id: string, branch: string, day: number | null, view: AtlasView = "dm") =>
     req<PlaceDetail>(`/atlas/place/${id}?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}&view=${view}`),
+  ownPlan: (placeId: string, body: { branch: string; day: number | null; layout: string; push: boolean }) =>
+    req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
+  ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
   names: (types: string[], branch: string, day: number | null) =>

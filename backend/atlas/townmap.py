@@ -24,8 +24,8 @@ from shapely.ops import transform, unary_union
 
 log = logging.getLogger(__name__)
 
-AREAS = ("water", "fields", "greens", "squares", "buildings")
-LINES = ("roads", "walls", "planks")
+AREAS = ("water", "fields", "greens", "squares", "buildings", "landmarks", "towers")  # the last two: our own plans
+LINES = ("roads", "walls", "planks", "aqueducts")
 M_PER_DEG_LAT = 110_574.0
 RING_KM = (0.8, 1.5, 2.5, 3.5, 5.0)  # where to look for the sea round the town
 MAX_SHIFT_M = 3000                   # the plan slides at most this far to meet the atlas's shore
@@ -247,8 +247,15 @@ def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: floa
             if layer == "water" and near is not None:
                 continue  # the atlas's sea is the sea
             out = placed(shp, near)
-            if out is not None:
-                feats.append({"type": "Feature", "properties": {"layer": layer}, "geometry": geo(out)})
+            if out is None:
+                continue
+            props = {"layer": layer}
+            if layer == "landmarks":  # our own plans' great buildings, named once each
+                props.update(kind=g.get("kind"), name=g.get("name"))
+                if g.get("name"):
+                    feats.append({"type": "Feature", "properties": {**props, "layer": "landmark-label"},
+                                  "geometry": geo(out.representative_point())})
+            feats.append({"type": "Feature", "properties": props, "geometry": geo(out)})
     for layer in LINES:
         for g in _geoms(plan, layer):
             shp = shape(g)
@@ -291,7 +298,10 @@ def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any]) ->
     from atlas.travel import land
     if place.get("lon") is None or place.get("lat") is None:
         return None
-    fc = build(plan, lon=place["lon"], lat=place["lat"], land=land(folder))
+    values = next((f for f in plan.get("features", []) if f.get("id") == "values"), {})
+    # our own generator laid the town out where it is on the atlas (north up, its own coast): no turn or slide
+    ours = values.get("generator") == "lwe-citygen"
+    fc = build(plan, lon=place["lon"], lat=place["lat"], land=land(folder), turn=0.0 if ours else None)
     write(folder, place["@id"].split("/", 1)[1], fc)
     from atlas.parchment import forget_plan_tiles
     shapes = [shape(f["geometry"]) for f in fc["features"]]

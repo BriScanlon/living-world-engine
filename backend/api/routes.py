@@ -694,6 +694,33 @@ def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
         raise HTTPException(404, str(e)) from e
 
 
+class OwnPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    layout: str | None = None  # grown | planned | grid (atlas.citygen.plan.LAYOUTS)
+    push: bool = False
+
+
+@router.post("/places/{place_id:path}/own-plan")
+def place_own_plan(place_id: str, body: OwnPlanBody) -> dict[str, Any]:
+    """Draw this town with our own city generator where it is on the atlas, save it to the VTT library as its town
+    plan and lay it on the globe; poll /own-plans/{job}."""
+    from vtt_link.session import draw_own_plan
+    try:
+        return draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/own-plans/{job_id}")
+def own_plan_status(job_id: str) -> dict[str, Any]:
+    from vtt_link.session import own_plan_job
+    job = own_plan_job(job_id)
+    if job is None:
+        raise HTTPException(404, "No such plan being drawn (the server may have restarted)")
+    return job
+
+
 @router.get("/places/{place_id:path}/plan-pins")
 def place_plan_pins(place_id: str, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
     """The town's saved plan (bare, for placing pins) and its places with their pins on it."""

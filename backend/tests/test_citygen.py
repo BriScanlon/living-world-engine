@@ -88,3 +88,37 @@ def test_it_goes_on_the_globe_as_it_is(city):
     fc = townmap.build(city, lon=SITE.lon, lat=SITE.lat, land=land_ll, turn=0.0)
     assert fc["properties"]["on_land"] >= 0.99 and fc["properties"]["turn_deg"] == 0
     assert any(f["properties"]["layer"] == "buildings" for f in fc["features"])
+
+
+def test_its_great_buildings_towers_and_aqueducts_go_on_the_globe_and_it_isnt_turned(city, tmp_path, monkeypatch):
+    land_ll = Polygon([SITE.to_lonlat(x, y) for x, y in LAND.exterior.coords])
+    fc = townmap.build(city, lon=SITE.lon, lat=SITE.lat, land=prep(land_ll), turn=0.0)
+    layers = {f["properties"]["layer"] for f in fc["features"]}
+    assert {"landmarks", "landmark-label", "towers", "aqueducts"} <= layers
+    names = {f["properties"]["name"] for f in fc["features"] if f["properties"]["layer"] == "landmark-label"}
+    assert {"Baths", "Amphitheatre"} <= names
+    # placing it on the globe keeps it where the generator laid it: no turn, no slide to "fit" the coast
+    import atlas.travel
+    monkeypatch.setattr(atlas.travel, "land", lambda folder: prep(land_ll))
+    out = townmap.place_on_globe(tmp_path, {"@id": "Location/saltmere", "name": "Saltmere", "lon": SITE.lon,
+                                            "lat": SITE.lat}, city)
+    assert out["turn_deg"] == 0 and out["slide_m"] == [0, 0]
+
+
+def test_a_towns_spec_comes_from_the_world():
+    from atlas.citygen.world import spec_for
+    from graph.world import WorldView
+    town = {"@id": "Location/saltmere", "@type": "Location", "name": "Saltmere", "location_type": "capital",
+            "population": 60_000, "tags": [], "description": "A great port behind its city walls; the royal court "
+            "meets in the palace above the harbour, and the arena is full on feast days.", "in_world_start": 0}
+    wards = [{"@id": f"Location/{n.lower()}", "@type": "Location", "name": n, "location_type": "district",
+              "parent": "Location/saltmere", "in_world_start": 0} for n in ("Tidegate", "Hillward")]
+    w = WorldView([town] + wards, 0)
+    spec = spec_for(w, "Location/saltmere", layout="grown", world_seed="x", coastal=True)
+    assert spec.population == 60_000 and spec.layout == "grown" and spec.walls == "boundary"
+    assert spec.wharves >= 12                                     # "a great port"
+    assert {"forum", "temple", "palace", "amphitheatre", "baths", "circus"} <= set(spec.landmarks)
+    assert spec.district_names == ["Hillward", "Tidegate"]
+    assert spec.seed == spec_for(w, "Location/saltmere", world_seed="x", coastal=True).seed  # the same city each time
+    inland = spec_for(w, "Location/saltmere", layout="nonsense", world_seed="x", coastal=False)
+    assert inland.wharves == 0 and inland.layout == "planned"

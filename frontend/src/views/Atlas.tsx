@@ -43,8 +43,8 @@ const townSource = (url: string) => {
   const [file, query = ""] = url.split("/towns/")[1].split("?");
   return `town-${file.replace(".geojson", "")}-${new URLSearchParams(query).get("v") ?? "0"}`;
 };
-const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "roads", "walls",
-  "planks", "labels"];
+const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "aqueducts", "roads",
+  "landmarks", "walls", "towers", "planks", "labels", "landmark-labels"];
 
 /** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
 const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {
@@ -53,12 +53,14 @@ const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>
     buildings: ["fill", "fill-color", "#4a5165"], outlines: ["line", "line-color", "#1b1e26"],
     roads: ["line", "line-color", "#e9dfc3"], squares: ["fill", "fill-color", "#e4d9bc"],
     districts: ["fill", "fill-color", "#bdb39c"],  // the town's ground: worn stone and packed earth
+    landmarks: ["fill", "fill-color", "#3b4152"],
   },
   paper: {
     fields: ["fill", "fill-color", "#d6c99c"], greens: ["fill", "fill-color", "#a9ab7c"],
     buildings: ["fill", "fill-color", "#5b4a34"], outlines: ["line", "line-color", TOWN_INK],
     roads: ["line", "line-color", "#f1e8cf"], squares: ["fill", "fill-color", "#ebe0c2"],
     districts: ["fill", "fill-color", "#e2d6b6"],
+    landmarks: ["fill", "fill-color", "#3f3222"],
   },
 };
 
@@ -96,14 +98,24 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
     "line-color": "#1b1e26", "line-width": 0.6, "line-opacity": fadeIn(OUTLINES_FROM, 22, 0.9) } });
   add({ id: "roads", type: "line", filter: of("roads"), layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#e9dfc3", "line-width": metres(8), "line-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  // our own plans: aqueducts, great buildings (named) and wall towers
+  add({ id: "aqueducts", type: "line", filter: of("aqueducts"), paint: { "line-color": "#8a7a5c", "line-width": metres(5),
+    "line-dasharray": [1, 0.6], "line-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  add({ id: "landmarks", type: "fill", minzoom: BUILDINGS_FROM, filter: of("landmarks"), paint: {
+    "fill-color": "#3b4152", "fill-outline-color": TOWN_INK, "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
   add({ id: "walls", type: "line", filter: of("walls"), layout: { "line-join": "round" },
     paint: { "line-color": TOWN_INK, "line-width": metres(7.6, 1), "line-opacity": fadeIn(TOWN_FROM, 22, 0.95) } });
+  add({ id: "towers", type: "fill", minzoom: BUILDINGS_FROM, filter: of("towers"), paint: { "fill-color": TOWN_INK } });
   add({ id: "planks", type: "line", minzoom: 13, filter: of("planks"), paint: { "line-color": "#7a6648", "line-width": metres(3) } });
   add({ id: "labels", type: "symbol", minzoom: TOWN_FROM + 0.5, maxzoom: 16.5, filter: of("district-label"),
     layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 15, 14], "text-letter-spacing": 0.2,
       "text-max-width": 8, "symbol-sort-key": 8 },
     paint: { "text-color": "#7a2a1e", "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+  add({ id: "landmark-labels", type: "symbol", minzoom: 14, filter: of("landmark-label"),
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-max-width": 7,
+      "symbol-sort-key": 9 },
+    paint: { "text-color": TOWN_INK, "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
   styleTown(map, sid, look);
 }
 
@@ -1002,6 +1014,9 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
           )}
         </div>
       )}
+      {dm && plan.generator !== "village" && (
+        <OwnPlan placeId={placeId} name={name} branch={branch} day={day} onSaved={onSaved} />
+      )}
       {pinning && (
         <PlanPinEditor placeId={placeId} branch={branch} day={day} onClose={() => setPinning(false)}
           onResave={() => save(false)} onSaved={onSaved} />
@@ -1011,6 +1026,73 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
       <p className="mt-1 text-[11px] text-ink-500">
         Drawn by Watabou's free generators, the same plan every time{dm ? "; saved plans stay in your tabletop's map library" : ""}.
       </p>
+    </div>
+  );
+}
+
+const LAYOUT_CHOICES: [string, string, string][] = [
+  ["grown", "Grown", "Old Rome or London: streets that grew over centuries, winding from the gates to the centre"],
+  ["planned", "Planned", "A founded Roman colony: a regular grid at the core, each newer quarter turned a little"],
+  ["grid", "Grid", "Alexandria: one grid for the whole city, two great avenues crossing at the centre"],
+];
+
+/** Our own city generator (atlas/citygen): the town laid out where it is on the atlas, from what the world says about
+ * it (its people, walls, port, great buildings and districts), saved as its plan and laid on the globe. */
+function OwnPlan({ placeId, name, branch, day, onSaved }: {
+  placeId: string; name: string; branch: string; day: number | null; onSaved: () => void;
+}) {
+  const [layout, setLayout] = useState("planned");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const draw = async (push: boolean) => {
+    setBusy(true); setErr(null); setStatus("Laying out the streets…");
+    try {
+      const { job } = await api.ownPlan(placeId, { branch, day, layout, push });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (!alive.current) return;
+        const s = await api.ownPlanJob(job);
+        if (s.status === "failed") throw new Error(s.error ?? "The plan couldn't be drawn");
+        if (s.status === "done") {
+          const sp = s.spec;
+          setStatus(`Drawn and saved${push ? " and put on the table" : ""}${sp ? `: ${sp.population.toLocaleString()} people, ${sp.walls === "boundary" ? "walled" : "unwalled"}${sp.wharves ? `, ${sp.wharves} wharves` : ""}, ${sp.landmarks.join(", ")}` : ""}. Zoom in on the globe to walk its streets.`);
+          onSaved();
+          return;
+        }
+        setStatus(s.message ?? "Working…");
+      }
+    } catch (e) {
+      if (alive.current) { setErr(e instanceof Error ? e.message : String(e)); setStatus(null); }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-lg border border-ink-700 bg-ink-950/40 p-2.5">
+      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">Draw our own plan</div>
+      <p className="mb-2 text-[11px] text-ink-400">
+        {name} laid out where it stands on the atlas, from its population, lore (walls, port, palace, baths…) and
+        districts. Takes about a minute; it replaces the saved plan and the streets on the globe.
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select className={cx(inputCls, "w-auto")} value={layout} onChange={(e) => setLayout(e.target.value)} disabled={busy}
+          title={LAYOUT_CHOICES.find((l) => l[0] === layout)?.[2]}>
+          {LAYOUT_CHOICES.map(([v, label, hint]) => <option key={v} value={v} title={hint}>{label} streets</option>)}
+        </select>
+        <Button variant="primary" disabled={busy} onClick={() => draw(false)}
+          title="Draw it, save it to your tabletop's library as this town's plan, and lay it on the globe">
+          {busy ? <Spinner /> : "✎"} Draw
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => draw(true)} title="The same, and show it on the table">
+          Draw and show on the table
+        </Button>
+      </div>
+      <p className="mt-1 text-[11px] text-ink-500">{LAYOUT_CHOICES.find((l) => l[0] === layout)?.[2]}.</p>
+      {status && <p className="mt-1 text-xs text-emerald-300">{status}</p>}
+      {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
     </div>
   );
 }
