@@ -68,3 +68,22 @@ def test_the_card_shows_ties_and_editable_fields(store):
     baron = place_detail(store, BARON, "main")
     assert ("At", DOCKS) in {(l["label"], l["id"]) for l in baron["links"]}
     assert place_detail(store, TOWN, "main")["fields"]["controller"] == GUILD
+
+
+def test_a_district_is_added_and_a_tavern_moved_into_it(store):
+    from atlas.travel import coords
+    from graph.edit import add
+    out = add(store, "Location", {"name": "Silk Row", "location_type": "district", "parent": TOWN,
+                                  "description": "Where the money lives."}, "main")
+    row = store.get(out["id"])
+    assert row["parent"] == TOWN and row["location_type"] == "district" and row["in_world_start"] == out["day"]
+    with pytest.raises(ValueError):                               # the same name in the same town is the same place
+        add(store, "Location", {"name": "Silk Row", "parent": TOWN}, "main")
+    with pytest.raises(ValueError):
+        add(store, "Location", {"name": "Nowhere", "parent": GUILD}, "main")  # a realm isn't a place
+    w = WorldView(store.all_documents("main"))
+    assert coords(w, out["id"]) == coords(w, TOWN)                # it's where its town is
+    edit(store, "Location/the-drowned-lantern", {"parent": out["id"]}, "main")
+    card = place_detail(store, out["id"], "main")
+    assert [p["name"] for p in card["places"]] == ["The Drowned Lantern"]
+    assert "Silk Row" in [p["name"] for p in place_detail(store, TOWN, "main")["places"]]

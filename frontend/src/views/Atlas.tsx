@@ -854,6 +854,9 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 <li key={m.id}><Follow id={m.id} name={m.name} go={follow} /> <span className="text-ink-400">CR {m.challenge}</span></li>
               ))}</Section>}
               {!!detail.places.length && <Section title="Places">{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>}
+              {detail.view !== "party" && detail.type === "Location" && (
+                <AddPlace key={detail.id} parent={detail} branch={branch} day={day} onAdded={(id) => { load(); follow(id); }} />
+              )}
               {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> <Follow id={e.id} name={e.title} go={follow} /></li>)}</Section>}
               {detail.travel && <TravelInfo t={detail.travel} />}
               {detail.view !== "party" && detail.party && (
@@ -1459,8 +1462,70 @@ function Follow({ id, name, go }: { id: string; name: string; go: (id: string) =
 
 const FIELD_LABELS: Record<string, string> = {
   char_class: "Class", location_type: "Kind", is_major: "Major figure", controller: "Held by", kind: "Kind (npc, pc)",
-  headquarters: "Seat", challenge: "Challenge rating", count: "How many", item_type: "Item type",
+  headquarters: "Seat", parent: "Inside (the place it's part of)", challenge: "Challenge rating", count: "How many", item_type: "Item type",
 };
+const PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "tavern", "inn", "shop", "temple",
+  "guildhall", "manor", "palace", "barracks", "docks", "warehouse", "hideout", "park", "landmark"];
+
+/** Add a place inside this one: a district of a city, a tavern in a district, a hideout under a warehouse. */
+function AddPlace({ parent, branch, day, onAdded }: {
+  parent: PlaceDetail; branch: string; day: number | null; onAdded: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState(["capital", "city", "town", "village", "hamlet"].includes(parent.kind ?? "") ? "district" : "building");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        className="mt-2 text-sm text-ember-300 hover:underline" title="A district, a street, a tavern, a hideout…">
+        ＋ Add a place in {parent.name}
+      </button>
+    );
+  }
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim(), parent: parent.id };
+      if (description.trim()) fields.description = description.trim();
+      const { id } = await api.addDoc({ type: "Location", fields, branch, day });
+      setOpen(false); setName(""); setDescription("");
+      onAdded(id);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 space-y-2 rounded-lg border border-ink-700 bg-ink-950/50 p-2.5">
+      <div className="text-xs font-medium uppercase tracking-wide text-ink-400">A new place in {parent.name}</div>
+      <Field label="Name">
+        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </Field>
+      <Field label="Kind" hint="Districts, wards and quarters name the districts on our own plans of the town">
+        <input className={inputCls} list="place-kinds" value={kind} onChange={(e) => setKind(e.target.value)} />
+        <datalist id="place-kinds">{PLACE_KINDS.map((k) => <option key={k} value={k} />)}</datalist>
+      </Field>
+      <Field label="Description">
+        <textarea className={cx(inputCls, "min-h-[4rem]")} value={description} onChange={(e) => setDescription(e.target.value)}
+          placeholder="What it's like, who lives or meets there…" />
+      </Field>
+      <ErrorBox error={err} />
+      <div className="flex items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={busy || !name.trim()}>Add</Button>
+        <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+        {busy && <Spinner />}
+      </div>
+      <p className="text-[11px] text-ink-500">
+        It exists from day {day ?? "now"}. To move a place that's already here into it, open that place and Edit its "Inside".
+      </p>
+    </div>
+  );
+}
+
 const LONG_FIELDS = new Set(["description", "personality", "summary", "consequences"]);
 const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, " ");
 const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
