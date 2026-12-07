@@ -258,6 +258,23 @@ class EditBody(BaseModel):
     day: int | None = None
 
 
+class AddBody(BaseModel):
+    type: str = "Location"
+    fields: dict[str, Any]
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/add")
+def add_doc(body: AddBody) -> dict[str, Any]:
+    """The DM adds something to the world from ``day``: a district, a tavern, a hideout inside a town (``parent``)."""
+    from graph.edit import add
+    try:
+        return add(_store(), body.type, body.fields, body.branch, body.day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @router.post("/world/edit/{doc_id:path}")
 def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
     """The DM's edit of anything in the world (fields in place; a new holder from ``day``)."""

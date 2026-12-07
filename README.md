@@ -403,6 +403,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
   `[dm]` commit (`graph/edit.py`); a new holder for a province or place ends the old one's hold on the day shown,
   so borders over time stay right.
+* **Places inside places** — **＋ Add a place in …** on a place's card adds a district, street, tavern, hideout… inside
+  it (`POST /api/world/add`, `graph.edit.add`), from the day shown; it has no position of its own (it is where its
+  town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
+  quarters name the districts of the town's own plan and appear in a saved plan's key.
 
 ### 8. Party view: fog of war on the atlas (`backend/atlas/party.py`)
 
@@ -606,6 +610,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/snapshot?branch=&day=&commit=` | time travel |
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
+| POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day}` (a place inside a town: `fields.parent`) |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
 | POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |
 | GET | `/api/own-plans/{job}` | that drawing's progress, its spec, and how it lay on the globe |

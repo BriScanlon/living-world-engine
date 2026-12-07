@@ -495,6 +495,8 @@ export const api = {
   ownPlan: (placeId: string, body: { branch: string; day: number | null; layout: string; push: boolean }) =>
     req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
   ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
+  addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null }) =>
+    req<{ id: string; day: number }>("/world/add", json(body)),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
   names: (types: string[], branch: string, day: number | null) =>

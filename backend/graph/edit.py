@@ -59,6 +59,42 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
     return value
 
 
+PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "tavern", "inn", "shop", "temple",
+               "guildhall", "manor", "palace", "barracks", "docks", "warehouse", "hideout", "park", "landmark"]
+
+
+def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = "main",
+        day: int | None = None) -> dict[str, Any]:
+    """A new doc from the DM, existing from ``day`` (default: the branch's latest day). A place inside another
+    (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province."""
+    from graph.schema import slugify, stable_uid
+    if doc_type not in EDITABLE:
+        raise ValueError(f"Can't add a {doc_type} here")
+    docs = store.all_documents(branch)
+    day = day if day is not None else WorldView(docs).max_day()
+    w = WorldView(docs, day)
+    kinds = EDITABLE[doc_type]
+    unknown = set(fields) - set(kinds)
+    if unknown:
+        raise ValueError(f"Can't set {', '.join(sorted(unknown))} on a {doc_type}")
+    values = {k: _value(k, kinds[k], v, w) for k, v in fields.items()}
+    name = values.pop("name", None)
+    if not name:
+        raise ValueError("A name can't be empty")
+    values = {k: v for k, v in values.items() if v not in (None, [])}
+    parent = w.get(values.get("parent"))
+    if doc_type == "Location" and parent and parent.get("province") and "province" not in values:
+        values["province"] = parent["province"]
+    within = parent["@id"] if parent else values.get("location") or ""
+    uid = stable_uid(slugify(name), within)  # the same name in another town is another place
+    if f"{doc_type}/{uid}" in w.all:
+        raise ValueError(f"There's already a {doc_type.lower()} called {name} there")
+    doc = b.entity(doc_type, name, uid=uid, start=day, **values)
+    where = f" in {parent['name']}" if parent else ""
+    store.upsert([doc], branch, f"[dm] Added {name}{where}")
+    return {"id": doc["@id"], "day": day}
+
+
 def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = "main",
          day: int | None = None) -> dict[str, Any]:
     """Apply the DM's ``changes`` to a doc active on ``day`` (default: the branch's latest day). Returns what changed."""
