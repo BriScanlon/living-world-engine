@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
+import json
 import logging
 import shutil
 from pathlib import Path
@@ -331,6 +333,31 @@ async def save_plan(body: PlanRequest) -> dict:
     except plans.PlanError as e:
         raise HTTPException(400, str(e)) from e
     return await svc.jobs.submit("plan", body.model_dump())
+
+
+@app.post("/api/plans/upload")
+async def upload_plan(file: UploadFile = File(...), geometry: UploadFile | None = File(None),
+                      meta: str = Form("{}")) -> dict:
+    """A plan the engine drew itself (its own city generator): kept like a rendered one (bare picture, geometry,
+    key and pins). ``meta``: JSON ``{"title", "tags", "legend", "push", "description"}``."""
+    from PIL import Image
+
+    from .pipeline import plans
+    try:
+        m = json.loads(meta)
+        png = await file.read()
+        Image.open(io.BytesIO(png)).verify()
+        geo = json.loads(await geometry.read()) if geometry else None
+    except Exception as e:  # noqa: BLE001 - a bad upload is the caller's mistake
+        raise HTTPException(400, f"Not a plan: {e}") from e
+    asset = await asyncio.to_thread(
+        plans.store_plan, svc.db, png=png, geometry=geo, title=(m.get("title") or "Town plan")[:80],
+        tags=m.get("tags") or [], legend=m.get("legend"),
+        description=m.get("description") or "Town plan drawn by the world engine")
+    if m.get("push"):
+        await svc.table.push_map(asset)
+    await svc.hub.broadcast({"type": "library_changed"}, role="dm")
+    return asset
 
 
 class PlanKey(BaseModel):

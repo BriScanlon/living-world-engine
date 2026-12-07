@@ -122,6 +122,31 @@ def test_rekey_redraws_pins_on_the_same_library_map():
         assert not bare.exists()                                           # the bare plan goes with it
 
 
+def test_a_plan_the_engine_drew_is_kept_like_a_rendered_one():
+    os.environ.update(MOCK_AI_PIPELINE="true", WATCH_INBOX="false")
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    png = _png(Image.new("RGB", (900, 600), (194, 191, 178)))
+    geometry = {"type": "FeatureCollection", "features": [{"type": "Feature", "id": "values", "generator": "lwe-citygen"}]}
+    meta = {"title": "Saltmere: town plan", "tags": ["lwe:Location/saltmere"],
+            "legend": {"title": "Saltmere", "places": [{"name": "Harbour Row", "pin": [0.5, 0.5]}]}}
+    with TestClient(app) as client:
+        r = client.post("/api/plans/upload", data={"meta": json.dumps(meta)},
+                        files={"file": ("plan.png", png, "image/png"),
+                               "geometry": ("plan.json", json.dumps(geometry), "application/json")})
+        assert r.status_code == 200
+        asset = r.json()
+        assert asset["source"] == "plan" and "lwe-plan" in asset["tags"] and asset["width"] == 900 + plans.KEY_WIDTH
+        assert json.loads(plans.geometry_path(asset["id"]).read_text())["features"][0]["generator"] == "lwe-citygen"
+        assert client.post(f"/api/plans/{asset['id']}/key", json={"legend": {"places": []}}).status_code == 200
+        bad = client.post("/api/plans/upload", data={"meta": "{}"}, files={"file": ("x.png", b"not a png", "image/png")})
+        assert bad.status_code == 400
+        client.delete(f"/api/maps/{asset['id']}")
+
+
 @pytest.mark.skipif(os.environ.get("PLAN_RENDER_LIVE") != "1", reason="needs Chromium and the internet")
 def test_a_real_plan_renders():
     png = asyncio.run(plans.render(CITY))

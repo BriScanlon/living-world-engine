@@ -404,17 +404,24 @@ async def save_plan(db, *, url: str, title: str, tags: list[str] | None, report:
                     legend: dict | None = None) -> dict:
     """Render the plan (with a key of the town's places and their pins, if given) and add it to the library
     (source "plan"; shown whole on the table, no battle grid). The bare plan is kept for :func:`rekey`."""
-    from . import flows
     png, geometry = await render_plan(url, report)
+    return await asyncio.to_thread(store_plan, db, png=png, geometry=geometry, title=title, tags=tags, legend=legend,
+                                   description=f"Town plan from Watabou's generators: {url}")
+
+
+def store_plan(db, *, png: bytes, geometry: dict | None, title: str, tags: list[str] | None, legend: dict | None,
+               description: str) -> dict:
+    """Add a plan to the library: its bare picture and geometry kept (for :func:`rekey` and the engine's globe), its
+    key and pins drawn over. Used for Watabou's plans and for the engine's own (``POST /api/plans/upload``)."""
+    from . import flows
     asset_id = flows.new_id()
     bare = bare_path(asset_id)
     bare.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(bare.write_bytes, png)
+    bare.write_bytes(png)
     if geometry:
-        await asyncio.to_thread(geometry_path(asset_id).write_text, json.dumps(geometry), "utf-8")
+        geometry_path(asset_id).write_text(json.dumps(geometry), "utf-8")
     tags = list(dict.fromkeys([*(tags or []), "lwe-plan"]))
-    return await asyncio.to_thread(_compose, db, asset_id, legend, title=title,
-                                   description=f"Town plan from Watabou's generators: {url}", tags=tags)
+    return _compose(db, asset_id, legend, title=title, description=description, tags=tags)
 
 
 def rekey(db, asset_id: str, legend: dict | None) -> dict:
