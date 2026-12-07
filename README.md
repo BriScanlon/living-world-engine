@@ -278,6 +278,11 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     for a large city), uploaded to the VTT library like a rendered plan (`POST /api/plans/upload` on the VTT), linked
     as the town's plan from the slider's day and laid on the globe as generated (no turn or slide), with its great
     buildings named, its wall towers and aqueducts. The same town and layout always give the same city.
+    **Street names** (`citygen/streets.py`) are in the tongue of the culture the region is modelled on, read from the
+    lore of the town, its realm and the realm's seat (Rome or legions -> Latin; also Greek, Arabic, Norse, French,
+    German, English; Latin by default): each road out of a gate is named after the nearest town that way (Via
+    Ostiensis to Ostia, London Road) from the country to the forum, the great avenues and the street inside the walls
+    have their own names. They are lettered along the streets on the plan and on the globe (from zoom 14.5).
 * **The DM's own lore over the wizard's** (`backend/graph/lore.py`): **Replace the wizard's version of this
   place…** in a town's panel lists what the New World wizard invented there (its districts, notables, factions based
   there, their goals, rumors and links) and, on confirmation, ends it from the slider's day

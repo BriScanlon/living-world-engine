@@ -19,6 +19,7 @@ ROAD_NEAR_M = 2500  # a road with a point this near the town reaches it
 class Site:
     land: object                                       # (Multi)Polygon in metres; the rest is sea
     roads: list[float] = field(default_factory=list)   # bearings (radians, east = 0, anticlockwise) of roads leaving
+    towns: list[tuple[float, float, str]] = field(default_factory=list)  # (bearing, metres, name) of towns round about
     lon: float = 0.0
     lat: float = 0.0
 
@@ -57,7 +58,27 @@ def from_atlas(folder: Path, lon: float, lat: float) -> Site:
                 p = line.interpolate(end)
                 if math.hypot(p.x, p.y) > 600:
                     roads.append(math.atan2(p.y, p.x))
-    return Site(land=transform(to_m, land), roads=_distinct(roads), lon=lon, lat=lat)
+    return Site(land=transform(to_m, land), roads=_distinct(roads), lon=lon, lat=lat,
+                towns=_towns(folder, to_m))
+
+
+TOWNS_KM = 150  # the towns a road out of the gates may be named after
+
+
+def _towns(folder: Path, to_m) -> list[tuple[float, float, str]]:
+    bp = folder / "burgs.geojson"
+    if not bp.exists():
+        return []
+    out = []
+    for f in json.loads(bp.read_text(encoding="utf-8"))["features"]:
+        name = (f.get("properties") or {}).get("name")
+        if not name or not f.get("geometry"):
+            continue
+        x, y = to_m(*f["geometry"]["coordinates"][:2])
+        d = math.hypot(x, y)
+        if 2000 < d < TOWNS_KM * 1000:  # not the town itself
+            out.append((math.atan2(y, x), d, name))
+    return out
 
 
 def _distinct(bearings: list[float], apart: float = math.radians(25)) -> list[float]:

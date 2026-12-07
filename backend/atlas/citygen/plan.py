@@ -75,6 +75,7 @@ class Spec:
     district_names: list[str] = field(default_factory=list)
     seed: int = 0
     name: str = ""
+    street_style: str = ""             # atlas.citygen.streets.STYLES; "" = from ``style``
 
 
 def _rect(cx: float, cy: float, w: float, h: float, angle: float) -> Polygon:
@@ -555,6 +556,18 @@ def generate(site: Site, spec: Spec) -> dict[str, Any]:
     main_ground = unary_union([m.buffer(main_w / 2) for m in mains] + [ring.buffer(RING_W / 2)])
     clear = unary_union([main_ground, taken.buffer(6)] + [m["zone"].buffer(6) for m in marks])
 
+    # street names: their own random stream, so naming never changes the streets
+    from atlas.citygen.streets import Namer, style_for
+    namer = Namer(spec.street_style or style_for("", spec.style), site.towns, np.random.default_rng(spec.seed + 7))
+    gate_names = [namer.toward(b) for _, b in gates]
+    if spec.layout == "grid" and len(mains) == len(gates) + 2:  # the two great avenues, then the roads onto them
+        main_names = [namer.avenue(0), namer.avenue(1)] + gate_names
+    elif len(mains) == len(gates):
+        main_names = gate_names
+    else:
+        main_names = [namer.other() for _ in mains]
+    ring_name = namer.ring()
+
     ward_list = wards(fp, centre, a, rng)
     buildings: list[Polygon] = []
     greens: list[Polygon] = []
@@ -568,14 +581,15 @@ def generate(site: Site, spec: Spec) -> dict[str, Any]:
         buildings += _insula(block, ang, rng) if ang is not None else _lots_round(block, rng)
 
     # outside: roads on into the country, tombs along them, a little sprawl at the gates
-    roads, tombs = [], []
+    roads, road_names, tombs = [], [], []
     outside_land = site.land.difference(fp.buffer(5))
-    for g, b in gates:
+    for k, (g, b) in enumerate(gates):
         far = LineString([(g.x, g.y), (g.x + 3500 * math.cos(b), g.y + 3500 * math.sin(b))])
         far = _longest_line(far.intersection(site.land))
         if far is None:
             continue
         roads.append(far)
+        road_names.append(gate_names[k])  # the road on into the country keeps its street's name
         for d in np.arange(140, min(far.length, 650), 22.0):
             p = far.interpolate(d)
             for side in (-1, 1):
@@ -646,8 +660,9 @@ def generate(site: Site, spec: Spec) -> dict[str, Any]:
          "roadWidth": MAIN_W, "wallThickness": WALL_W, "towerRadius": TOWER_SIZE / 2, "name": spec.name,
          "population": spec.population},
         {"id": "earth", **mapping(site.land)},
-        gc("roads", [(r, {"width": MAIN_W}) for r in roads] + [(r, {"width": main_w}) for r in mains]
-           + [(ring, {"width": RING_W})]),
+        gc("roads", [(r, {"width": MAIN_W, "name": n}) for r, n in zip(roads, road_names)]
+           + [(r, {"width": main_w, "name": n}) for r, n in zip(mains, main_names)]
+           + [(ring, {"width": RING_W, "name": ring_name})]),
         gc("walls", [(w, {"width": WALL_W}) for w in wall_lines]),
         gc("rivers", []),
         gc("planks", [(p, {"width": 8.0}) for p in port["wharves"]] + [(m, {"width": 14.0}) for m in port["moles"]]),

@@ -266,7 +266,10 @@ def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: floa
             if out is not None and (layer != "planks" or near is None
                                     or (out.distance(near) < PIER_REACH_M / M_PER_DEG_LAT
                                         and not dry.contains(out))):
-                feats.append({"type": "Feature", "properties": {"layer": layer, "width": g.get("width")},
+                props = {"layer": layer, "width": g.get("width")}
+                if g.get("name"):  # our own plans name their streets
+                    props["name"] = g["name"]
+                feats.append({"type": "Feature", "properties": props,
                               "geometry": geo(out)})
     for g in _geoms(plan, "districts"):
         whole = placed(shape(g))

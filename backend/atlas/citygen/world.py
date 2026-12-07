@@ -48,6 +48,12 @@ def spec_for(w, place_id: str, *, layout: str | None = None, world_seed: str = "
             marks.append(k)
     districts = sorted(l["name"] for l in places_inside(w, place_id)
                        if (l.get("location_type") or "").lower() in DISTRICT_KINDS)
-    return Spec(population=people, layout=layout if layout in LAYOUTS else "planned",
+    # the tongue its streets are named in: what the DM says of the town, its realm and the realm's seat
+    realm = w.controller_of(place_id) or (w.controller_of(d["province"]) if d.get("province") else None)
+    r = w.get(realm) or {}
+    setting = " ".join([lore, r.get("name") or "", r.get("description") or "",
+                        place_lore(w, r["headquarters"]) if r.get("headquarters") else ""])
+    from atlas.citygen.streets import style_for
+    return Spec(street_style=style_for(setting, "roman"), population=people, layout=layout if layout in LAYOUTS else "planned",
                 walls="boundary" if walled else "none", wharves=wharves, landmarks=marks,
                 district_names=districts, seed=_seed(world_seed, place_id, "citygen") % 2 ** 31, name=d.get("name") or "")

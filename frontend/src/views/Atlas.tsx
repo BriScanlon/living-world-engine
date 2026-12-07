@@ -44,7 +44,7 @@ const townSource = (url: string) => {
   return `town-${file.replace(".geojson", "")}-${new URLSearchParams(query).get("v") ?? "0"}`;
 };
 const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "aqueducts", "roads",
-  "landmarks", "walls", "towers", "planks", "labels", "landmark-labels"];
+  "landmarks", "walls", "towers", "planks", "labels", "street-labels", "landmark-labels"];
 
 /** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
 const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {
@@ -112,6 +112,10 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
       "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 15, 14], "text-letter-spacing": 0.2,
       "text-max-width": 8, "symbol-sort-key": 8 },
     paint: { "text-color": "#7a2a1e", "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+  add({ id: "street-labels", type: "symbol", minzoom: 14.5, filter: ["all", of("roads"), ["has", "name"]],
+    layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 14.5, 10, 18, 14], "symbol-spacing": 400, "text-max-angle": 30 },
+    paint: { "text-color": TOWN_INK, "text-halo-color": "#efe5c8", "text-halo-width": 1.6 } });
   add({ id: "landmark-labels", type: "symbol", minzoom: 14, filter: of("landmark-label"),
     layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-max-width": 7,
       "symbol-sort-key": 9 },
