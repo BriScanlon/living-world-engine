@@ -29,6 +29,7 @@ from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw
+import shapely
 from shapely.geometry import box, shape
 
 from atlas import cartography as carto
@@ -40,12 +41,14 @@ log = logging.getLogger(__name__)
 TILE = 512  # pixels served per tile (shown as 256 css px: crisp on high-density screens)
 RENDER = 2  # drawn at twice that, then scaled down: anti-aliasing
 SS = 4.0  # line and symbol scale while drawing (= the party map's look at the size shown)
-MIN_ZOOM, MAX_ZOOM = 3, 11
+MIN_ZOOM, MAX_ZOOM = 3, 15  # down to street level, where town plans are drawn over the tiles
 # The globe asks for tiles about a zoom above the one it shows (high-density screens, the globe's curve), so tile
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
-VERSION = "v12"  # bump when the drawing changes: older cached tiles are left behind
+PLANS_FROM = 12  # a town with its plan on the globe (atlas/townmap.py) from this tile zoom: no woods on its streets,
+PLAN_CLEAR_M = 120  # nor this far round them, and no town symbol (the globe draws its plan from zoom 11)
+VERSION = "v13"  # bump when the drawing changes: older cached tiles are left behind
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
@@ -89,6 +92,47 @@ class MercatorTile:
 def _layer(slug: str, name: str) -> list[dict[str, Any]]:
     p = atlas_path(slug) / f"{name}.geojson"
     return json.loads(p.read_text(encoding="utf-8")).get("features", []) if p.exists() else []
+
+
+def _plans(slug: str) -> list[tuple[str, Any]]:
+    """The towns with a plan on the globe: (town uid, the ground it covers in lon/lat)."""
+    folder = atlas_path(slug) / "towns"
+    files = sorted(folder.glob("*.geojson")) if folder.exists() else []
+    return _plans_of(tuple((str(f), f.stat().st_mtime_ns) for f in files))
+
+
+@lru_cache(maxsize=16)
+def _plans_of(files: tuple[tuple[str, int], ...]) -> list[tuple[str, Any]]:
+    from shapely.ops import unary_union
+    out = []
+    for path, _ in files:
+        fc = json.loads(Path(path).read_text(encoding="utf-8"))
+        feats = fc.get("features", [])
+        # its districts cover the town (a plan without them: its buildings); mended, as plan shapes can touch themselves
+        layers = ("districts", "walls") if any(f["properties"].get("layer") == "districts" for f in feats) else \
+            ("buildings", "squares", "walls")
+        parts = [shapely.make_valid(shape(f["geometry"])) for f in feats if f["properties"].get("layer") in layers]
+        if parts:
+            lat = (fc.get("properties") or {}).get("anchor", [0, 0])[1]
+            out.append((Path(path).stem, unary_union(parts).buffer(PLAN_CLEAR_M / (111_320 * math.cos(math.radians(lat))))))
+    return out
+
+
+def forget_plan_tiles(slug: str, bounds: tuple[float, float, float, float]) -> int:
+    """Drop the cached tiles a town plan covers (every look, from PLANS_FROM): they are drawn again round it."""
+    gone = 0
+    for z in range(PLANS_FROM, MAX_ZOOM + 1):
+        n = 2 ** z
+        tx = lambda lon: int((lon + 180) / 360 * n)  # noqa: E731
+        ty = lambda lat: int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)  # noqa: E731
+        for style_dir in (cache_dir(slug) / VERSION).glob("*"):
+            for x in range(tx(bounds[0]) - 1, tx(bounds[2]) + 2):
+                for y in range(ty(bounds[3]) - 1, ty(bounds[1]) + 2):
+                    f = style_dir / str(z) / str(x) / f"{y}.webp"
+                    if f.exists():
+                        f.unlink()
+                        gone += 1
+    return gone
 
 
 @lru_cache(maxsize=16)
@@ -140,7 +184,7 @@ def render_tile(slug: str, z: int, x: int, y: int, style: str = "colour", *, bac
         with _asked_lock:
             _asked += 1
     try:
-        data, final = _draw(slug, z, x, y, style)
+        data, final = _drawn(slug, z, x, y, style)
     finally:
         if not background:
             with _asked_lock:
@@ -154,8 +198,50 @@ def render_tile(slug: str, z: int, x: int, y: int, style: str = "colour", *, bac
     return data
 
 
-def _draw(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
-    """(the tile, whether it is final): not final while the world round the region (#74) is still being made."""
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _workers():
+    """The processes that draw tiles side by side (a tile is pure Python drawing: threads would take turns), started
+    on first use; None when ``parchment_workers`` is 0."""
+    global _pool
+    from config import get_settings
+    n = get_settings().parchment_workers
+    if n <= 0:
+        return None
+    with _pool_lock:
+        if _pool is None:
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+            # spawned, not forked: the server's threads and open connections stay behind
+            _pool = ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"))
+        return _pool
+
+
+def _drawn(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
+    """Draw a tile in a worker process (in this thread without workers, or if the pool has failed)."""
+    global _pool
+    pool = _workers()
+    if pool is None:
+        return _draw(slug, z, x, y, style)
+    from atlas import outer as outer_mod
+    outer_mod.ensure(atlas_path(slug), slug, wait=False)  # the world round the region is started here, not there
+    try:
+        return pool.submit(_draw, slug, z, x, y, style, False).result()
+    except Exception as e:  # noqa: BLE001 - a broken pool (a worker killed): start a new one next time
+        from concurrent.futures.process import BrokenProcessPool
+        if not isinstance(e, BrokenProcessPool):
+            raise
+        log.warning("Parchment tile workers stopped; drawing here and starting new ones")
+        with _pool_lock:
+            _pool = None
+        return _draw(slug, z, x, y, style)
+
+
+def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = True) -> tuple[bytes, bool]:
+    """(the tile, whether it is final): not final while the world round the region (#74) is still being made.
+    ``start_outer``: start making that world if it isn't there (a worker process only looks)."""
     from atlas.party_map import STYLES, draw_world
     land_file = atlas_path(slug) / "land.geojson"
     reg = _region(slug, land_file.stat().st_mtime if land_file.exists() else 0.0)
@@ -165,7 +251,8 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
     lon1, lat0 = probe.inverse(T, T)
     bx0, by0, bx1, by1 = reg["bbox"]
     from atlas import outer as outer_mod
-    ow = outer_mod.ensure(atlas_path(slug), slug, wait=False)  # starts making it if it isn't there
+    ow = outer_mod.ensure(atlas_path(slug), slug, wait=False) if start_outer else \
+        outer_mod.ready(atlas_path(slug))  # starts making it if it isn't there
     final = not outer_mod.pending(atlas_path(slug))
     off_region = lon1 < bx0 or lon0 > bx1 or lat1 < by0 or lat0 > by1
     if z < MIN_ZOOM or z > MAX_ZOOM or (off_region and ow is None):
@@ -181,7 +268,16 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
         band = int(60 * SS)
         outer_burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _outer_burgs(ow["dir"])] if ow else []
         towns = [(c, p) for c, p in reg["burgs"] + outer_burgs if p.get("capital") or z >= TOWN_SYMBOLS_FROM]
-        avoid = []
+        avoid, avoid_shapes = [], []
+        if z >= PLANS_FROM:  # the globe draws these towns' own plans: clear ground for them, and no symbol
+            tile_box = box(lon0, lat0, lon1, lat1)
+            planned = set()
+            for uid, ground in _plans(slug):
+                if ground.intersects(tile_box):
+                    planned.add(uid)
+                    for poly in getattr(ground, "geoms", [ground]):
+                        avoid_shapes.append([proj(*pt) for pt in poly.exterior.coords])
+            towns = [(c, p) for c, p in towns if p.get("uid") not in planned]
         marks = []
         for c, p in towns:
             px_, py_ = proj(c[0], c[1])
@@ -205,7 +301,8 @@ def _draw(slug: str, z: int, x: int, y: int, style: str) -> tuple[bytes, bool]:
                         avoid.append((px_ - r * 2, py_ - r * 2, px_ + r * 2, py_ + r * 2))
                         dots.append((px_, py_, r))
         img, *_ = draw_world(proj, W, H, slug, STYLES[style], carto.seed_of(slug), SS,
-                             provinces=reg["provinces"], avoid_boxes=avoid, cell_px=cell_px, budget=10 ** 7,
+                             provinces=reg["provinces"], avoid_boxes=avoid, avoid_shapes=avoid_shapes,
+                             cell_px=cell_px, budget=10 ** 7,
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
                              density=terrain_density(z),
                              outer={"dir": ow["dir"], "cell_km_deg": ow["cell_km"] / 111.32,

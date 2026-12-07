@@ -385,6 +385,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   forecast is still running.
 * **Time Travel** — any branch × any in-world day × any commit; force-directed graph,
   click an agent to see exactly what its prompt would contain.
+* **Detail cards and edits** (atlas side panel) — every name in a card opens its own card (the realm holding a
+  place, people, creatures, places, events), with **← Back**, and each card shows what it is tied to (a person's
+  place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
+  `[dm]` commit (`graph/edit.py`); a new holder for a province or place ends the old one's hold on the day shown,
+  so borders over time stay right.
 
 ### 8. Party view: fog of war on the atlas (`backend/atlas/party.py`)
 
@@ -445,6 +450,8 @@ only what they know, on that branch and day.
   pauses while a viewer's own tiles are drawing; closer zooms are still drawn when asked for. A medium region takes
   ~5-10 minutes per look the first time, a large one ~20; restarts skip what is cached. Settings: `PARCHMENT_WARM_ZOOM` (8; below 3 turns it off) and `PARCHMENT_WARM_TILES` (at most 1500
   per look, whole zooms only); progress per look is `atlas.parchment_warm` in `GET /api/atlas`.
+  Tiles are drawn by `PARCHMENT_WORKERS` (3) processes side by side, down to tile zoom 15 (street level, under town
+  plans, which get clear ground).
 * **The rest of the world** (#74, `backend/atlas/outer.py`): a region no longer sits alone on an empty globe. Around
   it the atlas makes a low-detail version of the region's own world, with the same generator: a planet of ~100 km
   cells (the region's are ~20 km) with the same mountain chains, lakes, rivers with tributaries, rain shadows and
@@ -585,6 +592,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/branches/{name}/log` | commit history |
 | GET | `/api/world/snapshot?branch=&day=&commit=` | time travel |
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
+| GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
+| POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
 | GET | `/api/atlas?branch=&day=&compare=&view=dm\|party` | live map state: territory, places, events, rumors (party view: fog of war) |
 | POST | `/api/party/knowledge` | `{place, state: visited\|heard\|unknown, branch, day}`: what the party knows of a place |
 | GET | `/api/atlas/parchment/{slug}/{z}/{x}/{y}.webp?style=` | a parchment raster tile (`colour` or `ink`) |

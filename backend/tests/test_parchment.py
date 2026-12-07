@@ -180,3 +180,66 @@ def test_tiles_above_and_below_each_other_meet_without_a_seam(world):
     join = (y + 1) * TILE * RENDER
     near = [{s for s in st if abs(s[2] - join) < 100} for st in sets]
     assert near[0] and near[0] == near[1]  # the same symbols either side of the join
+
+
+def test_a_town_plan_gets_clear_ground_close_in(world):
+    """From PLANS_FROM the globe draws a town's own plan over the tiles: no woods on its streets. Placing a plan drops
+    the cached tiles round it, so they're drawn again."""
+    from atlas import parchment
+    from atlas.parchment import forget_plan_tiles, render_tile, tile_file
+    slug, (lon, lat) = world
+    z = parchment.PLANS_FROM + 1
+    x, y = _tile_at(lon, lat, z)
+    before = _img(render_tile(slug, z, x, y, "ink"))
+    assert tile_file(slug, z, x, y, "ink").exists()
+    d = 0.02  # a plan bigger than the tile
+    ground = {"type": "Polygon", "coordinates": [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d],
+                                                  [lon - d, lat + d], [lon - d, lat - d]]]}
+    towns = parchment.atlas_path(slug) / "towns"
+    towns.mkdir(exist_ok=True)
+    (towns / "a-town.geojson").write_text(json.dumps({"type": "FeatureCollection", "properties": {"anchor": [lon, lat]},
+        "features": [{"type": "Feature", "properties": {"layer": "districts"}, "geometry": ground}]}))
+    assert forget_plan_tiles(slug, (lon - d, lat - d, lon + d, lat + d)) >= 1
+    assert not tile_file(slug, z, x, y, "ink").exists()
+    after = _img(render_tile(slug, z, x, y, "ink"))
+    ink = lambda img: (255 - img[..., :3].mean(axis=2)).mean()  # noqa: E731
+    assert ink(after) <= ink(before)                              # symbols gone, nothing added
+    assert after[..., :3].std() <= before[..., :3].std() + 1e-6
+
+
+@pytest.mark.parametrize("z", [12, 14])
+def test_close_in_tiles_meet_without_a_seam(world, z):
+    """Close in a cell is wider than the frame: its trees are scattered block by block (symbols._block_spots), the
+    same blocks whichever tile draws them."""
+    from atlas.parchment import render_tile
+    slug, (lon, lat) = world
+    x, y = _tile_at(lon, lat, z)
+    left, right = _img(render_tile(slug, z, x, y)), _img(render_tile(slug, z, x + 1, y))
+    seam = np.abs(left[:, -1, :3] - right[:, 0, :3]).mean()
+    inside = np.mean([np.abs(t[:, i, :3] - t[:, i + 1, :3]).mean() for t in (left, right) for i in range(0, 511, 7)])
+    assert seam < 1.5 * inside + 0.5
+
+
+def test_block_spots_are_the_same_whatever_the_frame():
+    from atlas.symbols import _block_spots
+    a, _, _ = _block_spots(7, 5000.0, 1500, 1500, 3000, 2000, 2000, (0, 0))
+    b, _, _ = _block_spots(7, 5000.0, 1500 - 600, 1500, 3000, 2000, 2000, (600, 0))  # the frame 600 px further east
+    on_map = lambda p, ox: {(round(px + ox, 6), round(py, 6)) for px, py in p}  # noqa: E731
+    both = on_map(a, 0) & on_map(b, 600)
+    assert len(both) > 0.3 * len(a)                              # where the frames overlap, the same spots
+    assert {s for s in on_map(a, 0) if 600 <= s[0] < 2000} <= on_map(b, 600)
+
+
+def test_worker_processes_draw_the_same_tile(world):
+    from atlas import parchment
+    from config import get_settings
+    slug, (lon, lat) = world
+    x, y = _tile_at(lon, lat, 6)
+    here = parchment._draw(slug, 6, x, y, "ink")
+    object.__setattr__(get_settings(), "parchment_workers", 1)
+    try:
+        assert parchment._drawn(slug, 6, x, y, "ink") == here
+    finally:
+        object.__setattr__(get_settings(), "parchment_workers", 0)
+        parchment._pool.shutdown()
+        parchment._pool = None

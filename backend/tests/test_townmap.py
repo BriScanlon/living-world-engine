@@ -71,6 +71,31 @@ def test_a_town_on_a_small_headland_stays_on_its_land():
             assert edge.contains(shape(f["geometry"])), f["properties"]["layer"]  # nothing off the land
 
 
+def with_piers(town: dict) -> dict:
+    """Piers from the plan's shore (x = 300) 40 m out into its sea."""
+    town["features"].append({"type": "GeometryCollection", "id": "planks", "geometries": [
+        {"type": "LineString", "width": 4, "coordinates": [[300, y], [340, y]]} for y in (-100, 0, 100)]})
+    return town
+
+
+def test_the_piers_meet_the_atlas_coast():
+    land = prep(box(LON - 1, LAT - 0.015, LON + 1, LAT + 1))  # the shore ~1.66 km south of the town's dot
+    fc = townmap.build(with_piers(plan()), lon=LON, lat=LAT, land=land)
+    assert fc["properties"]["docks_at_sea"] == 1
+    piers = [shape(f["geometry"]) for f in fc["features"] if f["properties"]["layer"] == "planks"]
+    assert len(piers) == 3 and all(p.bounds[1] < LAT - 0.015 for p in piers)  # each reaches into the sea
+
+
+def test_piers_left_on_dry_land_are_checked_and_dropped():
+    land = prep(box(LON - 1, LAT - 1, LON + 1, LAT + 1))          # all land: no sea for the piers
+    town = with_piers(plan())
+    assert townmap.docks_at_sea(town, land, LON, LAT, 0, 0, 0) == 0
+    assert townmap.docks_at_sea(plan(), land, LON, LAT, 0, 0, 0) is None  # no piers, nothing to check
+    fc = townmap.build(town, lon=LON, lat=LAT, land=land)
+    assert fc["properties"]["docks_at_sea"] == 0
+    assert not [f for f in fc["features"] if f["properties"]["layer"] == "planks"]
+
+
 def test_inland_or_without_a_sea_it_stays_north_up():
     land = prep(box(LON - 1, LAT - 1, LON + 1, LAT + 1))          # no sea anywhere near
     assert townmap.build(plan(), lon=LON, lat=LAT, land=land)["properties"]["turn_deg"] == 0

@@ -242,6 +242,38 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
     return w.agent_context(agent_id)
 
 
+@router.get("/world/names")
+def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[dict[str, Any]]:
+    """Everything of some types active on ``day`` (comma-separated), by name: the choices for an edit form."""
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
+                    "kind": d.get("location_type") or d.get("role")} for d in w.of_type(*types.split(","))),
+                  key=lambda d: d["name"].lower())
+
+
+class EditBody(BaseModel):
+    changes: dict[str, Any]
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/edit/{doc_id:path}")
+def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
+    """The DM's edit of anything in the world (fields in place; a new holder from ``day``)."""
+    from atlas.party_map import refresh_if_shown
+    from graph.edit import edit
+    try:
+        out = edit(_store(), doc_id, body.changes, body.branch, body.day)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if {"name", "controller"} & set(out["changed"]):  # the players' map letters names and colours realms
+        refresh_if_shown(_store(), body.branch, out["day"])
+    return out
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}

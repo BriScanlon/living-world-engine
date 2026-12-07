@@ -378,7 +378,17 @@ export interface PlaceDetail {
   travel?: Travel | null;
   /** The settlement's plan on Watabou's generators, linked as Azgaar does (towns, cities, villages) */
   town_plan?: TownPlan | null;
+  /** DM view: the fields the DM may edit (kind: text | int | bool | list | ref:<Type>|<Type>) and their values */
+  editable?: Record<string, string>;
+  fields?: Record<string, unknown>;
+  /** What it's tied to: a character's place and realm, a realm's seat, lands and members, an event's people */
+  links?: { label: string; id: string; name: string; note: string | null }[];
+  goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
+  summary?: string | null;
+  day?: number | null;
 }
+
+export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
 export interface Travel {
@@ -471,6 +481,10 @@ export const api = {
     ),
   place: (id: string, branch: string, day: number | null, view: AtlasView = "dm") =>
     req<PlaceDetail>(`/atlas/place/${id}?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}&view=${view}`),
+  editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
+    req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
+  names: (types: string[], branch: string, day: number | null) =>
+    req<NamedDoc[]>(`/world/names?types=${enc(types.join(","))}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   markParty: (body: { place: string; state: "visited" | "heard" | "unknown"; branch: string; day: number | null }) =>
     req<{ place: string; state: string; day: number; changed: boolean; table_refreshed: boolean }>("/party/knowledge", json(body)),
   partyMapUrl: (branch: string, day: number | null, style?: PartyMapStyle) =>
