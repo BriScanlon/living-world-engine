@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import logging
 import random
-import threading
 import time
 import uuid
 from collections import Counter, defaultdict
@@ -23,10 +22,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import auth
 from atlas.azgaar import AzgaarWorld
 from atlas.sample_world import SYLLABLES, generate
 from atlas.service import atlas_root, build_tiles
 from config import get_settings
+from graph import access
 from graph import builders as b
 from graph.schema import slugify, stable_uid
 from graph.store import GraphStore, get_store
@@ -80,7 +81,7 @@ def start_build(answers: dict[str, Any]) -> WizardJob:
             job.error = f"{type(e).__name__}: {e}"
             job.emit("error", "error", job.error)
 
-    threading.Thread(target=work, daemon=True, name=f"wizard-{job.id}").start()
+    auth.spawn(work, f"wizard-{job.id}")  # as whoever started it: their homebrew, their new world
     return job
 
 
@@ -156,6 +157,8 @@ def _build_world(answers: dict[str, Any], emit: Callable[..., None] | None, hb_e
     db = ("campaign_" + slug.replace("-", "_"))[:60]
     root_store = get_store()
     root_store.create_campaign(db, name)
+    if auth.multi_user():
+        access.set_owner(db, auth.current())
     store = GraphStore(root_store.s, db)
     summary: dict[str, Any] = {"campaign": db, "name": name, "seed": seed, "atlas": slug, "steps": {}}
     if hb_entries:

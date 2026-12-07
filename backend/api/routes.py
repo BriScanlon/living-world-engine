@@ -39,6 +39,11 @@ def _err(e: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(e))
 
 
+def _same_campaign(run, store) -> bool:
+    """A run belongs to this campaign (runs from before campaigns were recorded count as the default one's)."""
+    return (run.campaign or get_settings().terminusdb_db) == store.db
+
+
 # =========================================================================== health / meta
 @router.get("/health")
 def health() -> dict[str, Any]:
@@ -49,7 +54,8 @@ def health() -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001
         tdb = {"ok": False, "error": str(e)}
     return {"status": "ok", "terminusdb": tdb, "mock_llm": s.mock_llm, "campaign": _store().db,
-            "default_campaign": s.terminusdb_db,
+            "default_campaign": s.terminusdb_db, "vtt_public_url": s.vtt_public_url or None,
+            "fmg_public_url": s.fmg_public_url or None,
             "llm_model": None if s.mock_llm else s.llm_model, "database": s.terminusdb_db,
             "docling": documents.docling_available(), "whisper": audio.whisper_available()}
 
@@ -101,7 +107,7 @@ def branches() -> list[dict[str, Any]]:
             if doc:
                 info["run"] = {k: doc.get(k) for k in ("session_number", "start_day", "end_day", "created_at",
                                                        "status", "mock_llm", "base_commit", "summary")}
-        live = next((r for r in registry.all() if to_branch_id(r.branch) == b["id"]), None)
+        live = next((r for r in registry.all() if to_branch_id(r.branch) == b["id"] and _same_campaign(r, store)), None)
         if live:
             info["live"] = {"id": live.id, "status": live.status}
         out.append(info)
@@ -167,7 +173,8 @@ def rerun(name: str) -> dict[str, Any]:
     _not_while_running(name, "re-run")
     store = _store()
     run = load_run(WorldView(store.all_documents(name)), name)
-    live = next((r for r in registry.all() if to_branch_id(r.branch) == to_branch_id(name)), None)
+    live = next((r for r in registry.all() if to_branch_id(r.branch) == to_branch_id(name) and _same_campaign(r, store)),
+                None)
     if run and run["report"].get("request"):
         req = ForecastRequest(**run["report"]["request"])
     elif live:
@@ -235,6 +242,38 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
     return w.agent_context(agent_id)
 
 
+@router.get("/world/names")
+def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[dict[str, Any]]:
+    """Everything of some types active on ``day`` (comma-separated), by name: the choices for an edit form."""
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
+                    "kind": d.get("location_type") or d.get("role")} for d in w.of_type(*types.split(","))),
+                  key=lambda d: d["name"].lower())
+
+
+class EditBody(BaseModel):
+    changes: dict[str, Any]
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/edit/{doc_id:path}")
+def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
+    """The DM's edit of anything in the world (fields in place; a new holder from ``day``)."""
+    from atlas.party_map import refresh_if_shown
+    from graph.edit import edit
+    try:
+        out = edit(_store(), doc_id, body.changes, body.branch, body.day)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if {"name", "controller"} & set(out["changed"]):  # the players' map letters names and colours realms
+        refresh_if_shown(_store(), body.branch, out["day"])
+    return out
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
@@ -293,6 +332,42 @@ class LocalMapBody(BaseModel):
     description: str | None = None
     style: str = ""
     animate: bool = False
+
+
+class LocalPlanBody(BaseModel):
+    lon: float
+    lat: float
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True
+
+
+@router.post("/atlas/local-plan")
+def atlas_local_plan(body: LocalPlanBody) -> dict[str, Any]:
+    """Save the plan of the town or village under a spot (Watabou's generators) to the VTT library, and the table;
+    poll /vtt/jobs/{job}/collect to link it to the place."""
+    from atlas.local import plan_here
+    from vtt_link import client
+    try:
+        return plan_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/atlas/village-plan")
+def atlas_village_plan(name: str, kind: str, lon: float, lat: float) -> dict[str, Any]:
+    """The plan link of a village dot on the globe (the same one its saved plan will have)."""
+    from atlas import townplan
+    from atlas.local import _atlas_dir
+    from atlas.service import plan_slug
+    w = WorldView(_store().all_documents(MAIN))
+    slug = plan_slug(w) or ""
+    plan = townplan.plan(townplan.village_doc(name, kind, lon, lat, slug), _atlas_dir(w), slug)
+    if not plan:
+        raise HTTPException(404, "No plan")
+    return plan
 
 
 @router.post("/atlas/local-map")
@@ -377,6 +452,29 @@ def atlas_file(slug: str, name: str) -> FileResponse:
         raise HTTPException(404, "Not built")
     media = "application/geo+json" if name.endswith(".geojson") else "application/vnd.pmtiles"
     return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.get("/atlas/files/{slug}/towns/{name}")
+def atlas_town_file(slug: str, name: str) -> FileResponse:
+    """A town's saved plan at true scale (atlas.townmap)."""
+    from atlas.townmap import town_dir
+    if not slug.replace("-", "").isalnum() or not name.endswith(".geojson") or \
+            not name.removesuffix(".geojson").replace("-", "").isalnum():
+        raise HTTPException(404, "Unknown town plan")
+    path = town_dir(atlas_path(slug)) / name
+    if not path.exists():
+        raise HTTPException(404, "No plan on the globe for that town")
+    return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.post("/places/{place_id:path}/plan-on-globe")
+def place_plan_on_globe(place_id: str, branch: str = MAIN) -> dict[str, Any]:
+    """Draw the town's saved plan on the globe again (from the geometry saved with it)."""
+    from vtt_link.session import plan_on_globe
+    placed = plan_on_globe(_store(), place_id, branch)
+    if not placed:
+        raise HTTPException(404, "That town's saved plan has no geometry: save the plan again")
+    return placed
 
 
 @router.get("/atlas/files/{slug}/outer/{name}")
@@ -559,6 +657,101 @@ def place_paint_map(place_id: str, body: PaintMapBody) -> dict[str, Any]:
         raise HTTPException(404, str(e)) from e
 
 
+class ReplaceBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    dry_run: bool = True  # first say what would end
+
+
+@router.post("/places/{place_id:path}/replace-generated")
+def place_replace_generated(place_id: str, body: ReplaceBody) -> dict[str, Any]:
+    """End what the New World wizard invented at this place (its districts, notables, factions based there, their
+    goals and rumors), so the DM's own lore stands alone. With dry_run, only list it."""
+    from graph.lore import replace_generated
+    try:
+        return replace_generated(_store(), place_id, branch=body.branch, day=body.day, dry_run=body.dry_run)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class TownPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True  # put it on the table as soon as it's saved
+
+
+@router.post("/places/{place_id:path}/town-plan")
+def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
+    """Save this settlement's town plan (Watabou's generators) to the VTT library and link it to the place; poll
+    /vtt/jobs/{job}/collect like a painting."""
+    from vtt_link import client
+    from vtt_link.session import save_town_plan
+    try:
+        return save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class OwnPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    layout: str | None = None  # grown | planned | grid (atlas.citygen.plan.LAYOUTS)
+    push: bool = False
+
+
+@router.post("/places/{place_id:path}/own-plan")
+def place_own_plan(place_id: str, body: OwnPlanBody) -> dict[str, Any]:
+    """Draw this town with our own city generator where it is on the atlas, save it to the VTT library as its town
+    plan and lay it on the globe; poll /own-plans/{job}."""
+    from vtt_link.session import draw_own_plan
+    try:
+        return draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/own-plans/{job_id}")
+def own_plan_status(job_id: str) -> dict[str, Any]:
+    from vtt_link.session import own_plan_job
+    job = own_plan_job(job_id)
+    if job is None:
+        raise HTTPException(404, "No such plan being drawn (the server may have restarted)")
+    return job
+
+
+@router.get("/places/{place_id:path}/plan-pins")
+def place_plan_pins(place_id: str, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """The town's saved plan (bare, for placing pins) and its places with their pins on it."""
+    from vtt_link.session import plan_pins
+    try:
+        return plan_pins(_store(), place_id, branch, day)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class PlanPinsBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    pins: dict[str, list[float] | None]  # place id -> [x, y] as fractions of the plan, or None to unpin
+
+
+@router.post("/places/{place_id:path}/plan-pins")
+def place_set_plan_pins(place_id: str, body: PlanPinsBody) -> dict[str, Any]:
+    """Pin the town's places on its plan and redraw the saved plan's pins and key (the table follows)."""
+    from vtt_link import client
+    from vtt_link.session import set_plan_pins
+    if any(xy is not None and len(xy) != 2 for xy in body.pins.values()):
+        raise HTTPException(400, "A pin is [x, y]")
+    try:
+        return set_plan_pins(_store(), place_id, body.pins, body.branch, body.day)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 @router.get("/vtt/jobs/{job_id}/collect")
 def vtt_collect(job_id: str) -> dict[str, Any]:
     """A paint job's progress; once it's done, its map is linked to the place from the day it was painted for."""
@@ -603,7 +796,21 @@ def vtt_session_log() -> dict[str, Any]:
 # =========================================================================== campaigns (one database per world)
 @router.get("/campaigns")
 def campaigns() -> list[dict[str, Any]]:
-    return _store().list_campaigns()
+    """The campaigns this user may open, with who owns each, who it's shared with and what they may do with it."""
+    import auth
+    from graph import access
+    user, store = auth.current(), _store()
+    out = []
+    for c in store.list_campaigns():
+        role = access.role(user, c["id"])
+        if role is None:
+            continue
+        e = access.entry(c["id"])
+        out.append({**c, "active": c["id"] == store.db, "role": role, "owner": e.get("owner"),
+                    "shared": e.get("shared") or [], "writable": access.can_write(user, c["id"]),
+                    "manageable": access.can_manage(user, c["id"]) and c["id"] != access.demo_db(),
+                    "demo": c["id"] == access.demo_db()})
+    return sorted(out, key=lambda c: (not c["active"], c["role"] == "demo", c["label"].lower()))
 
 
 class CampaignBody(BaseModel):
@@ -620,23 +827,89 @@ def campaign_activate(body: CampaignBody) -> dict[str, Any]:
     return {"active": body.id}
 
 
+class CopyBody(BaseModel):
+    label: str = Field(default="", max_length=100)
+
+
+@router.post("/campaigns/{campaign_id}/copy")
+def campaign_copy(campaign_id: str, body: CopyBody | None = None) -> dict[str, Any]:
+    """Make the signed-in user their own copy of a world they can open (history included), and open it."""
+    import uuid as _uuid
+
+    import auth
+    from graph import access
+    from graph.store import set_active_campaign
+    user = auth.current()
+    if not access.can_read(user, campaign_id):
+        raise HTTPException(404, f"No campaign called {campaign_id}")
+    src = next((c for c in _store().list_campaigns() if c["id"] == campaign_id), None)
+    if not src:
+        raise HTTPException(404, f"No campaign called {campaign_id}")
+    base = "Greywater demo" if campaign_id == access.demo_db() else src["label"]
+    label = ((body.label if body else "") or f"{base} ({user.label})").strip()
+    db = f"campaign_{user.slug}_{_uuid.uuid4().hex[:6]}"[:62]
+    try:
+        _store().clone_campaign(campaign_id, db, label)
+    except GraphStoreError as e:
+        raise _err(e) from e
+    if auth.multi_user():
+        access.set_owner(db, user)
+    set_active_campaign(db)
+    return {"id": db, "label": label, "active": db}
+
+
+class ShareBody(BaseModel):
+    users: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.put("/campaigns/{campaign_id}/share")
+def campaign_share(campaign_id: str, body: ShareBody) -> dict[str, Any]:
+    """Who else may open and change this world (co-DMs). Only its owner or an admin can change it."""
+    import auth
+    from graph import access
+    if campaign_id == access.demo_db() or not access.can_manage(auth.current(), campaign_id):
+        raise HTTPException(403, "Only the world's owner can share it")
+    return {"id": campaign_id, "shared": access.set_shared(campaign_id, body.users)}
+
+
 @router.delete("/campaigns/{campaign_id}")
 def campaign_delete(campaign_id: str) -> dict[str, Any]:
+    import auth
+    from graph import access
     store = _store()
+    if not access.can_manage(auth.current(), campaign_id):
+        raise HTTPException(403, "Only the world's owner can delete it")
     if campaign_id == store.db:
         raise HTTPException(400, "Switch to another campaign before deleting this one")
     try:
         store.delete_campaign(campaign_id)
     except GraphStoreError as e:
         raise _err(e) from e
+    if auth.multi_user():
+        access.forget(campaign_id)
     return {"deleted": campaign_id}
+
+
+# =========================================================================== users
+@router.get("/me")
+def me() -> dict[str, Any]:
+    import auth
+    u = auth.current()
+    return {"name": u.name, "display": u.label, "admin": u.admin, "multi_user": auth.multi_user()}
+
+
+@router.get("/users")
+def users() -> list[dict[str, Any]]:
+    """People who have signed in, to share worlds with."""
+    from graph import access
+    return access.known_users()
 
 
 # =========================================================================== new-world wizard
 @router.get("/wizard/spec")
 def wizard_spec() -> dict[str, Any]:
     from wizard.spec import spec
-    return {**spec(), "fmg_port": get_settings().fmg_port}
+    return {**spec(), "fmg_port": get_settings().fmg_port, "fmg_url": get_settings().fmg_public_url or None}
 
 
 @router.post("/wizard/upload")
@@ -781,22 +1054,37 @@ def create_forecast(req: ForecastRequest) -> dict[str, Any]:
     return {"run_id": run.id, "branch": run.branch}
 
 
+def _run_visible(run, write: bool = False) -> bool:
+    """Runs belong to campaigns: only people who may open (or change) a run's campaign see (or resume) it."""
+    import auth
+    from graph import access
+    campaign = run.campaign or get_settings().terminusdb_db
+    user = auth.current()
+    return access.can_write(user, campaign) if write else access.can_read(user, campaign)
+
+
+def _run_or_404(run_id: str, write: bool = False):
+    run = registry.get(run_id)
+    if not run or not _run_visible(run, write):
+        raise HTTPException(404, "Unknown run")
+    return run
+
+
 @router.get("/forecasts")
 def list_forecasts() -> list[dict[str, Any]]:
-    return [r.summary() for r in registry.all()]
+    return [r.summary() for r in registry.all() if _run_visible(r)]
 
 
 @router.get("/forecasts/{run_id}")
 def get_forecast(run_id: str) -> dict[str, Any]:
-    run = registry.get(run_id)
-    if not run:
-        raise HTTPException(404, "Unknown run")
+    run = _run_or_404(run_id)
     return {**run.summary(), "events": run.events, "result": run.result}
 
 
 @router.post("/forecasts/{run_id}/resume")
 def resume_run(run_id: str) -> dict[str, Any]:
     """Continue an interrupted (backend restarted) or failed run from its last checkpoint."""
+    _run_or_404(run_id, write=True)
     try:
         run = resume_forecast(run_id)
     except KeyError as e:
@@ -809,9 +1097,7 @@ def resume_run(run_id: str) -> dict[str, Any]:
 @router.get("/forecasts/{run_id}/events")
 async def forecast_events(run_id: str) -> StreamingResponse:
     """Server-sent events: live LangGraph step progress."""
-    run = registry.get(run_id)
-    if not run:
-        raise HTTPException(404, "Unknown run")
+    run = _run_or_404(run_id)
 
     async def gen():
         sent = 0

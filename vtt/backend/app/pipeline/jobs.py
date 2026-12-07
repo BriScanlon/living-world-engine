@@ -116,6 +116,10 @@ class JobManager:
                 self.db, name=p["name"], description=p["description"], report=report, pack=None,
                 out_dir=settings.maps_dir / "tokens", tags=p.get("tags") or None,
             )
+        elif job["kind"] == "plan":  # a town plan from Watabou's generators (world engine)
+            from . import plans
+            asset = await plans.save_plan(self.db, url=p["url"], title=p.get("title") or "Town plan",
+                                          tags=p.get("tags") or None, report=report, legend=p.get("legend"))
         elif job["kind"] == "animate":
             asset = await flows.animate_image(
                 self.db, image_path=Path(p["path"]), report=report, source=p.get("source", "inbox"),

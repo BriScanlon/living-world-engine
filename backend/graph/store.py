@@ -6,6 +6,7 @@ TerminusDB branch ids may not contain "/", so the *display* name
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 from typing import Any, Iterable
@@ -93,6 +94,23 @@ class GraphStore:
         self._root().create_database(db, team=self.team, label=label[:100],
                                      description=f"{CAMPAIGN_MARKER} graph: {label}"[:250])
         target.apply_schema()
+
+    def clone_campaign(self, source: str, db: str, label: str) -> None:
+        """A new campaign that starts as a full copy of another, history and branches included (TerminusDB clones
+        it from itself over HTTP)."""
+        if not _valid_db_name(db) or not _valid_db_name(source):
+            raise GraphStoreError(f"Invalid campaign id: {db}")
+        if GraphStore(self.s, db).db_exists():
+            raise GraphStoreError(f"Campaign {db} already exists")
+        import base64
+        remote = base64.b64encode(f"{self.s.terminusdb_user}:{self.s.terminusdb_pass}".encode()).decode()
+        # The server fetches from itself, so it is addressed from inside its own container
+        r = requests.post(self._api(f"clone/{self.team}/{db}"), auth=self._http_auth, timeout=600,
+                          headers={"Authorization-Remote": f"Basic {remote}"},
+                          json={"remote_url": f"http://127.0.0.1:6363/{self.team}/{source}", "label": label[:100],
+                                "comment": f"{CAMPAIGN_MARKER} graph: {label}"[:250]})
+        if r.status_code >= 400:
+            raise GraphStoreError(f"Could not copy {source}: {r.text[:300]}")
 
     def delete_campaign(self, db: str) -> None:
         if db == self.s.terminusdb_db:
@@ -362,6 +380,9 @@ def _schema_eq(a: dict, b: dict) -> bool:
 
 
 _store: GraphStore | None = None
+# Multi-user mode: the store for the campaign the signed-in user has open, set per request (see main.py)
+_request_store: contextvars.ContextVar[GraphStore | None] = contextvars.ContextVar("lwe_store", default=None)
+_by_db: dict[str, GraphStore] = {}
 
 
 def _active_file():
@@ -369,8 +390,28 @@ def _active_file():
     return Path(get_settings().atlas_dir).parent / "active_campaign.txt"
 
 
+def store_for(db: str) -> GraphStore:
+    """A store for one campaign, shared by every request on it (so its TerminusDB connection is reused)."""
+    with GraphStore._lock:
+        if db not in _by_db:
+            _by_db[db] = GraphStore(db=db)
+        return _by_db[db]
+
+
+def use_for_request(store: GraphStore | None) -> contextvars.Token:
+    return _request_store.set(store)
+
+
+def reset_request(token: contextvars.Token) -> None:
+    _request_store.reset(token)
+
+
 def get_store() -> GraphStore:
-    """The process-wide store, pointed at the active campaign (remembered across restarts)."""
+    """The store for the active campaign: the signed-in user's in multi-user mode, else the process-wide one
+    (remembered across restarts)."""
+    scoped = _request_store.get()
+    if scoped is not None:
+        return scoped
     global _store
     if _store is None:
         _store = GraphStore()
@@ -384,9 +425,18 @@ def get_store() -> GraphStore:
 
 
 def set_active_campaign(db: str) -> None:
-    store = get_store()
-    if not GraphStore(store.s, db).db_exists():
+    import auth
+    from graph import access
+    if not GraphStore(get_settings(), db).db_exists():
         raise GraphStoreError(f"No campaign called {db}")
+    if auth.multi_user():
+        user = auth.current()
+        if not access.can_read(user, db):
+            raise GraphStoreError(f"No campaign called {db}")
+        access.set_active(user, db)
+        _request_store.set(store_for(db))
+        return
+    store = get_store()
     store.use(db)
     try:
         _active_file().parent.mkdir(parents=True, exist_ok=True)

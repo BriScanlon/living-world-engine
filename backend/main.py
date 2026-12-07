@@ -6,13 +6,18 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
 
+import auth
 from api.routes import router
 from atlas.service import bootstrap_sample
 from config import get_settings
+from graph import access
 from graph.seed import seed
-from graph.store import get_store
+from graph.store import get_store, reset_request, store_for, use_for_request
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -20,7 +25,8 @@ log = logging.getLogger("lwe")
 
 
 def _bootstrap() -> None:
-    store = get_store()
+    # multi-user: there is no process-wide active campaign, so keep the shared demo ready
+    store = store_for(settings.terminusdb_db) if auth.multi_user() else get_store()
     for attempt in range(30):
         try:
             store.ping()
@@ -29,6 +35,13 @@ def _bootstrap() -> None:
             log.info("Waiting for TerminusDB at %s (%s)…", settings.terminusdb_url, attempt + 1)
             time.sleep(2)
     created = store.ensure_database()
+    if auth.multi_user():  # every user's world gets new schema fields too, not just the shared demo
+        for c in store.list_campaigns():
+            if c["id"] != store.db:
+                try:
+                    store_for(c["id"]).apply_schema()
+                except Exception:  # noqa: BLE001 - one odd world mustn't stop the server starting
+                    log.warning("Couldn't update the schema of %s", c["id"], exc_info=True)
     if store.db != settings.terminusdb_db:  # a wizard-made campaign: only keep its schema current
         log.info("Active campaign: %s", store.db)
         _warm_parchment(store)
@@ -63,8 +76,54 @@ async def lifespan(_: FastAPI):
     yield
 
 
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Changes that check their own permissions (or only touch the user's own things), so a read-only world allows them
+OWN_CHECKS = ("/api/campaigns", "/api/wizard/", "/api/homebrew", "/api/srd", "/api/ingest/transcribe")
+
+
+class UserMiddleware:
+    """Multi-user mode: who is asking, and the store for the campaign they have open, for the rest of the request.
+    A world they may only read (the demo) refuses changes. Pure ASGI, so the context reaches streaming responses."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or not auth.multi_user():
+            await self.app(scope, receive, send)
+            return
+        path, method = scope["path"], scope["method"]
+        try:
+            user = auth.from_headers(Headers(scope=scope))
+        except auth.AuthError as e:
+            if path == "/api/health":  # the container healthcheck has no user
+                await self.app(scope, receive, send)
+                return
+            await JSONResponse({"detail": str(e)}, 401)(scope, receive, send)
+            return
+        db = await run_in_threadpool(_open_for, user)
+        own_checks = path.startswith(OWN_CHECKS) and path != "/api/homebrew/copy-to-world"
+        if method not in SAFE_METHODS and not own_checks and not access.can_write(user, db):
+            await JSONResponse({"detail": "This world is read-only for you. Make your own copy to change it."},
+                               403)(scope, receive, send)
+            return
+        user_token = auth.set_current(user)
+        store_token = use_for_request(store_for(db))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_request(store_token)
+            auth.reset(user_token)
+
+
+def _open_for(user: auth.User) -> str:
+    access.touch(user)
+    return access.active_for(user)
+
+
 app = FastAPI(title="Living World Engine", version="0.1.0", lifespan=lifespan,
               description="Bi-temporal knowledge graph + multi-agent world simulator for tabletop RPGs.")
+app.add_middleware(UserMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)

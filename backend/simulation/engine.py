@@ -12,7 +12,6 @@ import json
 import logging
 import math
 import os
-import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from typing import Annotated, Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+import auth
 from atlas import travel
 from config import Settings, get_settings
 from graph import builders as b
@@ -668,8 +668,7 @@ def run_sync(run: Run, store: GraphStore | None = None, settings: Settings | Non
 def start_forecast(req: ForecastRequest) -> Run:
     store = get_store().bound()  # keep writing to this campaign even if the user switches
     run = registry.create(branch_name(req.session_number), req.model_dump(), campaign=store.db)
-    t = threading.Thread(target=lambda: _safe(run, store), name=f"forecast-{run.id}", daemon=True)
-    t.start()
+    auth.spawn(lambda: _safe(run, store), f"forecast-{run.id}")  # as whoever started it
     return run
 
 
@@ -678,8 +677,7 @@ def resume_forecast(run_id: str) -> Run:
     run = registry.claim(run_id)  # RunBusy if another live process has it; KeyError / ValueError otherwise
     base = get_store()
     store = GraphStore(base.s, run.campaign) if run.campaign else base.bound()
-    t = threading.Thread(target=lambda: _safe(run, store, resume=True), name=f"forecast-{run.id}", daemon=True)
-    t.start()
+    auth.spawn(lambda: _safe(run, store, resume=True), f"forecast-{run.id}")
     return run
 
 

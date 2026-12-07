@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from graph.store import GraphStore
 from vtt_link import client
 from vtt_link.scene import _world, link_map
 
+log = logging.getLogger(__name__)
 TAG = "lwe:"  # tags on VTT assets: "lwe:<doc id>", plus "lwe-day:<n>" and "lwe-branch:<name>" on maps
 RECENT_DAYS = 30
 
@@ -97,9 +99,166 @@ def collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     if existing:
         out["linked"] = {"map": existing["@id"], "place": place_id, "day": existing.get("in_world_start")}
         return out
-    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day)
+    kind = _tag(tags, "lwe-kind:") or "battle"
+    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day, kind=kind)
     out["linked"] = {**linked, "day": day}
+    if kind == "town":
+        out["globe"] = plan_on_globe(store, place_id, branch)
     return out
+
+
+def plan_on_globe(store: GraphStore, place_id: str, branch: str = "main") -> dict[str, Any] | None:
+    """Draw the town's saved plan on the globe at true scale from the geometry the VTT exported with it (none for
+    village plans, or a plan saved before geometry was kept). Returns how it was placed, or None."""
+    from atlas import townmap
+    from atlas.service import atlas_path, plan_slug
+    w = _world(store, branch, None)
+    saved = _saved_plan(w, place_id)
+    slug = plan_slug(w)
+    place = w.get(place_id)
+    if not saved or not slug or not place:
+        return None
+    try:
+        geometry = client.media(f"maps/plans/{saved['vtt_map_id']}.json").json()
+    except (client.VTTError, ValueError):
+        return None
+    return townmap.place_on_globe(atlas_path(slug), place, geometry)
+
+
+# --------------------------------------------------------------------------- town plans
+def save_town_plan(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None,
+                   push: bool = False) -> dict[str, Any]:
+    """Have the VTT render this settlement's town plan into its library (optionally onto the table); poll
+    :func:`collect` to link it to the place as its town map from that day."""
+    from atlas.service import place_detail
+    w = _world(store, branch, day)
+    detail = place_detail(store, place_id, branch, w.day)
+    plan = (detail or {}).get("town_plan")
+    if not plan:
+        raise ValueError(f"{place_id} has no town plan")
+    what = "Village plan" if plan["generator"] == "village" else "Town plan"
+    from atlas.service import plan_key
+    tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town"]
+    job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push,
+                           legend={"title": detail["name"], "places": plan_key(w, place_id, link=plan["link"])})
+    return {"job": job["id"], "plan": plan}
+
+
+_own_jobs: dict[str, dict[str, Any]] = {}  # our own plans being drawn (in this process): id -> status
+
+
+def draw_own_plan(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None,
+                  layout: str | None = None, push: bool = False) -> dict[str, Any]:
+    """Lay out this town with our own city generator (atlas.citygen) where it is on the atlas, from what the world
+    says about it, draw it, add it to the VTT library as the town's plan from ``day`` and lay it on the globe.
+    Runs in the background: poll :func:`own_plan_job`."""
+    import uuid
+
+    import auth
+    from atlas.service import atlas_path, plan_slug
+    w = _world(store, branch, day)
+    place = w.get(place_id)
+    if not place or place["@type"] != "Location" or place.get("lon") is None:
+        raise ValueError(f"{place_id} isn't a place on the map")
+    slug = plan_slug(w)
+    if not slug:
+        raise ValueError("This world has no atlas to lay the town out on")
+    job_id = uuid.uuid4().hex[:12]
+    job = _own_jobs[job_id] = {"job": job_id, "status": "running", "message": "Laying out the streets…",
+                               "error": None, "linked": None, "globe": None, "spec": None}
+
+    def run() -> None:
+        try:
+            from atlas.citygen.plan import generate
+            from atlas.citygen.render import render
+            from atlas.citygen.site import from_atlas
+            from atlas.citygen.world import spec_for
+            from atlas.service import plan_key
+            site = from_atlas(atlas_path(slug), place["lon"], place["lat"])
+            from atlas.citygen.site import REACH_M
+            coastal = site.land.area < 0.995 * (2 * REACH_M) ** 2  # sea somewhere in its surroundings
+            spec = spec_for(w, place_id, layout=layout, world_seed=slug, coastal=coastal)
+            job["spec"] = {"population": spec.population, "layout": spec.layout, "walls": spec.walls,
+                           "wharves": spec.wharves, "landmarks": spec.landmarks, "districts": spec.district_names}
+            plan = generate(site, spec)
+            job["message"] = "Drawing the plan…"
+            png = render(plan, title=place["name"])
+            job["message"] = "Saving it to the tabletop…"
+            tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town",
+                    f"lwe-layout:{spec.layout}"]
+            asset = client.upload_plan(png, plan, title=f"{place['name']}: town plan", tags=tags, push=push,
+                                       legend={"title": place["name"], "places": plan_key(w, place_id)},
+                                       description=f"{place['name']}, drawn by the world engine ({spec.layout} streets)")
+            job["linked"] = link_map(store, place_id, asset["id"], branch=branch, day=w.day, kind="town")
+            job["message"] = "Laying it on the globe…"
+            job["globe"] = plan_on_globe(store, place_id, branch)
+            job.update(status="done", message="Done")
+        except Exception as e:  # noqa: BLE001 - reported to the DM through the job
+            log.exception("Own town plan of %s failed", place_id)
+            job.update(status="failed", error=str(e), message=None)
+
+    auth.spawn(run, f"own-plan-{job_id}")
+    return {"job": job_id}
+
+
+def own_plan_job(job_id: str) -> dict[str, Any] | None:
+    return _own_jobs.get(job_id)
+
+
+def _saved_plan(w, place_id: str) -> dict[str, Any] | None:
+    """The place's current town plan in the VTT library (the newest linked map of kind "town")."""
+    maps = [m for m in w.of_type("Map") if m.get("place") == place_id and m.get("kind") == "town"]
+    return max(maps, key=lambda m: m.get("in_world_start") or 0) if maps else None
+
+
+def plan_pins(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None) -> dict[str, Any]:
+    """What the pin editor needs: the saved plan's bare picture (no pins, no key) and the town's places with their
+    pins on this plan. ``bare`` is None until the plan is saved (or if it was saved before bare plans were kept)."""
+    from atlas.service import place_detail, plan_key
+    w = _world(store, branch, day)
+    detail = place_detail(store, place_id, branch, w.day)
+    plan = (detail or {}).get("town_plan")
+    if not plan:
+        raise ValueError(f"{place_id} has no town plan")
+    saved = _saved_plan(w, place_id)
+    return {"place": place_id, "name": detail["name"], "link": plan["link"],
+            "map": saved["vtt_map_id"] if saved else None,
+            "bare": f"/api/vtt/media/maps/plans/{saved['vtt_map_id']}.png" if saved else None,
+            "places": plan_key(w, place_id, link=plan["link"])}
+
+
+def set_plan_pins(store: GraphStore, place_id: str, pins: dict[str, list[float] | None], branch: str = "main",
+                  day: int | None = None) -> dict[str, Any]:
+    """Pin places on their town's plan (``{place id: [x, y] fractions, or None to unpin}``) and redraw the saved
+    plan's pins and key. A plan saved before bare plans were kept is rendered again (returns a ``job``)."""
+    from atlas.service import plan_tag
+    info = plan_pins(store, place_id, branch, day)
+    w = _world(store, branch, day)
+    allowed = {p["id"] for p in info["places"]}
+    tag, docs = plan_tag(info["link"]), []
+    for pid, xy in pins.items():
+        if pid not in allowed:
+            raise ValueError(f"{pid} isn't in {info['name']}")
+        d = dict(w.all[pid])
+        if xy is None:
+            d.pop("plan_pin", None)
+        else:
+            x, y = (min(1.0, max(0.0, float(v))) for v in xy)
+            d["plan_pin"] = f"{tag}:{x:.4f},{y:.4f}"
+        docs.append(d)
+    if docs:  # where a place is drawn isn't an in-world change: the docs are updated as they are
+        store.upsert(docs, branch, f"[atlas] {info['name']}: places pinned on its town plan")
+    info = plan_pins(store, place_id, branch, day)
+    if not info["map"]:
+        return {**info, "asset": None, "job": None}
+    try:
+        asset = client.rekey_plan(info["map"], {"title": info["name"], "places": info["places"]})["asset"]
+        return {**info, "asset": asset, "job": None}
+    except client.VTTError as e:
+        if "409" not in str(e):
+            raise
+    job = save_town_plan(store, place_id, branch, day)  # an older plan without its bare copy: draw it afresh
+    return {**info, "asset": None, "job": job["job"]}
 
 
 # --------------------------------------------------------------------------- portrait tokens

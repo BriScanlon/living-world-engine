@@ -74,6 +74,16 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in
   `<data>/active_campaign.txt`; use `graph.store.get_store()` in request code. The Greywater demo is `living_world`.
+- **Multi-user** (`AUTH_MODE=header`, `docker-compose.multiuser.yml`): `auth.py` reads the user from the proxy's
+  headers (`X-authentik-username`, groups; `X-LWE-Proxy-Key` must match `AUTH_PROXY_SECRET`); `main.UserMiddleware`
+  (pure ASGI) sets `auth.current()` and a per-request store (`store_for(access.active_for(user))`), so `get_store()`
+  is the user's open world, and refuses non-GETs on a world they can't write (except `OWN_CHECKS` routes, which check
+  for themselves). `graph/access.py` (`access.json`): owner / shared / admin / demo (read-only) / none. Start threads
+  for long jobs with `auth.spawn` (copies the context: same user, same world), never bare `threading.Thread`, if they
+  call `get_store()`, `homebrew.library()` (per user: `homebrew_library_<user>`) or the VTT. `vtt_link.client` sends
+  `X-LWE-Table` + `X-LWE-Engine-Key`; the VTT gateway (`vtt/backend/gateway`) runs one `app.main` process per user
+  (`/data/tables/<user>`) and a no-sign-in screen listener (:8001, `/join/<key>` cookie, table role only).
+  `AUTH_MODE=none` = one admin `local`: single-DM behaviour, no `access.json`.
 - **Writes** go through `store.upsert(docs, branch, message)`; commit messages are prefixed (`[forecast]`,
   `[vtt]`, `[party]`, `[atlas]`, `[setup]`). Ids are deterministic: `graph.schema.stable_uid(prefix, *parts)` and
   `graph.schema.doc_id(type, uid)` (`"Location/the-drowned-lantern"`).
@@ -120,7 +130,7 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `party_map.draw_world` (shared with the party map) with a `MercatorTile` projection, `SS=4` at 1024 px then scaled to
   512 (served as 256 css px); seamless because `cell_px` is fixed per zoom, `wobble=False`, `budget` unlimited and
   `keep` = tile + a band both neighbours draw. Cache `<atlas>/<slug>/parchment/<VERSION>/<style>/z/x/y.webp` (written whole: `.part` + `os.replace`), removed by
-  `import_world`. Frontend: raster source `parchment` (z3-11) above `biomes`, toggled by `look`; it hides biomes,
+  `import_world`. Frontend: raster source `parchment` (z3-15) above `biomes`, toggled by `look`; it hides biomes,
   rivers, roads and sea lanes and recolours `label-*` to ink. `waters.geojson` is served and lettered (`label-water`).
 - **Level of detail:** `party_map.closeness(places, proj)` = median town spacing / 40 base px; thresholds
   `SHOW_TOWN_NAMES` (0.75), `SHOW_TOWN_SYMBOLS` (0.5), `SHOW_PROVINCES`/`SHOW_BAYS` (0.6), `SHOW_LAKES` (0.75); terrain
@@ -151,6 +161,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
   pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
   middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
+- **Tile drawing speed:** tiles are drawn in `parchment_workers` (3) spawned processes (`_drawn`; a tile is pure
+  Python drawing, so threads took turns; 0 = inline, as in tests); a worker only looks for the outer world
+  (`_draw(start_outer=False)`), the server starts it. Close in, where a cell's square of candidate spots is wider than
+  `symbols.BLOCKS_FROM`, `symbols._block_spots` scatters them per `BLOCK_PX` block of the map (seeded by cell and block),
+  only for blocks in the frame (zoom 13 went from 2.9 s to 0.7 s a tile). From `PLANS_FROM` (12) a town with a plan on
+  the globe (`towns/*.geojson`) gets clear ground (`avoid_shapes`) and no symbol; `townmap.place_on_globe` drops the
+  cached tiles round it (`forget_plan_tiles`). Parchment `VERSION` v13, `MAX_ZOOM` 15.
 - **The rest of the world** (#74, `atlas/outer.py`): `generate_world` runs `sample_world.generate` (Voronoi) as a
   planet-sized region (`PLANET_KM` 360 x 160 deg, `CELL_KM` 100, `centre` = the region's longitude, `syllables` =
   `outer.SYLLABLES`, `province_km2`, `town_spacing_km`, `river_threshold` `RIVER_CELLS`, `edge_falloff` 0,
@@ -351,6 +368,12 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   max_towns=, mesh="voronoi")`): ~20k km2 provinces, towns a day or two apart. `generate(seed)` with no region is the
   old hex **planet** (coarse, India-sized provinces), kept only for older tests; its output must stay byte-identical.
 - `atlas_state(day=None)` means "max day on the branch", so ended facts drop out.
+- A new schema field reaches every user's world only through `main._bootstrap` (multi-user applies the schema to
+  every campaign at start-up); before that fix, writes of a new field to a user's world failed "Schema check failure".
+  Existing forecast branches keep the schema they were made with.
+- Town plans on the globe (`atlas/townmap.py`) depend on driving Watabou's in-canvas menu (`plans.MENU_*`, CSS px
+  from the top-right of a 1600 x 900 window): if Watabou moves it, saving still works (the picture), only the
+  geometry is missing. At 1.5x a 2430 px square, the software renderer drops the plan's sea.
 
 ## Conventions
 

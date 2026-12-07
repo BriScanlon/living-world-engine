@@ -218,3 +218,43 @@ def test_open_in_vtt_from_the_briefing(world, vtt):
     assert vtt.scenes[-1]["branch"] == br and vtt.scenes[-1]["day"] == 11
     assert not out["visited"] and len(world.all_documents(br)) == before  # a preview writes nothing
     world.delete_branch(br)
+
+
+def test_a_town_plan_links_beside_the_battle_map(world, vtt, monkeypatch):
+    """Saving a town plan (Watabou, rendered by the VTT) links it as the place's town map: it doesn't end the
+    place's battle map, and gets no footprint (its scale isn't the AI paintings')."""
+    from graph.world import WorldView
+    from vtt_link import client
+    from vtt_link.scene import footprints, link_map, maps_for
+    from vtt_link.session import collect, save_town_plan
+
+    saved = {}
+
+    def save_plan(url, *, title, tags=None, push=False, legend=None):
+        jid = f"job-{len(vtt.jobs)}"
+        saved.update(url=url, title=title, push=push)
+        vtt.jobs[jid] = {"id": jid, "kind": "plan", "status": "running", "input": {"url": url, "tags": tags or []},
+                         "result_asset_id": None}
+        return vtt.jobs[jid]
+
+    real_view = vtt.map_view
+    monkeypatch.setattr(client, "save_plan", save_plan)
+    monkeypatch.setattr(client, "map_view", lambda m: {"mode": "contain", "metresPerPx": 0.0148} if m.startswith("plan-") else real_view(m))
+
+    town = "Location/greywater"
+    link_map(world, town, "battle-docks", day=30)
+    out = save_town_plan(world, town, day=31, push=True)
+    assert saved["url"].startswith("https://watabou.github.io/") and saved["push"] is True
+    assert saved["title"].startswith("Greywater")
+    vtt.jobs[out["job"]].update(status="done", result_asset_id="plan-greywater")
+    linked = collect(world, out["job"])["linked"]
+    assert linked["day"] == 31 and linked["metres_per_px"] is None
+    maps = {m["vtt_map_id"]: m["kind"] for m in maps_for(world, town, day=31)}
+    assert maps == {"battle-docks": "battle", "plan-greywater": "town"}
+    fp = {f["vtt_map_id"] for f in footprints(WorldView(world.all_documents("main"), 31))}
+    assert "plan-greywater" not in fp and "battle-docks" in fp
+    try:
+        save_town_plan(world, "Location/the-drowned-lantern", day=31)
+        raise AssertionError("a tavern has no town plan")
+    except ValueError:
+        pass

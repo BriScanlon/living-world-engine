@@ -124,6 +124,7 @@ export function DmPage() {
               ⊞ Edit layout
             </Button>
           )}
+          <ScreenLink toast={toast} />
           <a href="/table" target="_blank" rel="noreferrer" className="text-sm text-amber-300 hover:text-amber-200">
             Open /table ↗
           </a>
@@ -190,6 +191,41 @@ function StatusPill({ ok, label }: { ok: boolean; label: string }) {
     <span className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-xs text-slate-300 ring-1 ring-white/10">
       <span className={`h-2 w-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-red-500 animate-pulse'}`} />
       {label}
+    </span>
+  )
+}
+
+/** Behind the multi-user gateway: the private link that opens this DM's table on the players' screen (no sign-in). */
+function ScreenLink({ toast }: { toast: ReturnType<typeof useTableSync>['toast'] }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/gateway/screen')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setUrl(d?.url ? new URL(d.url, location.href).href : null))
+      .catch(() => undefined)
+  }, [])
+  if (!url) return null
+  const copy = (u: string) =>
+    navigator.clipboard.writeText(u).then(
+      () => toast('Player screen link copied: open it on the table display', 'success'),
+      () => window.prompt('Player screen link (open it on the table display):', u),
+    )
+  const rotate = async () => {
+    if (!window.confirm('Make a new player screen link? Screens using the old link will stop showing your table.')) return
+    const r = await fetch('/gateway/screen/rotate', { method: 'POST' })
+    const d = await r.json()
+    const u = new URL(d.url, location.href).href
+    setUrl(u)
+    copy(u)
+  }
+  return (
+    <span className="flex items-center gap-1">
+      <Button variant="subtle" onClick={() => copy(url)} title="Copy the link that shows your table on the players' screen">
+        🔗 Player screen link
+      </Button>
+      <Button variant="subtle" onClick={rotate} title="Replace the link (old links stop working)">
+        ↻
+      </Button>
     </span>
   )
 }

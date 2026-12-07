@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
+import json
 import logging
 import shutil
 from pathlib import Path
@@ -181,6 +183,10 @@ async def delete_map(asset_id: str) -> dict:
         p = (settings.data_dir / rel).resolve()
         if settings.data_dir in p.parents and p.is_file():
             p.unlink(missing_ok=True)
+    if asset.get("source") == "plan":
+        from .pipeline.plans import bare_path, geometry_path
+        bare_path(asset_id).unlink(missing_ok=True)
+        geometry_path(asset_id).unlink(missing_ok=True)
     await svc.table.asset_deleted(asset_id)
     await svc.hub.broadcast({"type": "library_changed"}, role="dm")
     return {"ok": True}
@@ -308,6 +314,70 @@ async def upload(
     if push:
         await svc.table.push_map(asset)
     return {"queued": False, "asset": asset}
+
+
+class PlanRequest(BaseModel):
+    url: str = Field(min_length=10, max_length=2000)
+    title: str = Field(default="Town plan", max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    push: bool = False
+    legend: dict[str, Any] | None = None  # {"title", "places": [{"name", "kind", "faction"}]}: a key beside the plan
+
+
+@app.post("/api/plans")
+async def save_plan(body: PlanRequest) -> dict:
+    """Queue saving a town plan (a Watabou generator link) to the library; poll the job like a painting."""
+    from .pipeline import plans
+    try:
+        plans.check_url(body.url)
+    except plans.PlanError as e:
+        raise HTTPException(400, str(e)) from e
+    return await svc.jobs.submit("plan", body.model_dump())
+
+
+@app.post("/api/plans/upload")
+async def upload_plan(file: UploadFile = File(...), geometry: UploadFile | None = File(None),
+                      meta: str = Form("{}")) -> dict:
+    """A plan the engine drew itself (its own city generator): kept like a rendered one (bare picture, geometry,
+    key and pins). ``meta``: JSON ``{"title", "tags", "legend", "push", "description"}``."""
+    from PIL import Image
+
+    from .pipeline import plans
+    try:
+        m = json.loads(meta)
+        png = await file.read()
+        Image.open(io.BytesIO(png)).verify()
+        geo = json.loads(await geometry.read()) if geometry else None
+    except Exception as e:  # noqa: BLE001 - a bad upload is the caller's mistake
+        raise HTTPException(400, f"Not a plan: {e}") from e
+    asset = await asyncio.to_thread(
+        plans.store_plan, svc.db, png=png, geometry=geo, title=(m.get("title") or "Town plan")[:80],
+        tags=m.get("tags") or [], legend=m.get("legend"),
+        description=m.get("description") or "Town plan drawn by the world engine")
+    if m.get("push"):
+        await svc.table.push_map(asset)
+    await svc.hub.broadcast({"type": "library_changed"}, role="dm")
+    return asset
+
+
+class PlanKey(BaseModel):
+    legend: dict[str, Any] | None = None
+
+
+@app.post("/api/plans/{asset_id}/key")
+async def rekey_plan(asset_id: str, body: PlanKey) -> dict:
+    """Redraw a saved plan's key and pins (no new render); the table follows if the plan is on it."""
+    from .pipeline import plans
+    try:
+        asset = await asyncio.to_thread(plans.rekey, svc.db, asset_id, body.legend)
+    except KeyError as e:
+        raise HTTPException(404, "No such town plan") from e
+    except plans.PlanError as e:
+        raise HTTPException(409, str(e)) from e
+    if (svc.table.state.get("map") or {}).get("id") == asset_id:
+        await svc.table.push_map(asset)
+    await svc.hub.broadcast({"type": "library_changed"}, role="dm")
+    return {"asset": asset, "bare": f"/media/maps/plans/{asset_id}.png"}
 
 
 @app.get("/api/jobs")

@@ -6,13 +6,13 @@ inspected with the diff view and simply discarded by ingesting into a scratch br
 from __future__ import annotations
 
 import logging
-import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import auth
 from graph import builders as b
 from graph.schema import slugify
 from graph.store import GraphStore, get_store
@@ -296,5 +296,5 @@ def start_job(sources: list[Source], branch: str, day: int | None, store: GraphS
             job.status = "failed"
             job.error = f"{type(e).__name__}: {e}"
 
-    threading.Thread(target=work, daemon=True, name=f"ingest-{job.id}").start()
+    auth.spawn(work, f"ingest-{job.id}")  # as whoever started it
     return job

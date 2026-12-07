@@ -70,12 +70,30 @@ class Settings(BaseSettings):
     atlas_outer_world: bool = True
     parchment_warm_zoom: int = 8
     parchment_warm_tiles: int = 1500
+    # Processes drawing parchment tiles side by side (0 = in the request's own thread, one at a time)
+    parchment_workers: int = 3
 
     # Virtual tabletop (vtt/): where the world engine sends maps and scenes. Empty = not linked.
     vtt_url: str = ""
     # The self-hosted Azgaar Fantasy Map Generator's port (fmg/), linked from the wizard; empty = not running
     fmg_port: int | None = None
     vtt_timeout_seconds: float = 10.0
+    # Public addresses behind a reverse proxy (empty = this host with VTT_PORT / FMG_PORT), shown as links in the UI
+    vtt_public_url: str = ""
+    fmg_public_url: str = ""
+
+    # Users (multi-user mode). "none": one implicit admin, today's single-DM behaviour. "header": a reverse proxy
+    # (Traefik + authentik forward auth) signs people in and passes who they are in AUTH_USER_HEADER.
+    auth_mode: Literal["none", "header"] = "none"
+    auth_user_header: str = "X-authentik-username"
+    auth_name_header: str = "X-authentik-name"
+    auth_groups_header: str = "X-authentik-groups"  # "|"-separated, as authentik sends them
+    auth_admin_group: str = "Admin"
+    # When set, requests must carry it in X-LWE-Proxy-Key (the proxy adds it), so nothing that can reach the
+    # container directly can claim to be someone. Also sent to the VTT with the table to act on.
+    auth_proxy_secret: str = ""
+    # Multi-user: proves to the VTT gateway that a call naming a table (X-LWE-Table) comes from this engine
+    vtt_engine_key: str = ""
 
 
 @lru_cache

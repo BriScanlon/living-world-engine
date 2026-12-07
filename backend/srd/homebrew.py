@@ -168,17 +168,27 @@ def from_srd(srd_id: str) -> dict[str, Any]:
 _READY: set[str] = set()  # library databases already created / schema-checked by this process
 
 
+def library_db(settings: Settings | None = None) -> str:
+    """The library's database: HOMEBREW_DB, or in multi-user mode one per signed-in user."""
+    import auth
+    s = settings or get_settings()
+    if auth.multi_user(s):
+        return f"{s.homebrew_db}_{auth.current().slug}"[:62]
+    return s.homebrew_db
+
+
 def library(settings: Settings | None = None) -> GraphStore:
     """The homebrew library database (created with the schema on first use)."""
     s = settings or get_settings()
-    st = GraphStore(s, s.homebrew_db)
-    if s.homebrew_db not in _READY:
+    db = library_db(s)
+    st = GraphStore(s, db)
+    if db not in _READY:
         if not st.db_exists():
             # its own description, so the campaign list (which looks for the campaign marker) leaves it out
             st._root().create_database(st.db, team=st.team, label="Homebrew library",
                                        description="Living World Engine homebrew library")
         st.apply_schema()
-        _READY.add(s.homebrew_db)
+        _READY.add(db)
     return st
 
 
