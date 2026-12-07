@@ -42,8 +42,7 @@ def test_the_plan_turns_its_sea_to_face_the_atlas_sea_and_keeps_its_size():
     assert abs(w_km - 0.5) < 0.005 and abs(h_km - 0.5) < 0.005
     assert layer("district-label")[0]["properties"]["name"] == "The Docks"
     assert layer("roads")[0]["properties"]["width"] == 8
-    water = shape(layer("water")[0]["geometry"])                 # cut to a ring round the buildings
-    assert water.bounds[1] > LAT - 0.03
+    assert not layer("water")                                     # the atlas's sea is the sea
 
 
 def test_the_plan_slides_so_its_shore_meets_the_atlas_shore():
@@ -51,8 +50,25 @@ def test_the_plan_slides_so_its_shore_meets_the_atlas_shore():
     fc = townmap.build(plan(), lon=LON, lat=LAT, land=land)
     dx, dy = fc["properties"]["slide_m"]                          # the plan's shore is 300 m out: ~1.36 km more
     assert abs(dx) < 30 and -1420 < dy < -1300
-    water = shape([f for f in fc["features"] if f["properties"]["layer"] == "water"][0]["geometry"])
-    assert abs(water.bounds[3] - (LAT - 0.015)) < 0.0006        # its water starts where the atlas's sea does
+    walls = shape([f for f in fc["features"] if f["properties"]["layer"] == "walls"][0]["geometry"])
+    assert walls.bounds[1] > LAT - 0.015                          # the town stops at the shore
+
+
+def test_a_town_on_a_small_headland_stays_on_its_land():
+    """A town bigger than the knob of land it stands on: laid to put most of it on land, and nothing in the sea."""
+    town = plan()
+    blocks = [[[[x, y], [x + 40, y], [x + 40, y + 40], [x, y + 40], [x, y]]]
+              for x in range(-500, 300, 60) for y in range(-400, 400, 60)]  # 800 x 800 m of buildings
+    town["features"][3] = {"type": "MultiPolygon", "id": "buildings", "coordinates": blocks}
+    town["features"].append({"type": "MultiPolygon", "id": "fields", "coordinates": [
+        [[[-2000, -2000], [-600, -2000], [-600, 2000], [-2000, 2000], [-2000, -2000]]]]})
+    knob = Point(LON + 0.004, LAT).buffer(0.006)                 # ~1.1 km across, 350 m east of the dot; sea round it
+    fc = townmap.build(town, lon=LON, lat=LAT, land=prep(knob))
+    assert fc["properties"]["on_land"] > 0.6                     # the search found a better lie than the coast fit
+    edge = knob.buffer(2e-6)  # coordinates are kept to 1e-6 degrees
+    for f in fc["features"]:
+        if f["properties"]["layer"] in ("buildings", "fields", "greens", "squares", "districts", "walls", "roads"):
+            assert edge.contains(shape(f["geometry"])), f["properties"]["layer"]  # nothing off the land
 
 
 def test_inland_or_without_a_sea_it_stays_north_up():

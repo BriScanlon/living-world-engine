@@ -17,7 +17,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from shapely.geometry import Point, mapping, shape
+import numpy as np
+import shapely
+from shapely.geometry import Point, box, mapping, shape
 from shapely.ops import transform, unary_union
 
 log = logging.getLogger(__name__)
@@ -27,6 +29,9 @@ LINES = ("roads", "walls", "planks")
 M_PER_DEG_LAT = 110_574.0
 RING_KM = (0.8, 1.5, 2.5, 3.5, 5.0)  # where to look for the sea round the town
 MAX_SHIFT_M = 3000                   # the plan slides at most this far to meet the atlas's shore
+SEARCH_TURNS = range(-6, 7)          # then, if buildings still stand in the sea: turns of 15 degrees either way
+SEARCH_STEP_M, SEARCH_STEPS = 250, 6  # and slides on a 250 m grid up to 1.5 km
+SAMPLE_BUILDINGS = 600
 FRINGE_M = 900                       # water and fields are kept this far past the outermost building
 DECIMALS = 6                         # ~0.1 m
 
@@ -60,10 +65,59 @@ def _shore(is_water, heading: float, step: float = 25.0, limit: float = 6000.0) 
     return None
 
 
+def _land_geom(land):
+    """The land as a plain geometry (travel.land gives a prepared one)."""
+    return getattr(land, "context", land)
+
+
+def _building_samples(plan: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Up to SAMPLE_BUILDINGS building centres (metres), evenly through the town."""
+    pts = [p.centroid for g in _geoms(plan, "buildings") for p in getattr(shape(g), "geoms", [shape(g)])]
+    pts = pts[::max(1, len(pts) // SAMPLE_BUILDINGS)]
+    return np.array([p.x for p in pts]), np.array([p.y for p in pts])
+
+
+def on_land(plan: dict[str, Any], land, lon: float, lat: float, turn: float, dx: float, dy: float,
+            samples=None) -> float:
+    """The share of the plan's buildings that stand on the atlas's land when laid so."""
+    xs, ys = samples if samples is not None else _building_samples(plan)
+    if land is None or not len(xs):
+        return 1.0
+    c, s = math.cos(turn), math.sin(turn)
+    mpd_lon = M_PER_DEG_LAT * math.cos(math.radians(lat))
+    lons = lon + (xs * c - ys * s + dx) / mpd_lon
+    lats = lat + (xs * s + ys * c + dy) / M_PER_DEG_LAT
+    return float(shapely.contains_xy(_land_geom(land), lons, lats).mean())
+
+
 def fit(plan: dict[str, Any], land, lon: float, lat: float) -> tuple[float, float, float]:
-    """How to lay the plan on the atlas: a turn (radians, anticlockwise) so its sea faces the atlas's sea, then a
-    slide (metres east, north) along that way so its shore meets the atlas's shore (the town's dot is only as exact
-    as the atlas's cells). (0, 0, 0) for an inland town, or a plan without a sea."""
+    """How to lay the plan on the atlas: a turn (radians, anticlockwise) so its sea faces the atlas's sea and a slide
+    (metres east, north) so its shore meets the atlas's shore (the town's dot is only as exact as the atlas's cells);
+    then, if some of its buildings would still stand in the sea (a town on a small headland), the nearby turn and
+    slide that puts most of them on land. (0, 0, 0) for an inland town or a plan without a sea."""
+    base = _coast_fit(plan, land, lon, lat)
+    if land is None:
+        return base
+    near = _land_geom(land).intersection(box(lon - 0.15, lat - 0.12, lon + 0.15, lat + 0.12))
+    samples = _building_samples(plan)
+    best, best_score = base, on_land(plan, near, lon, lat, *base, samples=samples)
+    if best_score >= 0.98:
+        return base
+    for k in SEARCH_TURNS:
+        turn = base[0] + math.radians(15 * k)
+        for i in range(-SEARCH_STEPS, SEARCH_STEPS + 1):
+            for j in range(-SEARCH_STEPS, SEARCH_STEPS + 1):
+                dx, dy = base[1] + i * SEARCH_STEP_M, base[2] + j * SEARCH_STEP_M
+                # on land first; among equals, the least moved from the coast fit
+                score = on_land(plan, near, lon, lat, turn, dx, dy, samples) \
+                    - 0.01 * math.hypot(i, j) / SEARCH_STEPS - 0.005 * abs(k)
+                if score > best_score:
+                    best, best_score = (turn, dx, dy), score
+    return best
+
+
+def _coast_fit(plan: dict[str, Any], land, lon: float, lat: float) -> tuple[float, float, float]:
+    """The turn that faces the plan's sea to the atlas's sea and the slide that meets the shores."""
     water = [shape(g) for g in _geoms(plan, "water")]
     if not water or land is None:
         return 0.0, 0.0, 0.0
@@ -98,9 +152,14 @@ def _geoms(plan: dict[str, Any], layer: str) -> list[dict[str, Any]]:
 
 def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: float | None = None) -> dict[str, Any]:
     """The plan as a FeatureCollection in lon/lat round (lon, lat), turned by ``turn``, or with ``land`` laid to fit
-    the atlas's coast (:func:`fit`). Water and fields are cut to a ring round the buildings: beyond it the atlas's own
-    coast shows."""
+    the atlas's coast (:func:`fit`) and cut to it: nothing of the town stands in the atlas's sea, and the plan never
+    turns the atlas's land into water (its own water is left out: where it is right, the atlas's sea shows; piers stay
+    where they reach the shore). Fields are also cut to a ring round the buildings."""
     turn, dx, dy = fit(plan, land, lon, lat) if turn is None else (turn, 0.0, 0.0)
+    share = on_land(plan, land, lon, lat, turn, dx, dy)
+    near = None
+    if land is not None:
+        near = _land_geom(land).intersection(box(lon - 0.15, lat - 0.12, lon + 0.15, lat + 0.12))
     c, s = math.cos(turn), math.sin(turn)
     mpd_lon = M_PER_DEG_LAT * math.cos(math.radians(lat))
 
@@ -108,9 +167,25 @@ def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: floa
         xr, yr = x * c - y * s + dx, x * s + y * c + dy
         return lon + xr / mpd_lon, lat + yr / M_PER_DEG_LAT
 
+    def placed(g, clip=None):
+        """The shape on the globe, cut to ``clip`` (the land, or the sea's edge); None if nothing is left. The
+        generator's shapes aren't always valid (rings touching themselves), so they're mended before cutting, and
+        only pieces of the shape's own kind are kept (a cut can leave stray lines or points)."""
+        out = transform(to_lonlat, g)
+        if clip is None:
+            return out
+        out = shapely.make_valid(out).intersection(clip)
+        dim = 2 if g.geom_type.endswith("Polygon") else 1
+        parts = [p for p in shapely.get_parts(out) if shapely.get_dimensions(p) == dim]
+        if not parts:
+            return None
+        if len(parts) == 1:
+            return parts[0]
+        # gathered, not merged: terraced houses keep their own outlines
+        return shapely.multipolygons(parts) if dim == 2 else shapely.multilinestrings(parts)
+
     def geo(g) -> dict[str, Any]:
-        out = mapping(transform(to_lonlat, g))
-        return json.loads(json.dumps(out), parse_float=lambda v: round(float(v), DECIMALS))
+        return json.loads(json.dumps(mapping(g)), parse_float=lambda v: round(float(v), DECIMALS))
 
     buildings = [shape(g) for g in _geoms(plan, "buildings")]
     extent = unary_union(buildings).convex_hull.buffer(FRINGE_M) if buildings else Point(0, 0).buffer(3000)
@@ -120,24 +195,34 @@ def build(plan: dict[str, Any], *, lon: float, lat: float, land=None, turn: floa
             shp = shape(g)
             if layer in ("water", "fields"):
                 shp = shp.intersection(extent)
-            if not shp.is_empty:
-                feats.append({"type": "Feature", "properties": {"layer": layer}, "geometry": geo(shp)})
+            if layer == "water" and near is not None:
+                continue  # the atlas's sea is the sea
+            out = placed(shp, near)
+            if out is not None:
+                feats.append({"type": "Feature", "properties": {"layer": layer}, "geometry": geo(out)})
     for layer in LINES:
         for g in _geoms(plan, layer):
             shp = shape(g)
             if shp.geom_type in ("Polygon", "MultiPolygon"):  # walls come as a ring
                 shp = shp.boundary
-            feats.append({"type": "Feature", "properties": {"layer": layer, "width": g.get("width")},
-                          "geometry": geo(shp)})
+            # piers stand in the water: they stay if they reach the shore
+            out = placed(shp, None if layer == "planks" else near)
+            if out is not None and (layer != "planks" or near is None
+                                    or out.distance(near) < 100 / M_PER_DEG_LAT):
+                feats.append({"type": "Feature", "properties": {"layer": layer, "width": g.get("width")},
+                              "geometry": geo(out)})
     for g in _geoms(plan, "districts"):
-        shp = shape(g)
+        whole = placed(shape(g))
+        out = placed(shape(g), near)
+        if out is None or out.area < 0.05 * whole.area:  # a district (nearly) all in the sea is left out
+            continue
         props = {"layer": "districts", "name": g.get("name")}
-        feats.append({"type": "Feature", "properties": props, "geometry": geo(shp)})
+        feats.append({"type": "Feature", "properties": props, "geometry": geo(out)})
         feats.append({"type": "Feature", "properties": {**props, "layer": "district-label"},
-                      "geometry": geo(shp.representative_point())})
+                      "geometry": geo(out.representative_point())})
     return {"type": "FeatureCollection", "features": feats,
             "properties": {"turn_deg": round(math.degrees(turn), 1), "slide_m": [round(dx), round(dy)],
-                           "anchor": [lon, lat]}}
+                           "on_land": round(share, 3), "anchor": [lon, lat]}}
 
 
 def write(folder: Path, place_uid: str, fc: dict[str, Any]) -> Path:
@@ -157,5 +242,7 @@ def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any]) ->
         return None
     fc = build(plan, lon=place["lon"], lat=place["lat"], land=land(folder))
     write(folder, place["@id"].split("/", 1)[1], fc)
-    log.info("Town plan of %s on the globe (turned %s°)", place.get("name"), fc["properties"]["turn_deg"])
+    log.info("Town plan of %s on the globe (turned %s°, slid %s m, %.0f%% of its buildings on land)",
+             place.get("name"), fc["properties"]["turn_deg"], fc["properties"]["slide_m"],
+             100 * fc["properties"]["on_land"])
     return fc["properties"]
