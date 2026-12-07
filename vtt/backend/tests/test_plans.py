@@ -55,7 +55,7 @@ def test_pins_land_where_the_dm_put_them_and_the_key_sits_beside():
     paper = (190, 188, 175)
     plan = _png(Image.new("RGB", (1000, 500), paper))
     legend = {"title": "Saltmere", "places": [
-        {"name": "The Waterfront", "kind": "district", "pin": [0.25, 0.5]},
+        {"name": "Harbour Row", "kind": "district", "pin": [0.25, 0.5]},
         {"name": "The Sewers", "kind": "sewers"}]}  # listed, not pinned
     out = Image.open(io.BytesIO(plans.add_key(plan, legend))).convert("RGB")
     assert out.size == (1000 + plans.KEY_WIDTH, 500)
