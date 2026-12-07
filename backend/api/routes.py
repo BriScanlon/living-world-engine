@@ -242,6 +242,38 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
     return w.agent_context(agent_id)
 
 
+@router.get("/world/names")
+def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[dict[str, Any]]:
+    """Everything of some types active on ``day`` (comma-separated), by name: the choices for an edit form."""
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
+                    "kind": d.get("location_type") or d.get("role")} for d in w.of_type(*types.split(","))),
+                  key=lambda d: d["name"].lower())
+
+
+class EditBody(BaseModel):
+    changes: dict[str, Any]
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/edit/{doc_id:path}")
+def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
+    """The DM's edit of anything in the world (fields in place; a new holder from ``day``)."""
+    from atlas.party_map import refresh_if_shown
+    from graph.edit import edit
+    try:
+        out = edit(_store(), doc_id, body.changes, body.branch, body.day)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if {"name", "controller"} & set(out["changed"]):  # the players' map letters names and colours realms
+        refresh_if_shown(_store(), body.branch, out["day"])
+    return out
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
@@ -660,6 +692,33 @@ def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
+
+
+class OwnPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    layout: str | None = None  # grown | planned | grid (atlas.citygen.plan.LAYOUTS)
+    push: bool = False
+
+
+@router.post("/places/{place_id:path}/own-plan")
+def place_own_plan(place_id: str, body: OwnPlanBody) -> dict[str, Any]:
+    """Draw this town with our own city generator where it is on the atlas, save it to the VTT library as its town
+    plan and lay it on the globe; poll /own-plans/{job}."""
+    from vtt_link.session import draw_own_plan
+    try:
+        return draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/own-plans/{job_id}")
+def own_plan_status(job_id: str) -> dict[str, Any]:
+    from vtt_link.session import own_plan_job
+    job = own_plan_job(job_id)
+    if job is None:
+        raise HTTPException(404, "No such plan being drawn (the server may have restarted)")
+    return job
 
 
 @router.get("/places/{place_id:path}/plan-pins")

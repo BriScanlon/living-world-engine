@@ -244,6 +244,11 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
   first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
   Anywhere else it is still painted from the world around it.
+  * **Settlement sizes** (`backend/atlas/settlements.py`, the Dungeon Master's Guide's): hamlet 20-60, village
+    61-200, town 201-5,000, city 5,001-25,000, capital 25,001-60,000. A generated world's realm capitals get capital
+    sizes, its province seats city sizes and its other towns town sizes (the better the land, the bigger; most towns
+    small), village and hamlet dots get theirs when they become places, and an imported town is a town or a city by
+    its population (`kind_for`). The population sizes every plan drawn of the place.
   * **Following the lore**: the place's own population wins over the import's (features are decided again for a
     town that has grown or shrunk), and words in its lore turn features on (`townplan.LORE`: markets -> a square,
     a priestess -> a temple, slums or urchins -> a shanty town; the panel says which words did it).
@@ -260,6 +265,19 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     shores meet (`townmap.fit`), in `<atlas>/towns/<uid>.geojson` (`atlas_state.towns`,
     `POST /api/places/{id}/plan-on-globe` to place it again). The globe draws it with level of detail: districts and
     their names from zoom 11, buildings from 12, each outlined from 15.5, walls and roads at their width in metres.
+    Piers must reach the atlas's sea (`townmap.docks_at_sea`): the fit weighs piers at the shore with buildings on
+    land, and a pier left on dry land is dropped. Close in, the districts are the town's street-coloured ground; on
+    the parchment and ink looks the plan is inked, and the tiles under it have clear ground (no woods, no symbol).
+  * **Our own plans** (`backend/atlas/citygen/`): **Draw our own plan** in a town's panel lays the town out where it
+    stands on the atlas with our own generator, in a street layout the DM picks: *Grown* (old Rome, London),
+    *Planned* (a founded Roman colony) or *Grid* (Alexandria). The spec comes from the world (`citygen/world.py`):
+    its population; walls for a capital, a city of 20,000 or more, or lore naming them; wharves for a coastal port
+    (more for "a great port"); a forum and temple, a palace for a capital or a court in the lore, baths, an
+    amphitheatre and a circus by size or lore; and the names of its districts, wards and quarters. It is generated
+    and drawn in the background (`POST /api/places/{id}/own-plan`, poll `GET /api/own-plans/{job}`; about a minute
+    for a large city), uploaded to the VTT library like a rendered plan (`POST /api/plans/upload` on the VTT), linked
+    as the town's plan from the slider's day and laid on the globe as generated (no turn or slide), with its great
+    buildings named, its wall towers and aqueducts. The same town and layout always give the same city.
 * **The DM's own lore over the wizard's** (`backend/graph/lore.py`): **Replace the wizard's version of this
   place…** in a town's panel lists what the New World wizard invented there (its districts, notables, factions based
   there, their goals, rumors and links) and, on confirmation, ends it from the slider's day
@@ -380,6 +398,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   forecast is still running.
 * **Time Travel** — any branch × any in-world day × any commit; force-directed graph,
   click an agent to see exactly what its prompt would contain.
+* **Detail cards and edits** (atlas side panel) — every name in a card opens its own card (the realm holding a
+  place, people, creatures, places, events), with **← Back**, and each card shows what it is tied to (a person's
+  place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
+  `[dm]` commit (`graph/edit.py`); a new holder for a province or place ends the old one's hold on the day shown,
+  so borders over time stay right.
 
 ### 8. Party view: fog of war on the atlas (`backend/atlas/party.py`)
 
@@ -440,6 +463,8 @@ only what they know, on that branch and day.
   pauses while a viewer's own tiles are drawing; closer zooms are still drawn when asked for. A medium region takes
   ~5-10 minutes per look the first time, a large one ~20; restarts skip what is cached. Settings: `PARCHMENT_WARM_ZOOM` (8; below 3 turns it off) and `PARCHMENT_WARM_TILES` (at most 1500
   per look, whole zooms only); progress per look is `atlas.parchment_warm` in `GET /api/atlas`.
+  Tiles are drawn by `PARCHMENT_WORKERS` (3) processes side by side, down to tile zoom 15 (street level, under town
+  plans, which get clear ground).
 * **The rest of the world** (#74, `backend/atlas/outer.py`): a region no longer sits alone on an empty globe. Around
   it the atlas makes a low-detail version of the region's own world, with the same generator: a planet of ~100 km
   cells (the region's are ~20 km) with the same mountain chains, lakes, rivers with tributaries, rain shadows and
@@ -580,6 +605,10 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/branches/{name}/log` | commit history |
 | GET | `/api/world/snapshot?branch=&day=&commit=` | time travel |
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
+| GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
+| POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
+| POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |
+| GET | `/api/own-plans/{job}` | that drawing's progress, its spec, and how it lay on the globe |
 | GET | `/api/atlas?branch=&day=&compare=&view=dm\|party` | live map state: territory, places, events, rumors (party view: fog of war) |
 | POST | `/api/party/knowledge` | `{place, state: visited\|heard\|unknown, branch, day}`: what the party knows of a place |
 | GET | `/api/atlas/parchment/{slug}/{z}/{x}/{y}.webp?style=` | a parchment raster tile (`colour` or `ink`) |

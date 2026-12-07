@@ -130,7 +130,7 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `party_map.draw_world` (shared with the party map) with a `MercatorTile` projection, `SS=4` at 1024 px then scaled to
   512 (served as 256 css px); seamless because `cell_px` is fixed per zoom, `wobble=False`, `budget` unlimited and
   `keep` = tile + a band both neighbours draw. Cache `<atlas>/<slug>/parchment/<VERSION>/<style>/z/x/y.webp` (written whole: `.part` + `os.replace`), removed by
-  `import_world`. Frontend: raster source `parchment` (z3-11) above `biomes`, toggled by `look`; it hides biomes,
+  `import_world`. Frontend: raster source `parchment` (z3-15) above `biomes`, toggled by `look`; it hides biomes,
   rivers, roads and sea lanes and recolours `label-*` to ink. `waters.geojson` is served and lettered (`label-water`).
 - **Level of detail:** `party_map.closeness(places, proj)` = median town spacing / 40 base px; thresholds
   `SHOW_TOWN_NAMES` (0.75), `SHOW_TOWN_SYMBOLS` (0.5), `SHOW_PROVINCES`/`SHOW_BAYS` (0.6), `SHOW_LAKES` (0.75); terrain
@@ -161,6 +161,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   ground) are thinned by `patchiness()` = value noise in cell units at the *map* position (`place(origin=)`: tiles
   pass `proj.ox/oy`), so cover has glades and clumps yet tiles agree. Tiles use one `cell_px` per zoom (region's
   middle latitude): per-tile latitude made rows of tiles disagree. Parchment `VERSION` v7.
+- **Tile drawing speed:** tiles are drawn in `parchment_workers` (3) spawned processes (`_drawn`; a tile is pure
+  Python drawing, so threads took turns; 0 = inline, as in tests); a worker only looks for the outer world
+  (`_draw(start_outer=False)`), the server starts it. Close in, where a cell's square of candidate spots is wider than
+  `symbols.BLOCKS_FROM`, `symbols._block_spots` scatters them per `BLOCK_PX` block of the map (seeded by cell and block),
+  only for blocks in the frame (zoom 13 went from 2.9 s to 0.7 s a tile). From `PLANS_FROM` (12) a town with a plan on
+  the globe (`towns/*.geojson`) gets clear ground (`avoid_shapes`) and no symbol; `townmap.place_on_globe` drops the
+  cached tiles round it (`forget_plan_tiles`). Parchment `VERSION` v13, `MAX_ZOOM` 15.
 - **The rest of the world** (#74, `atlas/outer.py`): `generate_world` runs `sample_world.generate` (Voronoi) as a
   planet-sized region (`PLANET_KM` 360 x 160 deg, `CELL_KM` 100, `centre` = the region's longitude, `syllables` =
   `outer.SYLLABLES`, `province_km2`, `town_spacing_km`, `river_threshold` `RIVER_CELLS`, `edge_falloff` 0,

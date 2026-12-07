@@ -378,7 +378,28 @@ export interface PlaceDetail {
   travel?: Travel | null;
   /** The settlement's plan on Watabou's generators, linked as Azgaar does (towns, cities, villages) */
   town_plan?: TownPlan | null;
+  /** DM view: the fields the DM may edit (kind: text | int | bool | list | ref:<Type>|<Type>) and their values */
+  editable?: Record<string, string>;
+  fields?: Record<string, unknown>;
+  /** What it's tied to: a character's place and realm, a realm's seat, lands and members, an event's people */
+  links?: { label: string; id: string; name: string; note: string | null }[];
+  goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
+  summary?: string | null;
+  day?: number | null;
 }
+
+/** Our own city generator drawing a town's plan (atlas/citygen): polled until done or failed. */
+export interface OwnPlanJob {
+  job: string;
+  status: "running" | "done" | "failed";
+  message: string | null;
+  error: string | null;
+  linked: { map: string } | null;
+  globe: { on_land: number; docks_at_sea: number | null } | null;
+  spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[] } | null;
+}
+
+export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
 export interface Travel {
@@ -471,6 +492,13 @@ export const api = {
     ),
   place: (id: string, branch: string, day: number | null, view: AtlasView = "dm") =>
     req<PlaceDetail>(`/atlas/place/${id}?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}&view=${view}`),
+  ownPlan: (placeId: string, body: { branch: string; day: number | null; layout: string; push: boolean }) =>
+    req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
+  ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
+  editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
+    req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
+  names: (types: string[], branch: string, day: number | null) =>
+    req<NamedDoc[]>(`/world/names?types=${enc(types.join(","))}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   markParty: (body: { place: string; state: "visited" | "heard" | "unknown"; branch: string; day: number | null }) =>
     req<{ place: string; state: string; day: number; changed: boolean; table_refreshed: boolean }>("/party/knowledge", json(body)),
   partyMapUrl: (branch: string, day: number | null, style?: PartyMapStyle) =>

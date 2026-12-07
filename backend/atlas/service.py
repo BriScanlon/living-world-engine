@@ -385,7 +385,7 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     marks = party.view(w)
     inside = {doc_id} | {l["@id"] for l in w.of_type("Location") if l.get("parent") == doc_id or l.get("province") == doc_id}
     ctl = w.controller_of(doc_id) or (w.controller_of(d["province"]) if d.get("province") else None)
-    return {
+    return {**_about(w, d), **{
         "id": doc_id, "type": d["@type"], "name": d["name"], "description": d.get("description"),
         "kind": d.get("location_type"), "population": d.get("population"),
         "controller": {"id": ctl, "name": w.name(ctl)} if ctl else None,
@@ -412,7 +412,46 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
                   "marked": next((e["kind"] for e in w.of_type("EpistemicEdge") if marks.party
                                   and e["agent_id"] == marks.party["@id"] and e["fact_or_event_id"] == doc_id), None)}
         if marks.party else None,
-    }
+    }}
+
+
+def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
+    """For the DM's detail card on anything, not only places: the doc's editable fields as they are, and who and what
+    it is tied to (a character's place, realm, ties and goals; a realm's seat, lands and members; an event's people)."""
+    from graph.edit import editable
+    ref = lambda i: {"id": i, "name": w.name(i)} if i and w.get(i) else None  # noqa: E731
+    fields = editable(d["@type"])
+    out: dict[str, Any] = {"editable": fields,
+                           "fields": {k: d.get(k) for k in fields if k != "controller"}}
+    if "controller" in fields:
+        out["fields"]["controller"] = w.controller_of(d["@id"])
+    links: list[dict[str, Any]] = []
+    add = lambda label, i, note=None: links.append({"label": label, **ref(i), "note": note}) if ref(i) else None  # noqa: E731
+    me = d["@id"]
+    if d["@type"] == "Character":
+        add("At", d.get("location"))
+        add("Member of", d.get("faction"))
+    if d["@type"] == "Faction":
+        add("Seat", d.get("headquarters"))
+        for e in w.controls_of(me):
+            add("Holds", e["target_id"])
+        for c in w.members_of(me):
+            add("Member", c["@id"], c.get("role"))
+    if d["@type"] in ("Monster", "Item", "Event"):
+        add("At", d.get("location"))
+    if d["@type"] == "Event":
+        for i in d.get("actors") or []:
+            add("Who", i)
+        for i in d.get("targets") or []:
+            add("To", i)
+        out["summary"], out["day"] = d.get("summary"), d.get("in_world_start")
+    if d["@type"] in ("Character", "Faction"):
+        for e in w.relationships_of(me):
+            add(e.get("label") or "Tie", e["to_id"], f"trust {e.get('trust_score')}")
+        out["goals"] = [{"id": g["@id"], "name": g["name"], "progress": g.get("clock_progress"),
+                         "segments": g.get("clock_segments"), "target": ref(g.get("target"))} for g in w.goals_of(me)]
+    out["links"] = links
+    return out
 
 
 def places_inside(w: WorldView, place_id: str) -> list[dict[str, Any]]:

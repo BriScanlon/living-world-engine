@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 let protocolAdded = false;
@@ -43,16 +43,40 @@ const townSource = (url: string) => {
   const [file, query = ""] = url.split("/towns/")[1].split("?");
   return `town-${file.replace(".geojson", "")}-${new URLSearchParams(query).get("v") ?? "0"}`;
 };
-const TOWN_LAYERS = ["water", "fields", "greens", "districts", "squares", "buildings", "outlines", "roads", "walls",
-  "planks", "labels"];
+const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "aqueducts", "roads",
+  "landmarks", "walls", "towers", "planks", "labels", "landmark-labels"];
+
+/** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
+const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {
+  data: {
+    fields: ["fill", "fill-color", "#c8bd8a"], greens: ["fill", "fill-color", "#7d9a5a"],
+    buildings: ["fill", "fill-color", "#4a5165"], outlines: ["line", "line-color", "#1b1e26"],
+    roads: ["line", "line-color", "#e9dfc3"], squares: ["fill", "fill-color", "#e4d9bc"],
+    districts: ["fill", "fill-color", "#bdb39c"],  // the town's ground: worn stone and packed earth
+    landmarks: ["fill", "fill-color", "#3b4152"],
+  },
+  paper: {
+    fields: ["fill", "fill-color", "#d6c99c"], greens: ["fill", "fill-color", "#a9ab7c"],
+    buildings: ["fill", "fill-color", "#5b4a34"], outlines: ["line", "line-color", TOWN_INK],
+    roads: ["line", "line-color", "#f1e8cf"], squares: ["fill", "fill-color", "#ebe0c2"],
+    districts: ["fill", "fill-color", "#e2d6b6"],
+    landmarks: ["fill", "fill-color", "#3f3222"],
+  },
+};
+
+function styleTown(map: MlMap, sid: string, look: AtlasLook) {
+  for (const [layer, [, prop, value]] of Object.entries(TOWN_LOOKS[look === "data" ? "data" : "paper"])) {
+    if (map.getLayer(`${sid}-${layer}`)) map.setPaintProperty(`${sid}-${layer}`, prop, value);
+  }
+}
 
 function removeTown(map: MlMap, sid: string) {
   for (const l of TOWN_LAYERS) if (map.getLayer(`${sid}-${l}`)) map.removeLayer(`${sid}-${l}`);
   if (map.getSource(sid)) map.removeSource(sid);
 }
 
-function addTown(map: MlMap, sid: string, url: string) {
-  if (map.getSource(sid)) return;
+function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
+  if (map.getSource(sid)) return styleTown(map, sid, look);
   map.addSource(sid, { type: "geojson", data: url });
   const before = map.getLayer("footprint-line") ? "footprint-line" : undefined;  // battle maps stay on top
   const of = (layer: string) => ["==", ["get", "layer"], layer];
@@ -60,12 +84,13 @@ function addTown(map: MlMap, sid: string, url: string) {
     ["interpolate", ["linear"], ["zoom"], from, 0, from + 0.8, opacity, to, opacity];
   const add = (l: any) => map.addLayer({ ...l, id: `${sid}-${l.id}`, source: sid, minzoom: l.minzoom ?? TOWN_FROM }, before);
   add({ id: "water", type: "fill", filter: of("water"), paint: { "fill-color": "#1c3354", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
-  add({ id: "fields", type: "fill", filter: of("fields"), paint: { "fill-color": "#c8bd8a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.35) } });
-  add({ id: "greens", type: "fill", filter: of("greens"), paint: { "fill-color": "#7d9a5a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.75) } });
-  // far out the town reads as its districts; they fade as the buildings come in
+  // far out the town reads as its districts; close in they are its ground, street-coloured over the region's own
+  // colours (parks and fields drawn over it)
   add({ id: "districts", type: "fill", filter: of("districts"), paint: {
     "fill-color": TOWN_PAPER, "fill-outline-color": TOWN_INK,
-    "fill-opacity": ["interpolate", ["linear"], ["zoom"], TOWN_FROM, 0, TOWN_FROM + 0.6, 0.55, BUILDINGS_FROM + 1, 0.55, 14, 0.2] } });
+    "fill-opacity": ["interpolate", ["linear"], ["zoom"], TOWN_FROM, 0, TOWN_FROM + 0.6, 0.55, BUILDINGS_FROM + 1, 0.55, 14, 1] } });
+  add({ id: "fields", type: "fill", filter: of("fields"), paint: { "fill-color": "#c8bd8a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.35) } });
+  add({ id: "greens", type: "fill", filter: of("greens"), paint: { "fill-color": "#7d9a5a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.75) } });
   add({ id: "squares", type: "fill", minzoom: BUILDINGS_FROM, filter: of("squares"), paint: { "fill-color": "#e4d9bc", "fill-opacity": 0.9 } });
   add({ id: "buildings", type: "fill", minzoom: BUILDINGS_FROM, filter: of("buildings"), paint: {
     "fill-color": "#4a5165", "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
@@ -73,14 +98,25 @@ function addTown(map: MlMap, sid: string, url: string) {
     "line-color": "#1b1e26", "line-width": 0.6, "line-opacity": fadeIn(OUTLINES_FROM, 22, 0.9) } });
   add({ id: "roads", type: "line", filter: of("roads"), layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#e9dfc3", "line-width": metres(8), "line-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  // our own plans: aqueducts, great buildings (named) and wall towers
+  add({ id: "aqueducts", type: "line", filter: of("aqueducts"), paint: { "line-color": "#8a7a5c", "line-width": metres(5),
+    "line-dasharray": [1, 0.6], "line-opacity": fadeIn(TOWN_FROM, 22, 0.9) } });
+  add({ id: "landmarks", type: "fill", minzoom: BUILDINGS_FROM, filter: of("landmarks"), paint: {
+    "fill-color": "#3b4152", "fill-outline-color": TOWN_INK, "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
   add({ id: "walls", type: "line", filter: of("walls"), layout: { "line-join": "round" },
     paint: { "line-color": TOWN_INK, "line-width": metres(7.6, 1), "line-opacity": fadeIn(TOWN_FROM, 22, 0.95) } });
+  add({ id: "towers", type: "fill", minzoom: BUILDINGS_FROM, filter: of("towers"), paint: { "fill-color": TOWN_INK } });
   add({ id: "planks", type: "line", minzoom: 13, filter: of("planks"), paint: { "line-color": "#7a6648", "line-width": metres(3) } });
   add({ id: "labels", type: "symbol", minzoom: TOWN_FROM + 0.5, maxzoom: 16.5, filter: of("district-label"),
     layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Italic"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 15, 14], "text-letter-spacing": 0.2,
       "text-max-width": 8, "symbol-sort-key": 8 },
     paint: { "text-color": "#7a2a1e", "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+  add({ id: "landmark-labels", type: "symbol", minzoom: 14, filter: of("landmark-label"),
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-max-width": 7,
+      "symbol-sort-key": 9 },
+    paint: { "text-color": TOWN_INK, "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+  styleTown(map, sid, look);
 }
 
 export default function Atlas({ branches }: { branches: Branch[] }) {
@@ -97,6 +133,8 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const [view, setView] = useState<AtlasView>("dm");
   // the atlas's look: data colours, or the drawn parchment map in colour or ink (#57)
   const [look, setLook] = useState<AtlasLook>("data");
+  const lookRef = useRef<AtlasLook>("data");
+  lookRef.current = look;
   const [zoom, setZoom] = useState(0);
   const [tableNote, setTableNote] = useState<string | null>(null);
   const [tableBusy, setTableBusy] = useState(false);
@@ -115,6 +153,8 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
+  const [trail, setTrail] = useState<string[]>([]); // what was open before, for Back
+  const [editing, setEditing] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const compareTo = branch !== "main" && compare ? "main" : null;
@@ -199,6 +239,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       map.setPaintProperty("province-fill", "fill-opacity", look === "ink" ? 0.1 : parchment ? 0.22 : 0.5);
     }
     if (map.getLayer("province-line")) map.setLayoutProperty("province-line", "visibility", parchment ? "none" : "visible");
+    for (const sid of townIds.current) styleTown(map, sid, look);  // town plans: inked on paper, or data colours
     if (map.getLayer("places")) {  // the parchment draws castles at capitals: there a marker only needs to be clickable
       map.setPaintProperty("places", "circle-color", parchment ? "#2a2018" : ["case", ["get", "campaign"], "#f0ad4e", "#e6eaf0"]);
       map.setPaintProperty("places", "circle-stroke-color", parchment ? "#f1e8cf" : "#0d0f12");
@@ -274,7 +315,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     });
     // Parchment: the party map's drawn look as raster tiles (atlas/parchment.py); hidden until chosen
     map.addSource("parchment", {
-      type: "raster", tileSize: 256, minzoom: 3, maxzoom: 11,
+      type: "raster", tileSize: 256, minzoom: 3, maxzoom: 15,  // drawn down to street level (parchment.MAX_ZOOM)
       tiles: [`${location.origin}/api/atlas/parchment/${a.slug}/{z}/{x}/{y}.webp?style=colour&v=${a.parchment ?? ""}`],
     });
     map.addLayer({ id: "parchment", type: "raster", source: "parchment", minzoom: 3, layout: { visibility: "none" },
@@ -583,7 +624,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
       if (!towns.some((t) => townSource(t.url) === old)) removeTown(map, old);
     }
     townIds.current = towns.map((t) => townSource(t.url));
-    for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`);
+    for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
     footprintIds.current = [];
     for (const f of fps) {
       if (!f.thumb_path) continue;
@@ -606,7 +647,39 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     },
     [branch, day, view],
   );
-  openRef.current = openDetail;
+  openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
+  // follow a name in the open card to its own card (Back returns)
+  const follow = (id: string) => {
+    if (detail) setTrail((t) => [...t, detail.id]);
+    setEditing(false);
+    openDetail(id);
+  };
+  // a realm in the list: fly to its lands (its provinces' shapes where the map has them, else their centres) and
+  // open its card
+  const showRealm = (id: string) => {
+    const map = mapRef.current;
+    const provs = Object.entries(stateRef.current?.provinces ?? {}).filter(([, p]) => p.controller === id);
+    if (map && provs.length) {
+      const pids = new Set(provs.map(([pid]) => pid));
+      const b = new maplibregl.LngLatBounds();
+      const tiled = stateRef.current?.atlas?.has_tiles;
+      const feats = map.getSource(tiled ? "base" : "l-provinces")
+        ? map.querySourceFeatures(tiled ? "base" : "l-provinces", tiled ? { sourceLayer: "provinces" } : {}) : [];
+      const extend = (c: any): void => { if (typeof c[0] === "number") b.extend(c as [number, number]); else c.forEach(extend); };
+      for (const f of feats) if (pids.has(String(f.properties?.pid ?? f.id))) extend((f.geometry as any).coordinates);
+      for (const [, p] of provs) if (p.lon !== null && p.lat !== null) b.extend([p.lon, p.lat]);
+      if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 7, speed: 0.9 });
+    }
+    setTrail([]);
+    setEditing(false);
+    openDetail(id);
+  };
+  const back = () => {
+    const prev = trail[trail.length - 1];
+    setTrail((t) => t.slice(0, -1));
+    setEditing(false);
+    if (prev) openDetail(prev);
+  };
 
   // The way from the party to the open place, drawn on the globe
   useEffect(() => {
@@ -741,7 +814,17 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
               <div className="h-1 w-10 rounded-full bg-ink-600" />
             </div>
             <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
-              actions={<Button variant="ghost" onClick={() => setDetail(null)}>✕</Button>}>
+              actions={<>
+                {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
+                {detail.view !== "party" && !!Object.keys(detail.editable ?? {}).length && (
+                  <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
+                )}
+                <Button variant="ghost" onClick={() => { setDetail(null); setTrail([]); setEditing(false); }}>✕</Button>
+              </>}>
+              {editing && detail.editable && (
+                <EditDoc detail={detail} branch={branch} day={day}
+                  onSaved={() => { setEditing(false); openDetail(detail.id); load(); }} />
+              )}
               {detail.view === "party" && (
                 <p className="mb-1 text-xs text-ember-300">
                   {detail.party?.here ? "The party is here. " : ""}
@@ -749,22 +832,29 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 </p>
               )}
               {detail.description && <p className="text-sm text-ink-300">{detail.description}</p>}
+              {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
               <div className="mt-2 space-y-1 text-sm">
-                {detail.controller && <div><span className="text-ink-400">Held by</span> <span className="text-ink-100">{detail.controller.name}</span></div>}
-                {detail.province && <div><span className="text-ink-400">Province</span> <button className="text-ember-300 hover:underline" onClick={() => openDetail(detail.province!.id)}>{detail.province.name}</button></div>}
+                {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
+                {detail.province && <div><span className="text-ink-400">Province</span> <Follow id={detail.province.id} name={detail.province.name} go={follow} /></div>}
+                {detail.links?.map((l, i) => (
+                  <div key={`${l.label}-${l.id}-${i}`}><span className="text-ink-400">{l.label}</span> <Follow id={l.id} name={l.name} go={follow} />{l.note && <span className="text-ink-400"> · {l.note}</span>}</div>
+                ))}
               </div>
+              {!!detail.goals?.length && <Section title="Goals">{detail.goals.map((g) => (
+                <li key={g.id}>{g.name} <span className="text-ink-400">{g.progress ?? 0}/{g.segments ?? "?"}</span>{g.target && <> · <Follow id={g.target.id} name={g.target.name} go={follow} /></>}</li>
+              ))}</Section>}
               {detail.town_plan && (
                 <TownPlanView plan={detail.town_plan} name={detail.name} placeId={detail.id} branch={branch} day={day}
                   dm={detail.view !== "party"} onSaved={() => { openDetail(detail.id); load(); }} />
               )}
               {!!detail.people.length && <Section title="Who's here">{detail.people.map((p) => (
-                <li key={p.id}>{p.name} <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
+                <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
               ))}</Section>}
               {!!detail.monsters?.length && <Section title="Creatures (SRD)">{detail.monsters.map((m) => (
-                <li key={m.id}>{m.name} <span className="text-ink-400">CR {m.challenge}</span></li>
+                <li key={m.id}><Follow id={m.id} name={m.name} go={follow} /> <span className="text-ink-400">CR {m.challenge}</span></li>
               ))}</Section>}
-              {!!detail.places.length && <Section title="Places">{detail.places.map((p) => <li key={p.id}><button className="text-ember-300 hover:underline" onClick={() => openDetail(p.id)}>{p.name}</button> <span className="text-ink-400">{p.kind}</span></li>)}</Section>}
-              {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> {e.title}</li>)}</Section>}
+              {!!detail.places.length && <Section title="Places">{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>}
+              {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> <Follow id={e.id} name={e.title} go={follow} /></li>)}</Section>}
               {detail.travel && <TravelInfo t={detail.travel} />}
               {detail.view !== "party" && detail.party && (
                 <PartyMark detail={detail} branch={branch} day={day} onChanged={() => { openDetail(detail.id); load(); }} />
@@ -781,13 +871,16 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
             </Card>
             </div>
           ) : (
-            <Card title="Realms" subtitle="Click a province, town or event pin on the map.">
+            <Card title="Realms" subtitle="Click a realm to see its lands, or a province, town or event pin on the map.">
               <ul className="scroll-thin max-h-72 space-y-1.5 overflow-auto text-sm">
                 {state?.factions.filter((f) => f.provinces > 0).map((f) => (
-                  <li key={f.id} className="flex items-center gap-2">
-                    <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: f.color }} />
-                    <span className="truncate text-ink-100">{f.name}</span>
-                    <span className="ml-auto text-xs text-ink-400">{f.provinces} prov.</span>
+                  <li key={f.id}>
+                    <button className="flex w-full items-center gap-2 rounded px-1 text-left hover:bg-ink-800/70"
+                      onClick={() => showRealm(f.id)} title="Show its lands on the map">
+                      <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: f.color }} />
+                      <span className="truncate text-ink-100 hover:text-ember-300">{f.name}</span>
+                      <span className="ml-auto text-xs text-ink-400">{f.provinces} prov.</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -824,7 +917,10 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                   <span className="w-8 shrink-0 font-mono text-xs text-ink-400">d{f.properties?.day}</span>
                   <button
                     className={cx("text-left hover:text-ember-300", f.properties?.new ? "text-ink-100" : "text-ink-300")}
-                    onClick={() => mapRef.current?.flyTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: 5, speed: 0.8 })}
+                    onClick={() => {
+                      mapRef.current?.flyTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: 5, speed: 0.8 });
+                      if (view === "dm" && f.properties?.id) follow(f.properties.id);
+                    }}
                   >
                     {f.properties?.title}
                   </button>
@@ -918,6 +1014,9 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
           )}
         </div>
       )}
+      {dm && plan.generator !== "village" && (
+        <OwnPlan placeId={placeId} name={name} branch={branch} day={day} onSaved={onSaved} />
+      )}
       {pinning && (
         <PlanPinEditor placeId={placeId} branch={branch} day={day} onClose={() => setPinning(false)}
           onResave={() => save(false)} onSaved={onSaved} />
@@ -927,6 +1026,73 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
       <p className="mt-1 text-[11px] text-ink-500">
         Drawn by Watabou's free generators, the same plan every time{dm ? "; saved plans stay in your tabletop's map library" : ""}.
       </p>
+    </div>
+  );
+}
+
+const LAYOUT_CHOICES: [string, string, string][] = [
+  ["grown", "Grown", "Old Rome or London: streets that grew over centuries, winding from the gates to the centre"],
+  ["planned", "Planned", "A founded Roman colony: a regular grid at the core, each newer quarter turned a little"],
+  ["grid", "Grid", "Alexandria: one grid for the whole city, two great avenues crossing at the centre"],
+];
+
+/** Our own city generator (atlas/citygen): the town laid out where it is on the atlas, from what the world says about
+ * it (its people, walls, port, great buildings and districts), saved as its plan and laid on the globe. */
+function OwnPlan({ placeId, name, branch, day, onSaved }: {
+  placeId: string; name: string; branch: string; day: number | null; onSaved: () => void;
+}) {
+  const [layout, setLayout] = useState("planned");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const draw = async (push: boolean) => {
+    setBusy(true); setErr(null); setStatus("Laying out the streets…");
+    try {
+      const { job } = await api.ownPlan(placeId, { branch, day, layout, push });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (!alive.current) return;
+        const s = await api.ownPlanJob(job);
+        if (s.status === "failed") throw new Error(s.error ?? "The plan couldn't be drawn");
+        if (s.status === "done") {
+          const sp = s.spec;
+          setStatus(`Drawn and saved${push ? " and put on the table" : ""}${sp ? `: ${sp.population.toLocaleString()} people, ${sp.walls === "boundary" ? "walled" : "unwalled"}${sp.wharves ? `, ${sp.wharves} wharves` : ""}, ${sp.landmarks.join(", ")}` : ""}. Zoom in on the globe to walk its streets.`);
+          onSaved();
+          return;
+        }
+        setStatus(s.message ?? "Working…");
+      }
+    } catch (e) {
+      if (alive.current) { setErr(e instanceof Error ? e.message : String(e)); setStatus(null); }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-lg border border-ink-700 bg-ink-950/40 p-2.5">
+      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">Draw our own plan</div>
+      <p className="mb-2 text-[11px] text-ink-400">
+        {name} laid out where it stands on the atlas, from its population, lore (walls, port, palace, baths…) and
+        districts. Takes about a minute; it replaces the saved plan and the streets on the globe.
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select className={cx(inputCls, "w-auto")} value={layout} onChange={(e) => setLayout(e.target.value)} disabled={busy}
+          title={LAYOUT_CHOICES.find((l) => l[0] === layout)?.[2]}>
+          {LAYOUT_CHOICES.map(([v, label, hint]) => <option key={v} value={v} title={hint}>{label} streets</option>)}
+        </select>
+        <Button variant="primary" disabled={busy} onClick={() => draw(false)}
+          title="Draw it, save it to your tabletop's library as this town's plan, and lay it on the globe">
+          {busy ? <Spinner /> : "✎"} Draw
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => draw(true)} title="The same, and show it on the table">
+          Draw and show on the table
+        </Button>
+      </div>
+      <p className="mt-1 text-[11px] text-ink-500">{LAYOUT_CHOICES.find((l) => l[0] === layout)?.[2]}.</p>
+      {status && <p className="mt-1 text-xs text-emerald-300">{status}</p>}
+      {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
     </div>
   );
 }
@@ -1282,6 +1448,92 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
         {derived ? "Known from what the party did or learned; marking it records it from this day." : `Marks apply from day ${day ?? "now"} on this branch.`}
       </p>
       {err && <p className="mt-1 text-xs text-rose-300">{err}</p>}
+    </div>
+  );
+}
+
+/** A name in a detail card that opens its own card. */
+function Follow({ id, name, go }: { id: string; name: string; go: (id: string) => void }) {
+  return <button className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  char_class: "Class", location_type: "Kind", is_major: "Major figure", controller: "Held by", kind: "Kind (npc, pc)",
+  headquarters: "Seat", challenge: "Challenge rating", count: "How many", item_type: "Item type",
+};
+const LONG_FIELDS = new Set(["description", "personality", "summary", "consequences"]);
+const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, " ");
+const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
+
+/** The DM's edit form for anything in the world: the fields the engine lets them change, saved as one commit. */
+function EditDoc({ detail, branch, day, onSaved }: {
+  detail: PlaceDetail; branch: string; day: number | null; onSaved: () => void;
+}) {
+  const kinds = useMemo(() => detail.editable ?? {}, [detail]);
+  const start = useMemo(() => Object.fromEntries(Object.keys(kinds).map((f) => [f, shown(detail.fields?.[f])])), [kinds, detail]);
+  const [vals, setVals] = useState<Record<string, string>>(start);
+  const [choices, setChoices] = useState<Record<string, NamedDoc[]>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const types = [...new Set(Object.values(kinds).filter((k) => k.startsWith("ref:")).flatMap((k) => k.slice(4).split("|")))];
+    if (!types.length) return;
+    api.names(types, branch, day).then((docs) => {
+      const out: Record<string, NamedDoc[]> = {};
+      for (const [f, k] of Object.entries(kinds)) {
+        if (!k.startsWith("ref:")) continue;
+        const allowed = k.slice(4).split("|");
+        out[f] = docs.filter((d) => allowed.includes(d.type) && d.id !== detail.id);
+      }
+      setChoices(out);
+    }).catch((e) => setErr(e.message));
+  }, [kinds, detail.id, branch, day]);
+  const save = async () => {
+    const changes: Record<string, unknown> = {};
+    for (const [f, k] of Object.entries(kinds)) {
+      if (vals[f] === start[f]) continue;
+      changes[f] = k === "bool" ? vals[f] === "true" : k === "list" ? vals[f].split(",").map((x) => x.trim()).filter(Boolean) : vals[f];
+    }
+    if (!Object.keys(changes).length) { onSaved(); return; }
+    setBusy(true); setErr(null);
+    try {
+      await api.editDoc(detail.id, { changes, branch, day });
+      onSaved();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (f: string, v: string) => setVals((o) => ({ ...o, [f]: v }));
+  return (
+    <div className="mb-3 space-y-2 rounded-lg border border-ink-700 bg-ink-950/50 p-2.5">
+      {Object.entries(kinds).map(([f, k]) => (
+        <Field key={f} label={fieldLabel(f)}
+          hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : undefined}>
+          {k.startsWith("ref:") ? (
+            <select className={inputCls} value={vals[f]} onChange={(e) => set(f, e.target.value)}>
+              <option value="">—</option>
+              {vals[f] && !(choices[f] ?? []).some((c) => c.id === vals[f]) && <option value={vals[f]}>{vals[f]}</option>}
+              {(choices[f] ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.kind ? ` (${c.kind})` : ""}</option>)}
+            </select>
+          ) : k === "bool" ? (
+            <select className={inputCls} value={vals[f] === "true" ? "true" : "false"} onChange={(e) => set(f, e.target.value)}>
+              <option value="false">No</option>
+              <option value="true">Yes</option>
+            </select>
+          ) : LONG_FIELDS.has(f) ? (
+            <textarea className={cx(inputCls, "min-h-[5rem]")} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
+          ) : (
+            <input className={inputCls} type={k === "int" ? "number" : "text"} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
+          )}
+        </Field>
+      ))}
+      <ErrorBox error={err} />
+      <div className="flex items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
+        {busy && <Spinner />}
+      </div>
     </div>
   );
 }

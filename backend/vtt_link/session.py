@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from graph.store import GraphStore
 from vtt_link import client
 from vtt_link.scene import _world, link_map
 
+log = logging.getLogger(__name__)
 TAG = "lwe:"  # tags on VTT assets: "lwe:<doc id>", plus "lwe-day:<n>" and "lwe-branch:<name>" on maps
 RECENT_DAYS = 30
 
@@ -140,6 +142,67 @@ def save_town_plan(store: GraphStore, place_id: str, branch: str = "main", day: 
     job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push,
                            legend={"title": detail["name"], "places": plan_key(w, place_id, link=plan["link"])})
     return {"job": job["id"], "plan": plan}
+
+
+_own_jobs: dict[str, dict[str, Any]] = {}  # our own plans being drawn (in this process): id -> status
+
+
+def draw_own_plan(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None,
+                  layout: str | None = None, push: bool = False) -> dict[str, Any]:
+    """Lay out this town with our own city generator (atlas.citygen) where it is on the atlas, from what the world
+    says about it, draw it, add it to the VTT library as the town's plan from ``day`` and lay it on the globe.
+    Runs in the background: poll :func:`own_plan_job`."""
+    import uuid
+
+    import auth
+    from atlas.service import atlas_path, plan_slug
+    w = _world(store, branch, day)
+    place = w.get(place_id)
+    if not place or place["@type"] != "Location" or place.get("lon") is None:
+        raise ValueError(f"{place_id} isn't a place on the map")
+    slug = plan_slug(w)
+    if not slug:
+        raise ValueError("This world has no atlas to lay the town out on")
+    job_id = uuid.uuid4().hex[:12]
+    job = _own_jobs[job_id] = {"job": job_id, "status": "running", "message": "Laying out the streets…",
+                               "error": None, "linked": None, "globe": None, "spec": None}
+
+    def run() -> None:
+        try:
+            from atlas.citygen.plan import generate
+            from atlas.citygen.render import render
+            from atlas.citygen.site import from_atlas
+            from atlas.citygen.world import spec_for
+            from atlas.service import plan_key
+            site = from_atlas(atlas_path(slug), place["lon"], place["lat"])
+            from atlas.citygen.site import REACH_M
+            coastal = site.land.area < 0.995 * (2 * REACH_M) ** 2  # sea somewhere in its surroundings
+            spec = spec_for(w, place_id, layout=layout, world_seed=slug, coastal=coastal)
+            job["spec"] = {"population": spec.population, "layout": spec.layout, "walls": spec.walls,
+                           "wharves": spec.wharves, "landmarks": spec.landmarks, "districts": spec.district_names}
+            plan = generate(site, spec)
+            job["message"] = "Drawing the plan…"
+            png = render(plan, title=place["name"])
+            job["message"] = "Saving it to the tabletop…"
+            tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town",
+                    f"lwe-layout:{spec.layout}"]
+            asset = client.upload_plan(png, plan, title=f"{place['name']}: town plan", tags=tags, push=push,
+                                       legend={"title": place["name"], "places": plan_key(w, place_id)},
+                                       description=f"{place['name']}, drawn by the world engine ({spec.layout} streets)")
+            job["linked"] = link_map(store, place_id, asset["id"], branch=branch, day=w.day, kind="town")
+            job["message"] = "Laying it on the globe…"
+            job["globe"] = plan_on_globe(store, place_id, branch)
+            job.update(status="done", message="Done")
+        except Exception as e:  # noqa: BLE001 - reported to the DM through the job
+            log.exception("Own town plan of %s failed", place_id)
+            job.update(status="failed", error=str(e), message=None)
+
+    auth.spawn(run, f"own-plan-{job_id}")
+    return {"job": job_id}
+
+
+def own_plan_job(job_id: str) -> dict[str, Any] | None:
+    return _own_jobs.get(job_id)
 
 
 def _saved_plan(w, place_id: str) -> dict[str, Any] | None:

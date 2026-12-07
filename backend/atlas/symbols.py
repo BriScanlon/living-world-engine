@@ -271,6 +271,9 @@ def kinds_for(h: int, b: int) -> list[tuple[str, float]]:
 
 
 SPREAD = 1.0  # candidate spots within this many cells of a cell's centre (then kept only in the cell's own area)
+# Close in, a cell's square of candidate spots is far wider than the frame: they are drawn block by block (BLOCK_PX
+# squares of the map, each seeded by where it is), only for the blocks in the frame, rather than for the whole square
+BLOCKS_FROM, BLOCK_PX = 2048, 512
 # Patchy cover (#72): a symbol is kept where smooth noise (in cell units, from the map's own position, so tiles agree)
 # beats a threshold: (noise - lo) * gain is the chance. Woods get glades and thick stands; open ground goes in clumps.
 PATCHY = {"broadleaf": (0.28, 2.4), "pine": (0.28, 2.4), "jungle": (0.25, 2.2), "palm": (0.25, 2.2),
@@ -333,10 +336,14 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
             size *= 1.0 + 0.6 * min(1.0, max(0.0, (h - MOUNTAIN) / 30))
         if not count:
             continue
-        g = np.random.default_rng(r.getrandbits(64))  # the same spots whatever the frame: tiles meet seamlessly
-        sp = np.array([x, y]) + g.uniform(-SPREAD, SPREAD, (count, 2)) * cell_px
-        bits = g.integers(0, 2 ** 32, count)
-        dice = g.random(count)
+        key = r.getrandbits(64)
+        if 2 * SPREAD * cell_px > BLOCKS_FROM:
+            sp, bits, dice = _block_spots(key, n, x, y, cell_px, W, H, origin)
+        else:
+            g = np.random.default_rng(key)  # the same spots whatever the frame: tiles meet seamlessly
+            sp = np.array([x, y]) + g.uniform(-SPREAD, SPREAD, (count, 2)) * cell_px
+            bits = g.integers(0, 2 ** 32, count)
+            dice = g.random(count)
         keep = np.flatnonzero((sp[:, 0] >= 0) & (sp[:, 0] < W) & (sp[:, 1] >= 0) & (sp[:, 1] < H))
         if not len(keep):
             continue
@@ -360,6 +367,35 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
                 out.append(Symbol(kind, sx, sy, size, int(bits[k])))
     out.sort(key=lambda s: (s.y, s.x))
     return out
+
+
+def _block_spots(key: int, n: float, x: float, y: float, cell_px: float, W: int, H: int,
+                 origin: tuple[float, float]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A cell's ``n`` candidate spots over its square (SPREAD cells round it), only where the square meets the
+    W x H frame: block by block, each block seeded by the cell's key and its place on the map (``origin`` + pixel),
+    so any frame gets the same spots there (tiles meet seamlessly)."""
+    half = SPREAD * cell_px
+    x0, x1, y0, y1 = max(0.0, x - half), min(float(W), x + half), max(0.0, y - half), min(float(H), y + half)
+    empty = np.zeros((0, 2)), np.zeros(0, dtype=np.int64), np.zeros(0)
+    if x0 >= x1 or y0 >= y1:
+        return empty
+    per_block = n / (2 * half) ** 2 * BLOCK_PX ** 2
+    pts, bits, dice = [], [], []
+    ox, oy = origin
+    for bx in range(int((x0 + ox) // BLOCK_PX), int((x1 + ox) // BLOCK_PX) + 1):
+        for by in range(int((y0 + oy) // BLOCK_PX), int((y1 + oy) // BLOCK_PX) + 1):
+            g = np.random.default_rng([key, bx & 0xFFFFFFFF, by & 0xFFFFFFFF])
+            count = int(per_block) + (1 if g.random() < per_block - int(per_block) else 0)
+            if not count:
+                continue
+            p = g.uniform(0, BLOCK_PX, (count, 2)) + (bx * BLOCK_PX - ox, by * BLOCK_PX - oy)
+            inside = (np.abs(p[:, 0] - x) <= half) & (np.abs(p[:, 1] - y) <= half)  # the cell's own square
+            pts.append(p[inside])
+            bits.append(g.integers(0, 2 ** 32, count)[inside])
+            dice.append(g.random(count)[inside])
+    if not pts:
+        return empty
+    return np.concatenate(pts), np.concatenate(bits), np.concatenate(dice)
 
 
 def draw(img: Image.Image, symbols: list[Symbol]) -> None:

@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     atlas_outer_world: bool = True
     parchment_warm_zoom: int = 8
     parchment_warm_tiles: int = 1500
+    # Processes drawing parchment tiles side by side (0 = in the request's own thread, one at a time)
+    parchment_workers: int = 3
 
     # Virtual tabletop (vtt/): where the world engine sends maps and scenes. Empty = not linked.
     vtt_url: str = ""

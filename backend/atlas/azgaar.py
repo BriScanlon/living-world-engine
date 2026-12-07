@@ -24,6 +24,7 @@ from typing import Any
 from shapely.geometry import LineString, Point, Polygon, mapping, shape
 from shapely.ops import unary_union
 
+from atlas.settlements import kind_for
 from graph import builders as b
 from graph.schema import slugify
 
@@ -264,7 +265,8 @@ class AzgaarWorld:
         for bg_i, bg in burgs.items():
             lon, lat = self.lonlat(bg["x"], bg["y"])
             cell = cells[bg["cell"]] if 0 <= bg.get("cell", -1) < len(cells) else {}
-            kind = "capital" if bg.get("capital") else ("city" if (bg.get("population") or 0) >= 10 else "town")
+            # a town or a city by the DMG's sizes (atlas.settlements); villages and hamlets are the globe's own dots
+            kind = kind_for(int((bg.get("population") or 0) * 1000), bool(bg.get("capital")), floor="town")
             tags = [t for t in (cultures.get(bg.get("culture")), religions.get(cell.get("religion")),
                                 "port" if bg.get("port") else None) if t]
             docs.append(b.entity("Location", bg.get("name") or f"Burg {bg_i}", uid=self.uid("b", bg_i, bg.get("name", "")),
