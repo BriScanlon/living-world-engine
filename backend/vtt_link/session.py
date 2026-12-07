@@ -179,7 +179,8 @@ def draw_own_plan(store: GraphStore, place_id: str, branch: str = "main", day: i
             coastal = site.land.area < 0.995 * (2 * REACH_M) ** 2  # sea somewhere in its surroundings
             spec = spec_for(w, place_id, layout=layout, world_seed=slug, coastal=coastal)
             job["spec"] = {"population": spec.population, "layout": spec.layout, "walls": spec.walls,
-                           "wharves": spec.wharves, "landmarks": spec.landmarks, "districts": spec.district_names}
+                           "wharves": spec.wharves, "landmarks": spec.landmarks, "districts": spec.district_names,
+                           "streets": spec.street_style}
             plan = generate(site, spec)
             job["message"] = "Drawing the plan…"
             png = render(plan, title=place["name"])

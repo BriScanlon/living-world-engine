@@ -122,3 +122,34 @@ def test_a_towns_spec_comes_from_the_world():
     assert spec.seed == spec_for(w, "Location/saltmere", world_seed="x", coastal=True).seed  # the same city each time
     inland = spec_for(w, "Location/saltmere", layout="nonsense", world_seed="x", coastal=False)
     assert inland.wharves == 0 and inland.layout == "planned"
+
+
+def test_streets_are_named_in_the_towns_tongue():
+    from atlas.citygen.streets import _latin_adj, style_for
+    assert style_for("A kingdom modelled on Rome around 300 AD", "roman") == "latin"
+    assert style_for("Jarls and their skalds rule here") == "norse"
+    assert style_for("", "medieval") == "english" and style_for("", "roman") == "latin"
+    assert [_latin_adj(n) for n in ("Ostia", "Athgal", "Azure City")] == ["Ostiensis", "Athgalensis", "Azurensis"]
+    # a town to the north: the road out of the north gate is named after it
+    site = Site(land=LAND, roads=[math.pi / 2, math.pi], lon=9.75, lat=36.76,
+                towns=[(math.pi / 2 + 0.1, 30_000, "Varenna"), (math.pi, 60_000, "Holmby")])
+    for style, north in (("latin", "Via Varennensis"), ("english", "Varenna Road")):
+        plan = generate(site, Spec(population=20_000, wharves=4, seed=3, street_style=style))
+        roads = layer(plan, "roads")
+        names = [p.get("name") for _, p in roads]
+        assert all(names) and north in names, names
+        assert ("Vicus Murorum" if style == "latin" else "Wall Street") in names  # the street inside the walls
+        # the road on into the country and the street inside the gate share the name
+        assert sum(n == north for n in names) == 2
+
+
+def test_naming_streets_leaves_the_streets_as_they_were(city):
+    again = generate(Site(land=LAND, roads=SITE.roads, lon=SITE.lon, lat=SITE.lat,
+                          towns=[(0.0, 20_000, "Elsewhere")]), SPEC)
+    assert layer(again, "buildings")[0][0].equals(layer(city, "buildings")[0][0])
+
+
+def test_street_names_go_on_the_globe(city):
+    land_ll = prep(Polygon([SITE.to_lonlat(x, y) for x, y in LAND.exterior.coords]))
+    fc = townmap.build(city, lon=SITE.lon, lat=SITE.lat, land=land_ll, turn=0.0)
+    assert any(f["properties"].get("name") for f in fc["features"] if f["properties"]["layer"] == "roads")

@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw
-from shapely.geometry import box, shape
+from shapely.geometry import LineString, box, shape
 
 from atlas.cartography import serif
 
@@ -137,6 +137,18 @@ def render(plan: dict[str, Any], title: str = "") -> bytes:
     for g, p in _layer(plan, "landmarks"):
         if p.get("name"):
             label(p["name"], g.centroid, small, INK)
+    # street names along their streets, once each: in the city first (a road out of a gate shares its street's
+    # name), where the street runs straightest; then out in the country for names not lettered yet
+    street = serif(int(15 * SS * LONG_SIDE / 2880))
+    town = shapely.union_all([g for g, _ in _layer(plan, "districts")] or [shapely.Polygon()])
+    done: set[str] = set()
+    avoid = [px(g).buffer(10 * SS) for g, p in _layer(plan, "landmarks")] + \
+        [px(g).buffer(25 * SS) for g, p in _layer(plan, "squares")]
+    for where in (town, view):
+        for g, p in sorted(_layer(plan, "roads"), key=lambda gp: -gp[0].intersection(where).length):
+            if p.get("name") and p["name"] not in done and \
+                    _street_label(img, px(g.intersection(where).intersection(view)), p["name"], street, avoid):
+                done.add(p["name"])
 
     # title, compass, scale bar
     if title:
@@ -148,6 +160,48 @@ def render(plan: dict[str, Any], title: str = "") -> bytes:
     buf = io.BytesIO()
     out.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+def _street_label(img: Image.Image, line, text: str, font, avoid: list) -> bool:
+    """Letter ``text`` along a street (pixels) on a straight stretch long enough for it, nearest the street's middle,
+    clear of everything in ``avoid`` (pixel shapes: great buildings, names already lettered; the label's own box is
+    added to it)."""
+    parts = [p for p in shapely.get_parts(line) if p.geom_type == "LineString" and not p.is_empty]
+    if not parts:
+        return False
+    tw = ImageDraw.Draw(img).textlength(text, font=font)
+    clear = shapely.union_all(avoid) if avoid else None
+    best = None
+    for p in parts:
+        n = max(2, int(p.length // max(tw * 0.25, 1)))
+        for i in range(n):
+            d = p.length * (i + 0.5) / n
+            if d < tw * 0.6 or p.length - d < tw * 0.6:
+                continue
+            a, b = p.interpolate(d - tw * 0.55), p.interpolate(d + tw * 0.55)
+            straight = a.distance(b) / (tw * 1.1)  # 1 on a straight stretch
+            if straight < 0.92:
+                continue
+            footprint = LineString([a, b]).buffer(font.size * 0.8, cap_style="flat")
+            if clear is not None and footprint.intersects(clear):
+                continue
+            score = straight - 0.5 * abs(d / p.length - 0.5)  # towards the middle of the street
+            if best is None or score > best[0]:
+                best = (score, p.interpolate(d), math.degrees(math.atan2(-(b.y - a.y), b.x - a.x)), footprint)
+    if best is None:
+        return False
+    _, at, angle, footprint = best
+    avoid.append(footprint.buffer(font.size))
+    if angle > 90 or angle < -90:  # never upside down
+        angle += 180 if angle < -90 else -180
+    pad = 8
+    h = font.size * 2
+    tile = Image.new("RGBA", (int(tw) + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(tile).text((tile.width / 2, tile.height / 2), text, font=font, fill=INK + (255,), anchor="mm",
+                              stroke_width=max(2, font.size // 6), stroke_fill=ROAD + (255,))
+    tile = tile.rotate(angle, expand=True, resample=Image.BICUBIC)
+    img.paste(tile, (int(at.x - tile.width / 2), int(at.y - tile.height / 2)), tile)
+    return True
 
 
 def _compass(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float) -> None:

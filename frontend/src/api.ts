@@ -396,7 +396,7 @@ export interface OwnPlanJob {
   error: string | null;
   linked: { map: string } | null;
   globe: { on_land: number; docks_at_sea: number | null } | null;
-  spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[] } | null;
+  spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[]; streets?: string } | null;
 }
 
 export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
