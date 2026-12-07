@@ -20,3 +20,6 @@ uploads/
 .data-dev/
 backend/data/
 data/
+
+# The DM's own campaign material, used as test input: never committed (the repo is public)
+sample_data/private/

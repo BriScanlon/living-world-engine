@@ -97,3 +97,42 @@ def test_painting_a_spot_makes_a_place_and_links_the_map_there(world, vtt):
     collect(world, again["job"])
     w12 = WorldView(world.all_documents("main"), 12)
     assert [m["vtt_map_id"] for m in w12.of_type("Map") if m["place"] == first["place"]] == [f"map-{again['job']}"]
+
+
+def test_a_town_under_the_crosshair_gets_its_plan_not_a_painting(world):
+    from atlas.local import brief
+    _, lon, lat = _greywater(world)
+    here = brief(world, lon + 0.005, lat)["look"]["settlement"]
+    assert here["id"] == "Location/greywater" and here["plan"]["generator"] == "city"
+    assert here["plan"]["link"].startswith("https://watabou.github.io/city-generator/")
+    assert brief(world, lon, lat - 0.3)["look"]["settlement"] is None  # 33 km out: open country, painted as before
+
+
+def test_a_village_dot_becomes_a_place_with_the_same_plan(world, vtt, monkeypatch):
+    from atlas.local import _atlas_dir, brief, plan_here
+    from atlas.local import _features
+    from atlas.villages import ensure_villages
+    from graph.world import WorldView
+    from vtt_link import client
+    from vtt_link.session import collect
+
+    def save_plan(url, *, title, tags=None, push=False, legend=None):
+        jid = f"job{len(vtt)}"
+        vtt[jid] = {"id": jid, "status": "done", "result_asset_id": f"plan-{jid}", "input": {"url": url, "tags": tags or []}}
+        return vtt[jid]
+
+    monkeypatch.setattr(client, "save_plan", save_plan)
+    w = WorldView(world.all_documents("main"))
+    folder = _atlas_dir(w)
+    ensure_villages(folder, folder.name)
+    props, g, _ = next(f for f in _features(folder, "villages") if f[0].get("kind") == "village")
+    seen = brief(world, g.x, g.y)["look"]["settlement"]
+    assert seen["id"] is None and seen["name"] == props["name"]
+    assert seen["plan"]["generator"] == "village"
+    out = plan_here(world, g.x, g.y, push=True)
+    assert out["place"].startswith("Location/") and out["name"] == props["name"]
+    linked = collect(world, out["job"])["linked"]
+    assert linked["place"] == out["place"]
+    again = brief(world, g.x, g.y)["look"]["settlement"]
+    assert again["id"] == out["place"]
+    assert again["plan"]["link"] == seen["plan"]["link"]  # the saved village keeps the plan its dot showed

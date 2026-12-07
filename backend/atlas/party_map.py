@@ -505,7 +505,7 @@ def _clusters(features: list[dict[str, Any]], proj: Projection, radius: float) -
 
 def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, ss: float, *,
                provinces: dict[str, Any] | None = None, realm_tints: list | None = None, avoid_boxes=(),
-               cell_px: float | None = None, budget: int = 80000, wobble: bool = True, keep: tuple | None = None,
+               avoid_shapes=(), cell_px: float | None = None, budget: int = 80000, wobble: bool = True, keep: tuple | None = None,
                density: float = 1.0, outer: dict[str, Any] | None = None):
     """The world as a cartographer draws it, on a W x H canvas through ``proj`` (anything with ``__call__``, ``arr``,
     ``inverse``): sea, shallows and ripples, land, biome and realm washes, borders, terrain symbols, rivers, roads,
@@ -617,6 +617,8 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
             adraw.line([tuple(q) for q in pts], fill=255, width=int(6 * ss))
     for bx in avoid_boxes:
         adraw.rectangle(bx, fill=255)
+    for pts in avoid_shapes:  # pixel outlines: ground kept clear, as a town plan's streets
+        adraw.polygon([tuple(q) for q in pts], fill=255)
     cells = _relief_px(proj, relief)
     origin = (getattr(proj, "ox", 0.0), getattr(proj, "oy", 0.0))  # tiles: the map position
     placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,

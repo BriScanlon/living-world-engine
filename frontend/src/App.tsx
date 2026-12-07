@@ -92,22 +92,24 @@ export default function App() {
 
   return (
     <div className="min-h-full">
-      <header className="sticky top-0 z-10 border-b border-ink-800 bg-ink-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
-          <div className="flex items-center gap-2.5">
+      {/* Phones: a compact header that scrolls away (the atlas needs the height); wide screens: sticky */}
+      <header className="z-10 border-b border-ink-800 bg-ink-950/90 backdrop-blur lg:sticky lg:top-0">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2 sm:px-5 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span className="text-xl">🕯️</span>
-            <div>
-              <div className="font-display text-lg leading-tight text-ink-100">Living World Engine</div>
-              <div className="text-[11px] uppercase tracking-[0.18em] text-ink-400">DM Forecast Dashboard</div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-base leading-tight text-ink-100 sm:text-lg">Living World Engine</div>
+              <div className="hidden text-[11px] uppercase tracking-[0.18em] text-ink-400 sm:block">DM Forecast Dashboard</div>
             </div>
           </div>
-          <nav className="flex flex-1 flex-wrap gap-1">
+          {/* below lg: its own full-width row that swipes sideways instead of wrapping onto several lines */}
+          <nav className="scroll-thin order-last -mx-3 flex w-[calc(100%+1.5rem)] flex-nowrap gap-1 overflow-x-auto px-3 pb-0.5 sm:-mx-5 sm:w-[calc(100%+2.5rem)] sm:px-5 lg:order-none lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:overflow-visible lg:px-0 lg:pb-0">
             {NAV.map((n) => (
               <button
                 key={n.id}
                 onClick={() => go(n.id)}
                 className={cx(
-                  "rounded-lg px-3 py-1.5 text-sm transition",
+                  "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition",
                   view === n.id ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100",
                 )}
               >
@@ -115,11 +117,11 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs lg:ml-0">
             {campaigns.length > 0 && health && (
               <select
                 title="Campaign (each world is its own database)"
-                className="rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-ink-100 focus:border-ember-500 focus:outline-none"
+                className="max-w-[11rem] truncate rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-ink-100 focus:border-ember-500 focus:outline-none sm:max-w-xs"
                 value={health.campaign}
                 onChange={(e) => switchCampaign(e.target.value)}
               >
@@ -140,12 +142,12 @@ export default function App() {
             )}
             {me?.multi_user && <Badge tone={me.admin ? "violet" : "neutral"} title={me.name}>{me.display}</Badge>}
             {health ? (
-              <>
+              <span className="hidden items-center gap-2 md:flex">
                 <Badge tone={health.terminusdb.ok ? "green" : "red"} title={health.terminusdb.error}>
                   TerminusDB {health.terminusdb.ok ? health.terminusdb.version : "down"}
                 </Badge>
                 <Badge tone={health.mock_llm ? "violet" : "blue"}>{health.mock_llm ? "MOCK_LLM" : health.llm_model}</Badge>
-              </>
+              </span>
             ) : (
               <Badge tone="red">backend unreachable</Badge>
             )}
@@ -154,7 +156,7 @@ export default function App() {
       </header>
       {active && !active.writable && (
         <div className="border-b border-ember-600/40 bg-ember-600/15">
-          <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-5 py-2 text-sm text-ember-300">
+          <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-xs text-ember-300 sm:px-5 sm:text-sm">
             <span>You can look around <b>{campaignName(active, health, me)}</b>, but not change it. Make your own copy to
               run forecasts, ingest notes and mark what the party knows.</span>
             <Button variant="primary" className="py-1" disabled={copying} onClick={copyActive}>
@@ -165,7 +167,7 @@ export default function App() {
       )}
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
-      <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-5 py-6">
+      <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">
         {view === "forecast" && <Forecaster health={health} onOpenBriefing={openBriefing} onChanged={refresh} />}
         {view === "briefing" && <Briefing branches={branches} selected={selected} onSelect={setSelected} onChanged={refresh} />}
         {view === "atlas" && (

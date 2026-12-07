@@ -20,6 +20,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from atlas.settlements import population_for
+
 SEA_LEVEL = 20
 # biome id -> how well people can live there
 BIOME_HAB = {1: 0.15, 2: 0.2, 3: 0.6, 4: 0.9, 5: 0.8, 6: 1.0, 7: 0.5, 8: 0.75, 9: 0.45, 10: 0.12, 11: 0.0, 12: 0.35}
@@ -221,8 +223,13 @@ def build(xy: np.ndarray, nbrs: list[list[int]], h: list[int], biome: list[int],
         spare = sorted((t for t in towns if t not in keep), key=lambda t: float(hab[t]))
         drop = set(spare[:len(towns) - max_towns])
         towns = [t for t in towns if t not in drop]
-    population = [round((8 + 32 * min(1.0, hab[t])) if t in set(caps) else (0.5 + 8.5 * min(1.0, hab[t] / 1.2)), 2)
-                  for t in towns]
+    # sizes as the DMG gives them (atlas.settlements), in thousands as Azgaar keeps them: a realm's capital, its
+    # province seats as cities, the rest towns, the better the land the bigger (most towns small, a few large)
+    seats = {s for seeds in seeds_per_realm for s in seeds} - set(caps)
+    share = lambda t: min(1.0, float(hab[t]) / 1.2)  # noqa: E731
+    population = [round(population_for("capital", share(t)) / 1000 if t in set(caps) else
+                        population_for("city", share(t)) / 1000 if t in seats else
+                        population_for("town", share(t) ** 1.6) / 1000, 3) for t in towns]
     port = [1 if harbor[t] in (1, 2) else 0 for t in towns]
     return Polities(culture=culture, culture_centers=c_seeds, capitals=caps, state=state, towns=towns,
                     population=population, port=port, province=province, province_seeds=seeds_per_realm)

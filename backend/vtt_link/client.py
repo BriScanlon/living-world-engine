@@ -6,6 +6,7 @@ carries ``VTT_ENGINE_KEY``, so only the engine can act on a table by name.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -33,11 +34,12 @@ def _headers() -> dict[str, str]:
     return {"X-LWE-Table": auth.current().name, "X-LWE-Engine-Key": s.vtt_engine_key}
 
 
-def _call(method: str, path: str, **kw) -> Any:
+def _call(method: str, path: str, timeout: float | None = None, **kw) -> Any:
     if not configured():
         raise VTTError("The virtual tabletop isn't linked (set VTT_URL)")
     try:
-        r = httpx.request(method, base_url() + path, timeout=get_settings().vtt_timeout_seconds, headers=_headers(),
+        r = httpx.request(method, base_url() + path, timeout=timeout or get_settings().vtt_timeout_seconds,
+                          headers=_headers(),
                           **kw)
     except httpx.HTTPError as e:
         raise VTTError(f"Can't reach the virtual tabletop at {base_url()}: {e}") from e
@@ -109,6 +111,30 @@ def generate_map(description: str, *, title: str | None = None, tags: list[str] 
 def make_token(name: str, description: str, tags: list[str] | None = None) -> dict[str, Any]:
     """Queue a round top-down portrait token for a character."""
     return _call("POST", "/api/tokens", json={"name": name[:80], "description": description[:600], "tags": tags or []})
+
+
+def save_plan(url: str, *, title: str, tags: list[str] | None = None, push: bool = False,
+              legend: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Queue rendering a town plan (a Watabou generator link) into the library, with a key of the town's places
+    (``legend``: ``{"title", "places": [{"name", "kind", "faction"}]}``). Returns the job (poll with :func:`job`)."""
+    return _call("POST", "/api/plans", json={"url": url, "title": title[:80], "tags": tags or [], "push": push,
+                                             "legend": legend})
+
+
+def upload_plan(png: bytes, geometry: dict[str, Any], *, title: str, tags: list[str] | None = None,
+                push: bool = False, legend: dict[str, Any] | None = None, description: str = "") -> dict[str, Any]:
+    """Add a town plan the engine drew itself (its picture and geometry) to the library, kept like a rendered one
+    (bare picture, key, pins). Returns the asset."""
+    meta = {"title": title[:80], "tags": tags or [], "push": push, "legend": legend, "description": description}
+    return _call("POST", "/api/plans/upload", timeout=120, data={"meta": json.dumps(meta)},
+                 files={"file": ("plan.png", png, "image/png"),
+                        "geometry": ("plan.json", json.dumps(geometry).encode(), "application/json")})
+
+
+def rekey_plan(asset_id: str, legend: dict[str, Any]) -> dict[str, Any]:
+    """Redraw a saved plan's key and pins (``places[].pin``: [x, y] fractions of the plan) without rendering it
+    again. VTTError (409) if it was saved before bare plans were kept."""
+    return _call("POST", f"/api/plans/{asset_id}/key", json={"legend": legend})
 
 
 def job(job_id: str) -> dict[str, Any]:

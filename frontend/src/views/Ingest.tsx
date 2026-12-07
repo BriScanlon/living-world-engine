@@ -69,7 +69,7 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Field label="Into branch">
             <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
               {branches.filter((b) => !b.is_forecast).map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}

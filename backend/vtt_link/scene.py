@@ -59,7 +59,9 @@ def maps_for(store: GraphStore, place_id: str, branch: str = "main", day: int | 
 
 def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str = "main", day: int = 0,
              kind: str = "battle", rotation_deg: float = 0.0, replace: bool = True) -> dict[str, Any]:
-    """Attach a VTT map to a place from ``day``. With ``replace`` the place's current map ends that day."""
+    """Attach a VTT map to a place from ``day``. With ``replace`` the place's current map of the same kind (a battle
+    map, a town plan) ends that day. Only battle maps get the AI painting's scale when the VTT doesn't know one: a
+    town plan's scale is its own, so it gets no footprint on the globe unless the VTT has been told it."""
     w = _world(store, branch, day)
     place = w.all.get(place_id)
     if not place or place["@type"] != "Location":
@@ -67,16 +69,17 @@ def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str =
     asset = client.get_map(vtt_map_id)
     try:
         view = client.map_view(vtt_map_id)
-        mpp = view.get("metresPerPx")
+        # the VTT guesses a battle map's scale for every map; a town plan shown whole ("contain") has its own
+        mpp = view.get("metresPerPx") if kind == "battle" or view.get("mode") == "scale" else None
     except client.VTTError:
         mpp = None
-    if not mpp and asset.get("width"):
+    if not mpp and asset.get("width") and kind == "battle":
         mpp = AI_MAP_FEET_ACROSS * 0.3048 / asset["width"]
     xy = _coords(w, place_id) or (None, None)
     docs = []
     if replace:
         for m in w.of_type("Map"):
-            if m.get("place") == place_id and m.get("in_world_end") is None:
+            if m.get("place") == place_id and m.get("in_world_end") is None and (m.get("kind") or "battle") == kind:
                 docs.append(b.end(m, day))
     uid = stable_uid("map", place_id, vtt_map_id, day)
     doc = b.entity("Map", asset.get("title") or "Battle map", uid=uid, start=day, session=f"vtt/{branch}",

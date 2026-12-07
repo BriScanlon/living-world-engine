@@ -144,7 +144,7 @@ export default function Homebrew() {
             )}
             <Field label="Name"><input className={inputCls} value={draft.name} maxLength={80} onChange={(e) => set("name", e.target.value)} /></Field>
             {draft.kind === "monster" && <>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <Field label="Size"><select className={inputCls} value={String(draft.size ?? "Medium")} onChange={(e) => set("size", e.target.value)}>
                   {state?.sizes.map((s) => <option key={s}>{s}</option>)}</select></Field>
                 <Field label="Type"><input className={inputCls} value={String(draft.type ?? "")} onChange={(e) => set("type", e.target.value)} /></Field>
@@ -164,13 +164,13 @@ export default function Homebrew() {
               </Field>
               <Field label="Actions" hint="One per line"><textarea className={cx(inputCls, "h-20")} value={lines(draft.actions)} onChange={(e) => set("actions", e.target.value)} /></Field>
             </>}
-            {draft.kind === "species" && <div className="grid grid-cols-3 gap-2">
+            {draft.kind === "species" && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Field label="Size"><select className={inputCls} value={String(draft.size ?? "Medium")} onChange={(e) => set("size", e.target.value)}>
                 {state?.sizes.map((s) => <option key={s}>{s}</option>)}</select></Field>
               <Field label="Speed"><input className={inputCls} value={String(draft.speed ?? "")} onChange={(e) => set("speed", e.target.value)} /></Field>
               <Field label="Creature type"><input className={inputCls} value={String(draft.creature_type ?? "")} onChange={(e) => set("creature_type", e.target.value)} /></Field>
             </div>}
-            {draft.kind === "item" && <div className="grid grid-cols-3 gap-2">
+            {draft.kind === "item" && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Field label="Rarity"><select className={inputCls} value={String(draft.rarity ?? "Uncommon")} onChange={(e) => set("rarity", e.target.value)}>
                 {state?.rarities.map((r) => <option key={r}>{r}</option>)}</select></Field>
               <Field label="Category"><input className={inputCls} value={String(draft.category ?? "")} onChange={(e) => set("category", e.target.value)} /></Field>

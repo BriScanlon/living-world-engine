@@ -127,6 +127,8 @@ SCHEMA: list[dict[str, Any]] = [
         "lat": _opt("xsd:double"),
         "province": _opt("Province"),
         "population": _opt("xsd:integer"),
+        # where the DM pinned it on its town's saved plan: "<plan tag>:<x>,<y>" (fractions; atlas.service.plan_key)
+        "plan_pin": _opt("xsd:string"),
     },
     {
         "@type": "Class",

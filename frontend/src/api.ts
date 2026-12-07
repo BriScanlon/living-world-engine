@@ -296,6 +296,8 @@ export interface AtlasState {
   rumors: GeoJSON.FeatureCollection;
   changed_provinces: number;
   maps?: MapFootprint[];
+  /** towns whose saved plan is drawn on the globe at true scale (GeoJSON, a `layer` on every feature) */
+  towns?: { place: string; name: string; url: string }[];
 }
 
 export interface MapFootprint {
@@ -332,6 +334,30 @@ export type AtlasView = "dm" | "party";
 /** What the party knows of a place: been there, heard of it, or nothing (fog). */
 export type PartyKnows = "visited" | "heard" | null;
 
+export interface TownPlan {
+  generator: "city" | "village" | "custom";
+  link: string;
+  preview: string;
+  /** features the place's lore turned on, with the words that did it */
+  from_lore?: Record<string, string[]>;
+}
+
+/** A town's places on its saved plan: `bare` is the plan without pins or key (null until the plan is saved) and
+ * each pin is [x, y] as fractions of it. */
+export interface PlanPins {
+  place: string;
+  name: string;
+  link: string;
+  map: string | null;
+  bare: string | null;
+  places: { id: string; name: string; kind: string; faction: string | null; pin: [number, number] | null }[];
+}
+
+export interface WizardVersion {
+  place: string; name: string; day: number; dry_run: boolean; ended: number; links: number;
+  places: Ref[]; people: Ref[]; factions: Ref[]; goals: Ref[]; rumors: Ref[];
+}
+
 export interface PlaceDetail {
   id: string;
   type: string;
@@ -350,7 +376,30 @@ export interface PlaceDetail {
   party?: { state: PartyKnows; here: boolean; marked: "KNOWS" | "BELIEVES" | null } | null;
   view?: AtlasView;
   travel?: Travel | null;
+  /** The settlement's plan on Watabou's generators, linked as Azgaar does (towns, cities, villages) */
+  town_plan?: TownPlan | null;
+  /** DM view: the fields the DM may edit (kind: text | int | bool | list | ref:<Type>|<Type>) and their values */
+  editable?: Record<string, string>;
+  fields?: Record<string, unknown>;
+  /** What it's tied to: a character's place and realm, a realm's seat, lands and members, an event's people */
+  links?: { label: string; id: string; name: string; note: string | null }[];
+  goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
+  summary?: string | null;
+  day?: number | null;
 }
+
+/** Our own city generator drawing a town's plan (atlas/citygen): polled until done or failed. */
+export interface OwnPlanJob {
+  job: string;
+  status: "running" | "done" | "failed";
+  message: string | null;
+  error: string | null;
+  linked: { map: string } | null;
+  globe: { on_land: number; docks_at_sea: number | null } | null;
+  spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[] } | null;
+}
+
+export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
 export interface Travel {
@@ -443,6 +492,13 @@ export const api = {
     ),
   place: (id: string, branch: string, day: number | null, view: AtlasView = "dm") =>
     req<PlaceDetail>(`/atlas/place/${id}?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}&view=${view}`),
+  ownPlan: (placeId: string, body: { branch: string; day: number | null; layout: string; push: boolean }) =>
+    req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
+  ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
+  editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
+    req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
+  names: (types: string[], branch: string, day: number | null) =>
+    req<NamedDoc[]>(`/world/names?types=${enc(types.join(","))}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   markParty: (body: { place: string; state: "visited" | "heard" | "unknown"; branch: string; day: number | null }) =>
     req<{ place: string; state: string; day: number; changed: boolean; table_refreshed: boolean }>("/party/knowledge", json(body)),
   partyMapUrl: (branch: string, day: number | null, style?: PartyMapStyle) =>
@@ -484,6 +540,16 @@ export const api = {
   paintMap: (placeId: string, body: { branch: string; day: number | null; description?: string; animate?: boolean }) =>
     req<{ job: string; brief: MapBrief }>(`/places/${placeId}/paint-map`, json(body)),
   collectPaint: (jobId: string) => req<PaintStatus>(`/vtt/jobs/${jobId}/collect`),
+  replaceGenerated: (placeId: string, body: { branch: string; day: number | null; dry_run: boolean }) =>
+    req<WizardVersion>(`/places/${placeId}/replace-generated`, json(body)),
+  /** Render a settlement's town plan into the VTT library (and onto the table); poll collectPaint with the job */
+  saveTownPlan: (placeId: string, body: { branch: string; day: number | null; push: boolean }) =>
+    req<{ job: string; plan: TownPlan }>(`/places/${placeId}/town-plan`, json(body)),
+  planPins: (placeId: string, branch: string, day: number | null) =>
+    req<PlanPins>(`/places/${placeId}/plan-pins?branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  /** Pin places on the town's saved plan and redraw it; `job` (poll collectPaint) when it had to be drawn afresh */
+  setPlanPins: (placeId: string, body: { branch: string; day: number | null; pins: Record<string, [number, number] | null> }) =>
+    req<PlanPins & { asset: VttMap | null; job: string | null }>(`/places/${placeId}/plan-pins`, json(body)),
   paintTokens: (placeId: string, body: { branch: string; day: number | null }) =>
     req<{ queued: { name: string; job: string }[]; already: string[] }>(`/places/${placeId}/tokens`, json(body)),
   tableLog: () => req<TableLog>("/vtt/session-log"),
@@ -502,6 +568,11 @@ export const api = {
     req<LocalBrief>(`/atlas/local-brief?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   paintLocal: (body: { lon: number; lat: number; branch: string; day: number | null; name?: string; description?: string }) =>
     req<{ place: string; name: string; job: string }>("/atlas/local-map", json(body)),
+  /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
+  planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
+    req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
+  villagePlan: (name: string, kind: string, lon: number, lat: number) =>
+    req<TownPlan>(`/atlas/village-plan?name=${enc(name)}&kind=${enc(kind)}&lon=${lon}&lat=${lat}`),
 };
 
 /** A spot on the globe, described from the world around it (for a zoom-in battle map). */
@@ -510,7 +581,11 @@ export interface LocalBrief {
   description: string;
   day: number;
   existing: string | null;
-  look: { lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string } };
+  look: {
+    lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string };
+    /** A town, city or village under the spot: its plan is the local map, rather than a painting */
+    settlement?: { id: string | null; name: string; kind: string; km: number; plan: TownPlan | null } | null;
+  };
 }
 
 export interface MapBrief {

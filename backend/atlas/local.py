@@ -22,7 +22,14 @@ from graph.store import GraphStore
 from graph.world import WorldView
 from srd import catalogue as srd
 
-NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 0.5, "outskirts": 2.0}
+NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 0.5, "outskirts": 2.0,
+           "village": 0.4, "hamlet": 0.25}
+SETTLEMENTS = ("capital", "city", "town", "village", "hamlet")
+
+
+def town_reach_km(people: int | None) -> float:
+    """How far from its centre a town still counts as "in town": grows with its size (9,000 people: ~1.6 km)."""
+    return 0.5 + 0.35 * math.sqrt(max(people or 0, 0) / 1000)
 NOUN = {"marine": "open water", "hot desert": "desert", "cold desert": "cold desert", "savanna": "savanna",
         "grassland": "grassland", "tropical seasonal forest": "forest", "temperate deciduous forest": "forest",
         "tropical rainforest": "jungle", "temperate rainforest": "rainforest", "taiga": "taiga", "tundra": "tundra",
@@ -116,7 +123,37 @@ def look(w: WorldView, atlas_dir: Path, lon: float, lat: float) -> dict[str, Any
         if c and haversine_km((lon, lat), c) <= NEAR_KM["event"]:
             events.append(e.get("summary") or e["name"])
     out["events"] = events[:3]
+    out["settlement"] = settlement_at(w, atlas_dir, lon, lat)
     return out
+
+
+def settlement_at(w: WorldView, atlas_dir: Path, lon: float, lat: float) -> dict[str, Any] | None:
+    """The town, city or village under this spot, if any: a Location (towns within their reach, villages already
+    saved), else a village dot from the globe's village layer. The closest wins."""
+    found = []
+    for loc in w.of_type("Location"):
+        kind = loc.get("location_type")
+        if kind not in SETTLEMENTS or loc.get("parent"):
+            continue
+        c = coords(w, loc["@id"])
+        if not c:
+            continue
+        km = haversine_km((lon, lat), c)
+        reach = NEAR_KM.get(kind) or town_reach_km(loc.get("population"))
+        if km <= reach:
+            found.append((km, {"id": loc["@id"], "name": loc["name"], "kind": kind, "lon": c[0], "lat": c[1]}))
+    saved = {f["name"] for _, f in found if f["kind"] in ("village", "hamlet")}
+    for props, g, _ in _features(atlas_dir, "villages"):
+        kind = props.get("kind") or "village"
+        if props.get("name") in saved or g.geom_type != "Point":
+            continue
+        km = haversine_km((lon, lat), (g.x, g.y))
+        if km <= NEAR_KM.get(kind, 0.4):
+            found.append((km, {"id": None, "name": props.get("name") or "Village", "kind": kind, "lon": g.x, "lat": g.y}))
+    if not found:
+        return None
+    km, best = min(found, key=lambda f: f[0])
+    return {**best, "km": round(km, 2)}
 
 
 def describe(seen: dict[str, Any]) -> tuple[str, str]:
@@ -164,8 +201,43 @@ def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: 
         seen = look(w, _atlas_dir(w), lon, lat)
     name, text = describe(seen)
     existing = _existing_spot(w, lon, lat)
+    if seen.get("settlement"):  # a town or village here: its plan, rather than a painting
+        seen["settlement"]["plan"] = settlement_plan(w, seen["settlement"])
     return {"name": existing["name"] if existing else name, "description": text, "day": w.day, "look": seen,
             "existing": existing["@id"] if existing else None}
+
+
+def settlement_plan(w: WorldView, s: dict[str, Any]) -> dict[str, Any] | None:
+    from atlas import townplan
+    from atlas.service import _town_plan, plan_slug
+    if s.get("id"):
+        return _town_plan(w, w.get(s["id"]))
+    slug = plan_slug(w) or ""
+    return townplan.plan(townplan.village_doc(s["name"], s["kind"], s["lon"], s["lat"], slug), _atlas_dir(w), slug)
+
+
+def plan_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main", day: int | None = None,
+              push: bool = True) -> dict[str, Any]:
+    """Save the plan of the town or village under this spot to the VTT library (and the table): a village dot
+    becomes a Location first. Poll the job with ``vtt_link.session.collect``."""
+    from atlas import townplan
+    from atlas.service import plan_slug
+    from vtt_link.session import save_town_plan
+    info = brief(store, lon, lat, branch, day)
+    s = info["look"].get("settlement")
+    if not s:
+        raise ValueError("There's no town or village here")
+    place_id = s["id"]
+    if not place_id:
+        docs = store.all_documents(branch)
+        w = WorldView(docs, info["day"])
+        v = townplan.village_doc(s["name"], s["kind"], s["lon"], s["lat"], plan_slug(w) or "")
+        doc = b.entity("Location", v["name"], uid=v["@id"].split("/", 1)[1], start=info["day"], session=f"dm/{branch}",
+                       location_type=v["location_type"], lon=v["lon"], lat=v["lat"], population=v["population"],
+                       province=(info["look"].get("province") or {}).get("id"), tags=v["tags"])
+        store.upsert([doc], branch, f"[atlas] add the {v['location_type']} '{v['name']}' for its plan")
+        place_id = doc["@id"]
+    return {"place": place_id, "name": s["name"], **save_town_plan(store, place_id, branch, info["day"], push=push)}
 
 
 def _existing_spot(w: WorldView, lon: float, lat: float) -> dict[str, Any] | None:

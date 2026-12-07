@@ -242,6 +242,38 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
     return w.agent_context(agent_id)
 
 
+@router.get("/world/names")
+def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[dict[str, Any]]:
+    """Everything of some types active on ``day`` (comma-separated), by name: the choices for an edit form."""
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
+                    "kind": d.get("location_type") or d.get("role")} for d in w.of_type(*types.split(","))),
+                  key=lambda d: d["name"].lower())
+
+
+class EditBody(BaseModel):
+    changes: dict[str, Any]
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/edit/{doc_id:path}")
+def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
+    """The DM's edit of anything in the world (fields in place; a new holder from ``day``)."""
+    from atlas.party_map import refresh_if_shown
+    from graph.edit import edit
+    try:
+        out = edit(_store(), doc_id, body.changes, body.branch, body.day)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if {"name", "controller"} & set(out["changed"]):  # the players' map letters names and colours realms
+        refresh_if_shown(_store(), body.branch, out["day"])
+    return out
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
@@ -300,6 +332,42 @@ class LocalMapBody(BaseModel):
     description: str | None = None
     style: str = ""
     animate: bool = False
+
+
+class LocalPlanBody(BaseModel):
+    lon: float
+    lat: float
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True
+
+
+@router.post("/atlas/local-plan")
+def atlas_local_plan(body: LocalPlanBody) -> dict[str, Any]:
+    """Save the plan of the town or village under a spot (Watabou's generators) to the VTT library, and the table;
+    poll /vtt/jobs/{job}/collect to link it to the place."""
+    from atlas.local import plan_here
+    from vtt_link import client
+    try:
+        return plan_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/atlas/village-plan")
+def atlas_village_plan(name: str, kind: str, lon: float, lat: float) -> dict[str, Any]:
+    """The plan link of a village dot on the globe (the same one its saved plan will have)."""
+    from atlas import townplan
+    from atlas.local import _atlas_dir
+    from atlas.service import plan_slug
+    w = WorldView(_store().all_documents(MAIN))
+    slug = plan_slug(w) or ""
+    plan = townplan.plan(townplan.village_doc(name, kind, lon, lat, slug), _atlas_dir(w), slug)
+    if not plan:
+        raise HTTPException(404, "No plan")
+    return plan
 
 
 @router.post("/atlas/local-map")
@@ -384,6 +452,29 @@ def atlas_file(slug: str, name: str) -> FileResponse:
         raise HTTPException(404, "Not built")
     media = "application/geo+json" if name.endswith(".geojson") else "application/vnd.pmtiles"
     return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.get("/atlas/files/{slug}/towns/{name}")
+def atlas_town_file(slug: str, name: str) -> FileResponse:
+    """A town's saved plan at true scale (atlas.townmap)."""
+    from atlas.townmap import town_dir
+    if not slug.replace("-", "").isalnum() or not name.endswith(".geojson") or \
+            not name.removesuffix(".geojson").replace("-", "").isalnum():
+        raise HTTPException(404, "Unknown town plan")
+    path = town_dir(atlas_path(slug)) / name
+    if not path.exists():
+        raise HTTPException(404, "No plan on the globe for that town")
+    return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.post("/places/{place_id:path}/plan-on-globe")
+def place_plan_on_globe(place_id: str, branch: str = MAIN) -> dict[str, Any]:
+    """Draw the town's saved plan on the globe again (from the geometry saved with it)."""
+    from vtt_link.session import plan_on_globe
+    placed = plan_on_globe(_store(), place_id, branch)
+    if not placed:
+        raise HTTPException(404, "That town's saved plan has no geometry: save the plan again")
+    return placed
 
 
 @router.get("/atlas/files/{slug}/outer/{name}")
@@ -560,6 +651,101 @@ def place_paint_map(place_id: str, body: PaintMapBody) -> dict[str, Any]:
     try:
         return paint_map(_store(), place_id, body.branch, body.day, style=body.style, animate=body.animate,
                          description=body.description)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class ReplaceBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    dry_run: bool = True  # first say what would end
+
+
+@router.post("/places/{place_id:path}/replace-generated")
+def place_replace_generated(place_id: str, body: ReplaceBody) -> dict[str, Any]:
+    """End what the New World wizard invented at this place (its districts, notables, factions based there, their
+    goals and rumors), so the DM's own lore stands alone. With dry_run, only list it."""
+    from graph.lore import replace_generated
+    try:
+        return replace_generated(_store(), place_id, branch=body.branch, day=body.day, dry_run=body.dry_run)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class TownPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    push: bool = True  # put it on the table as soon as it's saved
+
+
+@router.post("/places/{place_id:path}/town-plan")
+def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
+    """Save this settlement's town plan (Watabou's generators) to the VTT library and link it to the place; poll
+    /vtt/jobs/{job}/collect like a painting."""
+    from vtt_link import client
+    from vtt_link.session import save_town_plan
+    try:
+        return save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class OwnPlanBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    layout: str | None = None  # grown | planned | grid (atlas.citygen.plan.LAYOUTS)
+    push: bool = False
+
+
+@router.post("/places/{place_id:path}/own-plan")
+def place_own_plan(place_id: str, body: OwnPlanBody) -> dict[str, Any]:
+    """Draw this town with our own city generator where it is on the atlas, save it to the VTT library as its town
+    plan and lay it on the globe; poll /own-plans/{job}."""
+    from vtt_link.session import draw_own_plan
+    try:
+        return draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/own-plans/{job_id}")
+def own_plan_status(job_id: str) -> dict[str, Any]:
+    from vtt_link.session import own_plan_job
+    job = own_plan_job(job_id)
+    if job is None:
+        raise HTTPException(404, "No such plan being drawn (the server may have restarted)")
+    return job
+
+
+@router.get("/places/{place_id:path}/plan-pins")
+def place_plan_pins(place_id: str, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """The town's saved plan (bare, for placing pins) and its places with their pins on it."""
+    from vtt_link.session import plan_pins
+    try:
+        return plan_pins(_store(), place_id, branch, day)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+class PlanPinsBody(BaseModel):
+    branch: str = MAIN
+    day: int | None = None
+    pins: dict[str, list[float] | None]  # place id -> [x, y] as fractions of the plan, or None to unpin
+
+
+@router.post("/places/{place_id:path}/plan-pins")
+def place_set_plan_pins(place_id: str, body: PlanPinsBody) -> dict[str, Any]:
+    """Pin the town's places on its plan and redraw the saved plan's pins and key (the table follows)."""
+    from vtt_link import client
+    from vtt_link.session import set_plan_pins
+    if any(xy is not None and len(xy) != 2 for xy in body.pins.values()):
+        raise HTTPException(400, "A pin is [x, y]")
+    try:
+        return set_plan_pins(_store(), place_id, body.pins, body.branch, body.day)
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
