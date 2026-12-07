@@ -265,6 +265,19 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     shores meet (`townmap.fit`), in `<atlas>/towns/<uid>.geojson` (`atlas_state.towns`,
     `POST /api/places/{id}/plan-on-globe` to place it again). The globe draws it with level of detail: districts and
     their names from zoom 11, buildings from 12, each outlined from 15.5, walls and roads at their width in metres.
+    Piers must reach the atlas's sea (`townmap.docks_at_sea`): the fit weighs piers at the shore with buildings on
+    land, and a pier left on dry land is dropped. Close in, the districts are the town's street-coloured ground; on
+    the parchment and ink looks the plan is inked, and the tiles under it have clear ground (no woods, no symbol).
+  * **Our own plans** (`backend/atlas/citygen/`): **Draw our own plan** in a town's panel lays the town out where it
+    stands on the atlas with our own generator, in a street layout the DM picks: *Grown* (old Rome, London),
+    *Planned* (a founded Roman colony) or *Grid* (Alexandria). The spec comes from the world (`citygen/world.py`):
+    its population; walls for a capital, a city of 20,000 or more, or lore naming them; wharves for a coastal port
+    (more for "a great port"); a forum and temple, a palace for a capital or a court in the lore, baths, an
+    amphitheatre and a circus by size or lore; and the names of its districts, wards and quarters. It is generated
+    and drawn in the background (`POST /api/places/{id}/own-plan`, poll `GET /api/own-plans/{job}`; about a minute
+    for a large city), uploaded to the VTT library like a rendered plan (`POST /api/plans/upload` on the VTT), linked
+    as the town's plan from the slider's day and laid on the globe as generated (no turn or slide), with its great
+    buildings named, its wall towers and aqueducts. The same town and layout always give the same city.
 * **The DM's own lore over the wizard's** (`backend/graph/lore.py`): **Replace the wizard's version of this
   place…** in a town's panel lists what the New World wizard invented there (its districts, notables, factions based
   there, their goals, rumors and links) and, on confirmation, ends it from the slider's day
@@ -594,6 +607,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
+| POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |
+| GET | `/api/own-plans/{job}` | that drawing's progress, its spec, and how it lay on the globe |
 | GET | `/api/atlas?branch=&day=&compare=&view=dm\|party` | live map state: territory, places, events, rumors (party view: fog of war) |
 | POST | `/api/party/knowledge` | `{place, state: visited\|heard\|unknown, branch, day}`: what the party knows of a place |
 | GET | `/api/atlas/parchment/{slug}/{z}/{x}/{y}.webp?style=` | a parchment raster tile (`colour` or `ink`) |
