@@ -263,6 +263,18 @@ class GraphStore:
         c = self.client(MAIN)
         return c.diff_version(_version(before), _version(after))
 
+    def restore(self, commit: str, branch: str = MAIN, message: str | None = None) -> dict[str, Any]:
+        """Put ``branch`` back as it was at ``commit`` (one of its own earlier commits) with ONE new commit: the patch
+        from its head to that commit, applied on top. Nothing is rewound or lost: the later commits stay in the log,
+        so restoring is itself undone by restoring to the commit before it."""
+        with self._lock:
+            head = self.head(branch)
+            if head == commit:
+                return {"restored": False, "head": head}
+            self.client(branch).apply(head, commit, branch=to_branch_id(branch),
+                                      message=message or f"[dm] Undo to {commit[:8]}", author=AUTHOR)
+            return {"restored": True, "head": self.head(branch)}
+
     def merge(self, source: str, target: str = MAIN, base_commit: str | None = None,
               message: str | None = None) -> dict[str, Any]:
         """Merge ``source`` into ``target``.

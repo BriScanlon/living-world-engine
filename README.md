@@ -41,19 +41,21 @@ docker compose up --build
 On first start the backend creates the `living_world` database, applies the schema and seeds
 **Greywater**, a small harbour town (see [Demo world](#demo-world)). Then:
 
-1. **Session Forecaster** → *Use demo summary* → **Run Forecast**. Watch each LangGraph node run live.
-2. **Open DM Briefing** → read the four sections; tick events to **Cherry-Pick**, or **Merge to Canon**.
-3. **World Atlas** → spin the globe; pick the forecast branch, tick *Compare with main* and press ▶
-   to watch provinces change hands day by day. Switch to **Party view** to see only what the party knows.
-4. **Time Travel** → pick a branch, drag the in-world day slider, or pick a historic commit.
-5. **Ingest** → drop Obsidian notes / PDFs / Word docs (try the files in `sample_data/`).
-6. **✦ New World** → answer (or roll) five Guidebook-style steps and build a fresh campaign world; switch between
-   worlds from the campaign menu in the header.
+1. **Play** → *Use demo summary* → **Run Forecast**. Watch each step of the forecast run live.
+2. **Read the briefing →** read the four sections; tick events and **Merge ticked**, or **Merge all** into canon.
+3. **World** → spin the globe; pick the forecast under *Showing* (or **Show on the map** in the briefing), tick
+   *Compare with canon* and press ▶ to watch provinces change hands day by day. Switch to **Party view** to see only
+   what the party knows.
+4. **Canon history and undo** (the world menu in the header) → every save to canon; **Undo to here** puts canon
+   back as it was after one.
+5. **Library** → **Ingest** Obsidian notes / PDFs / Word docs (try the files in `sample_data/`).
+6. **✦ New world…** (the world menu) → answer (or roll) five Guidebook-style steps and build a fresh campaign world;
+   switch between worlds from the same menu.
 7. **On the table** → open the VTT's DM screen, generate or import a battle map, then in the atlas open a place,
    link the map under *On the table* and press **Send scene to the VTT**: the map goes on the table and the DM screen's
    **World** panel shows who is there, tensions, rumors and SRD stat lines. **✦ Paint it as it is** has the VTT
    paint the place as it stands on that day; **Portraits** paints a token for everyone there.
-8. **After play** → the VTT's **Session Log** has your notes plus the places you visited; in the Session Forecaster
+8. **After play** → the VTT's **Session Log** has your notes plus the places you visited; in **Play**
    press **From the table** to pull it into the next forecast's summary.
 
 Ports already in use? Override `FRONTEND_PORT`, `BACKEND_PORT`, `TERMINUSDB_PORT` in `.env`.
@@ -171,7 +173,7 @@ until they investigate; rumors spread `BELIEVES` edges to locals.
 | Catalogue links | inside the campaign's homebrew layer: a creature or treasure that matches an SRD or **homebrew** entry gets its `srd_ref` (a creature also its challenge rating and threat, so it counts in battle strength), and a character's people becomes its `species` ("Ysolde, a Mirefolk smuggler", "two Marsh Wights", "the trolls" all match; homebrew wins over the SRD). The model is told which homebrew names the passage uses; mock mode finds them by name |
 
 Each file is one commit. Ingest into a scratch branch (e.g. `ingest-session-15`), review it in
-Branches / Time Travel, then merge.
+the map (or Library → Ingest's drafts), then merge.
 
 ### 3. Simulation (`backend/simulation/engine.py`)
 
@@ -401,8 +403,20 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   as *running elsewhere* with **Watch** instead: each run has an owner and a heartbeat, and only a run whose process
   has gone quiet (no heartbeat for 90 s) can be resumed. Merge, cherry-pick, discard and re-run refuse a branch whose
   forecast is still running.
-* **Time Travel** — any branch × any in-world day × any commit; force-directed graph,
-  click an agent to see exactly what its prompt would contain.
+* **Navigation** — three screens, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at the top),
+  **World** (the atlas) and **Library** (Ingest, Homebrew), and a world menu in the header (switch world, New world,
+  Make my own copy, Share, **Canon history and undo**). Every screen and every opened card has its own link
+  (`frontend/src/route.ts`: `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/library/…`,
+  `#/history`; the old one-word hashes still work), so a place can be bookmarked or shared and the browser's Back
+  steps back through opened cards. Today isn't written into a link, so a bookmark follows the world as it moves on.
+  Labels say **canon** (main) and **forecast** (a forecast branch).
+* **Canon history and undo** — every save to canon, newest first (the engine's own schema saves hidden unless asked
+  for). **Undo to here…** first lists what would change back and which saves it takes back, then puts canon back as
+  it was after that save with ONE new commit (`GraphStore.restore`: TerminusDB's patch from the head to that commit,
+  applied on top; `POST /api/canon/undo`). Nothing is rewound: the later saves stay in the history, so an undo is
+  undone the same way. Refused while a forecast is running.
+* **Drafts** — notes ingested into a draft of their own (Library → Ingest → *a new draft to review first*) are listed
+  under the form with **Show on the map**, **Merge into canon** and **Discard**.
 * **Detail cards and edits** (atlas side panel) — every name in a card opens its own card (the realm holding a
   place, people, creatures, places, events), with **← Back**, and each card shows what it is tied to (a person's
   place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
@@ -654,6 +668,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/places/{id}/scene` · `/api/places/{id}/to-table` | preview the DM scene · push map + scene to the VTT (`mark_visited: false` for a preview) |
 | GET · POST | `/api/places/{id}/map-brief` · `/api/places/{id}/paint-map` | map brief from world state · have the VTT paint it |
 | GET | `/api/vtt/jobs/{job}/collect` | paint progress; links the finished map from its day |
+| POST | `/api/canon/undo` | `{commit, dry_run}`: what putting canon back as it was after that save would change · do it, as one new commit |
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
@@ -787,7 +802,8 @@ backend/
   vtt_link/     client.py (VTT HTTP client) · scene.py (map links, footprints, DM scenes)
                 session.py (world-aware map briefs, portrait tokens, session log -> forecast)
   api/routes.py · main.py · config.py · tests/
-frontend/src/   App.tsx · api.ts · ui.tsx · views/{Forecaster,Briefing,Atlas,Branches,TimeTravel,Ingest,NewWorld}.tsx
+frontend/src/   App.tsx · api.ts · ui.tsx · route.ts · JobTray.tsx ·
+                views/{Play,Forecaster,Briefing,Atlas,History,Ingest,Homebrew,NewWorld}.tsx
 scripts/seed_demo_world.py · scripts/import_azgaar.py · scripts/build_srd_catalogue.py
 scripts/llm_smoke.py (each model call once) · scripts/forecast_check.py (a whole forecast on the real model)
 vtt/            the virtual tabletop (backend/ FastAPI + SQLite, frontend/ React DM screen and table)

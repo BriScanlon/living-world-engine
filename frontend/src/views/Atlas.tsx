@@ -3,6 +3,7 @@ import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { navigate, WorldRoute } from "../route";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 let protocolAdded = false;
@@ -127,25 +128,26 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
   styleTown(map, sid, look);
 }
 
-export default function Atlas({ branches, openPlace, onOpened }: {
+export default function Atlas({ branches, route }: {
   branches: Branch[];
-  /** a place to open (from the job tray) and the branch it is on */
-  openPlace?: { place: string; branch: string } | null;
-  onOpened?: () => void;
+  /** the link: the place open, the day, the forecast shown (none: canon) and the look */
+  route: WorldRoute;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const loadedSlug = useRef<string | null>(null);
   const [outerAdded, setOuterAdded] = useState(0);
   const openRef = useRef<(id: string) => void>(() => undefined);
+  const wanted = useRef<string | null>(null); // the card being opened (until it arrives)
+  const pending = useRef<string | null>(route.place ?? null); // a linked place, opened once its forecast has loaded
   const footprintIds = useRef<string[]>([]);
   const townIds = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
-  const [branch, setBranch] = useState("main");
+  const [branch, setBranch] = useState(route.forecast ?? "main");
   const [compare, setCompare] = useState(true);
   const [view, setView] = useState<AtlasView>("dm");
   // the atlas's look: data colours, or the drawn parchment map in colour or ink (#57)
-  const [look, setLook] = useState<AtlasLook>("data");
+  const [look, setLook] = useState<AtlasLook>(["data", "colour", "ink"].includes(route.look ?? "") ? route.look as AtlasLook : "data");
   const lookRef = useRef<AtlasLook>("data");
   lookRef.current = look;
   const [zoom, setZoom] = useState(0);
@@ -161,11 +163,13 @@ export default function Atlas({ branches, openPlace, onOpened }: {
     } catch (e) { setError((e as Error).message); }
     finally { setTableBusy(false); }
   };
-  const [day, setDay] = useState<number | null>(null);
+  const [day, setDay] = useState<number | null>(route.day ?? null);
   const [state, setState] = useState<AtlasState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
+  const detailRef = useRef<PlaceDetail | null>(null);
+  detailRef.current = detail;
   const [trail, setTrail] = useState<string[]>([]); // what was open before, for Back
   const [editing, setEditing] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -663,19 +667,42 @@ export default function Atlas({ branches, openPlace, onOpened }: {
         const p = Object.values(stateRef.current?.provinces ?? {}).find((x) => x.id === id);
         if (p && !p.known) return; // fog: nothing to show
       }
-      api.place(id, branch, day, view).then(setDetail).catch((e) => setError(e.message));
+      wanted.current = id;
+      api.place(id, branch, day, view).then(setDetail).catch((e) => { wanted.current = null; setError(e.message); });
     },
     [branch, day, view],
   );
+  const closeDetail = () => { wanted.current = null; setDetail(null); };
   openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
-  // the job tray's Open: switch to the job's branch (today), then open the place once that branch has loaded
+  // The link and the atlas follow each other. A link opened (Back, Forward, a bookmark, the job tray's Open)
+  // switches to its forecast and opens its place once that forecast has loaded; opening or closing a card here
+  // adds a history entry (so Back returns to the card before), moving the day, forecast or look only updates it.
   useEffect(() => {
-    if (!openPlace) return;
-    if (branch !== openPlace.branch) { setBranch(openPlace.branch); setDay(null); setDetail(null); return; }
-    if (state?.branch !== openPlace.branch) return;
-    openRef.current(openPlace.place);
-    onOpened?.();
-  }, [openPlace, branch, state, onOpened]);
+    const want = route.forecast ?? "main";
+    if (want !== branch) { setBranch(want); closeDetail(); }
+    if (route.place && route.place !== detailRef.current?.id) {
+      if (want === branch && stateRef.current?.branch === branch) { setTrail([]); setEditing(false); openDetail(route.place); }
+      else pending.current = route.place;  // opened once that forecast has loaded
+    }
+    if (!route.place && detailRef.current) closeDetail();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.place, route.forecast]);
+  useEffect(() => {
+    if (!pending.current || state?.branch !== branch) return;
+    const id = pending.current;
+    pending.current = null;
+    setTrail([]); setEditing(false);
+    openDetail(id);
+  }, [state, branch, openDetail]);
+  useEffect(() => {
+    if (pending.current || (wanted.current && wanted.current !== detail?.id)) return; // a card is still opening
+    const placeMoved = (route.place ?? null) !== (detail?.id ?? null);
+    // today isn't written into the link, so a bookmark follows the world as it moves on
+    const past = day !== null && today !== null && day < today ? day : undefined;
+    navigate({ page: "world", place: detail?.id, day: past, forecast: branch !== "main" ? branch : undefined, look },
+             !placeMoved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.id, day, branch, look, today]);
   // follow a name in the open card to its own card (Back returns)
   const follow = (id: string) => {
     if (detail) setTrail((t) => [...t, detail.id]);
@@ -737,9 +764,11 @@ export default function Atlas({ branches, openPlace, onOpened }: {
     <div className="space-y-4">
       <Card>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 gap-y-3 md:grid-cols-[1fr_2fr_auto] md:gap-4">
-          <Field label="Branch">
-            <select className={inputCls} value={branch} onChange={(e) => { setBranch(e.target.value); setDay(null); setDetail(null); }}>
-              {branches.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
+          <Field label="Showing">
+            <select className={inputCls} value={branch} onChange={(e) => { setBranch(e.target.value); setDay(null); closeDetail(); }}>
+              {branches.map((b) => <option key={b.id} value={b.name}>
+                {b.name === "main" ? "Canon" : `Forecast: ${b.run ? `session ${b.run.session_number}, days ${b.run.start_day}–${b.run.end_day}` : b.name.replace(/^forecast\//, "")}`}
+              </option>)}
             </select>
           </Field>
           <Button variant="secondary" className="md:hidden" onClick={() => setOptsOpen(!optsOpen)}
@@ -761,7 +790,7 @@ export default function Atlas({ branches, openPlace, onOpened }: {
               {(["dm", "party"] as const).map((v) => (
                 <button key={v} type="button"
                   className={cx("rounded-md px-2.5 py-1 text-xs font-medium", view === v ? "bg-amber-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}
-                  onClick={() => { setView(v); setDetail(null); }}>
+                  onClick={() => { setView(v); closeDetail(); }}>
                   {v === "dm" ? "DM view" : "Party view"}
                 </button>
               ))}
@@ -797,7 +826,7 @@ export default function Atlas({ branches, openPlace, onOpened }: {
               <>
                 <label className="flex items-center gap-1.5" title="Highlight what differs from canon">
                   <input type="checkbox" className="accent-amber-500" disabled={branch === "main"} checked={compare && branch !== "main"} onChange={(e) => setCompare(e.target.checked)} />
-                  Compare with main
+                  Compare with canon
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" className="accent-amber-500" checked={showSecret} onChange={(e) => setShowSecret(e.target.checked)} />
@@ -822,7 +851,7 @@ export default function Atlas({ branches, openPlace, onOpened }: {
           {state?.atlas && (
             <div className="pointer-events-none absolute left-2 top-2 max-w-[65%] rounded-lg bg-ink-950/80 px-2.5 py-1.5 text-[11px] text-ink-200 sm:left-3 sm:top-3 sm:px-3 sm:py-2 sm:text-xs">
               <div className="font-display text-sm text-ink-100">{state.atlas.name}</div>
-              <div>Day {state.day} · {state.branch}{compareTo && view === "dm" ? " vs main" : ""}</div>
+              <div>Day {state.day} · {state.branch === "main" ? "canon" : `forecast ${state.branch.replace(/^forecast\//, "")}`}{compareTo && view === "dm" ? ", compared with canon" : ""}</div>
               {state.view === "party" && (
                 <div className="mt-1 border-t border-ink-700 pt-1 text-ember-300">
                   {state.party?.name
@@ -847,7 +876,7 @@ export default function Atlas({ branches, openPlace, onOpened }: {
                 {detail.view !== "party" && !!Object.keys(detail.editable ?? {}).length && (
                   <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
                 )}
-                <Button variant="ghost" onClick={() => { setDetail(null); setTrail([]); setEditing(false); }}>✕</Button>
+                <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
               {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {editing && detail.editable && (

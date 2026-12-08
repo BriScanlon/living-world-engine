@@ -199,6 +199,41 @@ def branch_log(name: str, limit: int = 100) -> list[dict[str, Any]]:
         raise _err(e) from e
 
 
+class UndoBody(BaseModel):
+    commit: str
+    dry_run: bool = True  # first say what would change
+
+
+@router.post("/canon/undo")
+def canon_undo(body: UndoBody) -> dict[str, Any]:
+    """Put canon back as it was after ``commit``, as one new commit (so the undo can be undone). With dry_run, only
+    list what would change back: the documents changed since, by name."""
+    store = _store()
+    log = store.log(MAIN, 500)
+    at = next((c for c in log if c["commit"] == body.commit), None)
+    if not at:
+        raise HTTPException(404, "That save isn't in canon's history")
+    if any(r.status in ("queued", "running") and _same_campaign(r, store) for r in registry.all()):
+        raise HTTPException(409, "A forecast is running; undo canon once it has finished")
+    later = [c for c in log[: log.index(at)]]
+    try:
+        patch = store.native_diff(body.commit, MAIN)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e) from e
+    ids = [p.get("@id") for p in patch if isinstance(p, dict) and p.get("@id")]
+    names = {d["@id"]: d.get("name") or d.get("title") or d["@id"] for d in store.all_documents(MAIN)}
+    then = {d["@id"]: d.get("name") or d.get("title") or d["@id"] for d in store.all_documents(MAIN, commit=body.commit)}
+    changed = sorted({names.get(i) or then.get(i) or i for i in ids})
+    out = {"commit": body.commit, "message": at["message"], "undoes": [c["message"] for c in later],
+           "documents": len(ids), "names": changed[:40]}
+    if body.dry_run:
+        return out
+    if not ids:
+        return {**out, "restored": False}
+    res = store.restore(body.commit, MAIN, message=f"[dm] Undo to: {at['message'][:120]}")
+    return {**out, **res}
+
+
 # =========================================================================== diff / briefing
 @router.get("/diff")
 def diff(base: str = MAIN, compare: str = Query(...)) -> dict[str, Any]:
