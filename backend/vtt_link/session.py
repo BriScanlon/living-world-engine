@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from graph.store import GraphStore
@@ -80,8 +81,19 @@ def paint_map(store: GraphStore, place_id: str, branch: str = "main", day: int |
     return {"job": job["id"], "brief": brief}
 
 
+_collecting: dict[str, threading.Lock] = {}  # one at a time per VTT job: the page and the job tray both collect
+_collecting_lock = threading.Lock()
+
+
 def collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     """Check a paint job; once done, link its map to the place from the day it was painted for (once)."""
+    with _collecting_lock:
+        lock = _collecting.setdefault(job_id, threading.Lock())
+    with lock:
+        return _collect(store, job_id)
+
+
+def _collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     job = client.job(job_id)
     out = {"job": job_id, "status": job["status"], "progress": job.get("progress"),
            "message": job.get("message"), "error": job.get("error"), "linked": None}
@@ -141,7 +153,7 @@ def save_town_plan(store: GraphStore, place_id: str, branch: str = "main", day: 
     tags = [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", "lwe-kind:town"]
     job = client.save_plan(plan["link"], title=f"{detail['name']}: {what.lower()}", tags=tags, push=push,
                            legend={"title": detail["name"], "places": plan_key(w, place_id, link=plan["link"])})
-    return {"job": job["id"], "plan": plan}
+    return {"job": job["id"], "plan": plan, "name": detail["name"]}
 
 
 _own_jobs: dict[str, dict[str, Any]] = {}  # our own plans being drawn (in this process): id -> status
@@ -199,7 +211,7 @@ def draw_own_plan(store: GraphStore, place_id: str, branch: str = "main", day: i
             job.update(status="failed", error=str(e), message=None)
 
     auth.spawn(run, f"own-plan-{job_id}")
-    return {"job": job_id}
+    return {"job": job_id, "name": place["name"]}
 
 
 def own_plan_job(job_id: str) -> dict[str, Any] | None:
@@ -303,7 +315,7 @@ def paint_tokens(store: GraphStore, place_id: str, branch: str = "main", day: in
             skipped.append(c["name"])
             continue
         jobs.append({"name": c["name"], "job": client.make_token(c["name"], _portrait_brief(w, c), [f"{TAG}{c['@id']}"])["id"]})
-    return {"queued": jobs, "already": skipped}
+    return {"queued": jobs, "already": skipped, "name": w.get(place_id)["name"]}
 
 
 # --------------------------------------------------------------------------- session loop

@@ -412,6 +412,20 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   it (`POST /api/world/add`, `graph.edit.add`), from the day shown; it has no position of its own (it is where its
   town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
   quarters name the districts of the town's own plan and appear in a saved plan's key.
+* **Where a change lands** — every atlas card (and the Local map panel) says where its changes save: *canon* or a
+  forecast, from which day. With the day slider in the past the line turns amber with **Jump to today**, and every
+  change (an edit, an added place, a party mark, a map linked or painted, a plan saved) asks first, since it rewrites
+  the world from that day on.
+* **Job tray** (header) — paintings, town plans, our own plans, portraits and redrawn plans the DM started, and the
+  world's forecasts from the last day: running (with progress), done (**Open** goes to the place, or the briefing)
+  or failed (in plain words, **Details** for the server's own). The server keeps the list (`backend/jobs.py`,
+  `GET /api/jobs`, per user, in memory) and watches each job in a thread of its own until it ends; for a VTT painting
+  or plan that watcher is what links the finished map to its place, so a job started from a card closed before it
+  finished still lands. **Status** (header) holds who is signed in and the database, model and tabletop, with a red
+  dot when something is down.
+* **Plain errors** — the commonest failures read as what to do (the tabletop needs updating or isn't answering, the
+  AI model isn't answering, the world is read-only) instead of the raw server text (`friendly()` in `api.ts`; the
+  raw text is in the browser console).
 
 ### 8. Party view: fog of war on the atlas (`backend/atlas/party.py`)
 
@@ -640,6 +654,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/places/{id}/scene` · `/api/places/{id}/to-table` | preview the DM scene · push map + scene to the VTT (`mark_visited: false` for a preview) |
 | GET · POST | `/api/places/{id}/map-brief` · `/api/places/{id}/paint-map` | map brief from world state · have the VTT paint it |
 | GET | `/api/vtt/jobs/{job}/collect` | paint progress; links the finished map from its day |
+| GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion |

@@ -6,6 +6,10 @@ import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, NamedDoc, Pai
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 let protocolAdded = false;
+
+/** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
+ * the world from that past day on. Set by the (one) Atlas on every render, used by every form in its cards. */
+let confirmWrite: (what: string) => boolean = () => true;
 function ensurePmtiles() {
   if (protocolAdded) return;
   maplibregl.addProtocol("pmtiles", new Protocol().tile);
@@ -123,7 +127,12 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
   styleTown(map, sid, look);
 }
 
-export default function Atlas({ branches }: { branches: Branch[] }) {
+export default function Atlas({ branches, openPlace, onOpened }: {
+  branches: Branch[];
+  /** a place to open (from the job tray) and the branch it is on */
+  openPlace?: { place: string; branch: string } | null;
+  onOpened?: () => void;
+}) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const loadedSlug = useRef<string | null>(null);
@@ -162,6 +171,13 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const compareTo = branch !== "main" && compare ? "main" : null;
+  const today = state?.max_day ?? null;
+  const toToday = () => setDay(null);
+  confirmWrite = (what) => {
+    if (day === null || today === null || day >= today) return true;
+    return window.confirm(`${what} changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} `
+      + `before today (day ${today}). Go ahead?`);
+  };
 
   // ------------------------------------------------------------------ data
   const load = useCallback(async () => {
@@ -652,6 +668,14 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
     [branch, day, view],
   );
   openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
+  // the job tray's Open: switch to the job's branch (today), then open the place once that branch has loaded
+  useEffect(() => {
+    if (!openPlace) return;
+    if (branch !== openPlace.branch) { setBranch(openPlace.branch); setDay(null); setDetail(null); return; }
+    if (state?.branch !== openPlace.branch) return;
+    openRef.current(openPlace.place);
+    onOpened?.();
+  }, [openPlace, branch, state, onOpened]);
   // follow a name in the open card to its own card (Back returns)
   const follow = (id: string) => {
     if (detail) setTrail((t) => [...t, detail.id]);
@@ -792,7 +816,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
         <div className="relative overflow-hidden rounded-xl border border-ink-700/70">
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
           {view === "dm" && zoom >= LOCAL_ZOOM && (
-            <LocalPaint mapRef={mapRef} branch={branch} day={day}
+            <LocalPaint mapRef={mapRef} branch={branch} day={day} today={today} onToday={toToday}
               onLinked={(place) => { load(); openDetail(place); }} />
           )}
           {state?.atlas && (
@@ -825,6 +849,7 @@ export default function Atlas({ branches }: { branches: Branch[] }) {
                 )}
                 <Button variant="ghost" onClick={() => { setDetail(null); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
+              {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {editing && detail.editable && (
                 <EditDoc detail={detail} branch={branch} day={day}
                   onSaved={() => { setEditing(false); openDetail(detail.id); load(); }} />
@@ -958,6 +983,7 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
   // Render it into the tabletop's library (Chromium on the VTT draws Watabou's page), link it to this place, and
   // with `push` put it on the table: polled like a painting.
   const save = async (push: boolean) => {
+    if (!confirmWrite("Saving the town plan")) return;
     setBusy(true); setErr(null); setStatus("Asking the tabletop to draw it…");
     try {
       const { job } = await api.saveTownPlan(placeId, { branch, day, push });
@@ -1055,6 +1081,7 @@ function OwnPlan({ placeId, name, branch, day, onSaved }: {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const draw = async (push: boolean) => {
+    if (!confirmWrite("Drawing the plan")) return;
     setBusy(true); setErr(null); setStatus("Laying out the streets…");
     try {
       const { job } = await api.ownPlan(placeId, { branch, day, layout, push });
@@ -1226,6 +1253,7 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (dry_run: boolean) => {
+    if (!dry_run && !confirmWrite("Replacing the wizard's version")) return;
     setBusy(true); setErr(null);
     try {
       const r = await api.replaceGenerated(placeId, { branch, day, dry_run });
@@ -1274,8 +1302,9 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
 const LOCAL_ZOOM = 9; // close enough to pick a spot for a battle map
 
 /** Zoomed in close: paint a battle map of the spot under the crosshair, described from the world around it. */
-function LocalPaint({ mapRef, branch, day, onLinked }: {
-  mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null; onLinked: (place: string) => void;
+function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
+  mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null; today: number | null;
+  onToday: () => void; onLinked: (place: string) => void;
 }) {
   const [brief, setBrief] = useState<LocalBrief | null>(null);
   const [name, setName] = useState("");
@@ -1302,6 +1331,7 @@ function LocalPaint({ mapRef, branch, day, onLinked }: {
   const savePlan = async (push: boolean) => {
     if (!brief) return;
     const s = brief.look.settlement!;
+    if (!confirmWrite("Saving the plan")) return;
     setErr(null); setBusy(true);
     try {
       const r = await api.planHere({ lon: brief.look.lon, lat: brief.look.lat, branch, day, push });
@@ -1324,7 +1354,7 @@ function LocalPaint({ mapRef, branch, day, onLinked }: {
   };
 
   const paint = async () => {
-    if (!brief) return;
+    if (!brief || !confirmWrite("Painting the map")) return;
     setErr(null); setBusy(true);
     try {
       const r = await api.paintLocal({ lon: brief.look.lon, lat: brief.look.lat, branch, day,
@@ -1363,7 +1393,9 @@ function LocalPaint({ mapRef, branch, day, onLinked }: {
             </Button>
             {status && <span className="text-xs text-ink-300">{status}</span>}
           </div>
-        ) : brief.look.settlement?.plan ? (
+        ) : null}
+        {brief && <WriteBar branch={branch} day={day} today={today} onToday={onToday} compact />}
+        {!brief ? null : brief.look.settlement?.plan ? (
           <div className="space-y-1.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-base text-ink-100">{brief.look.settlement.name}</span>
@@ -1431,6 +1463,7 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
   const [err, setErr] = useState<string | null>(null);
   const p = detail.party!;
   const set = async (state: "visited" | "heard" | "unknown") => {
+    if (!confirmWrite("Marking what the party knows")) return;
     setBusy(true); setErr(null);
     try { await api.markParty({ place: detail.id, state, branch, day }); onChanged(); }
     catch (e) { setErr((e as Error).message); }
@@ -1490,6 +1523,7 @@ function AddPlace({ parent, branch, day, onAdded }: {
     );
   }
   const save = async () => {
+    if (!confirmWrite("Adding the place")) return;
     setBusy(true); setErr(null);
     try {
       const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim(), parent: parent.id };
@@ -1564,6 +1598,7 @@ function EditDoc({ detail, branch, day, onSaved }: {
       changes[f] = k === "bool" ? vals[f] === "true" : k === "list" ? vals[f].split(",").map((x) => x.trim()).filter(Boolean) : vals[f];
     }
     if (!Object.keys(changes).length) { onSaved(); return; }
+    if (!confirmWrite("Saving the changes")) return;
     setBusy(true); setErr(null);
     try {
       await api.editDoc(detail.id, { changes, branch, day });
@@ -1668,7 +1703,7 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
               const r = await api.toTable(detail.id, { branch, day, map_doc_id: m.id });
               return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}).`;
             })}>{busy === "show" ? <Spinner /> : "▶"} Show</Button>
-            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => run("unlink", async () => {
+            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => confirmWrite("Unlinking the map") && run("unlink", async () => {
               await api.unlinkMap(m.id, branch, day); onChanged(); return "Unlinked.";
             })}>✕</Button>
           </li>
@@ -1687,7 +1722,7 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
           <option value="">{library ? "Link a VTT map…" : "Link a VTT map… (loading library)"}</option>
           {library?.map((m) => <option key={m.id} value={m.id}>{m.title}{m.source ? ` (${m.source})` : ""}</option>)}
         </select>
-        <Button disabled={!pick || !!busy} onClick={() => run("link", async () => {
+        <Button disabled={!pick || !!busy} onClick={() => confirmWrite("Linking the map") && run("link", async () => {
           await api.linkMap(detail.id, { vtt_map_id: pick, branch, day });
           setPick(""); onChanged();
           return `Linked from day ${day ?? "now"}.`;
@@ -1727,7 +1762,7 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
   };
 
   const paint = async () => {
-    if (!brief) return;
+    if (!brief || !confirmWrite("Painting the map")) return;
     setErr(null);
     try {
       const r = await api.paintMap(detail.id, { branch, day: brief.day, description: text !== brief.description ? text : undefined });
@@ -1780,6 +1815,29 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
         </p>
       )}
       {err && <p className="mt-1.5 text-xs text-rose-300">{err}</p>}
+    </div>
+  );
+}
+
+function branchLabel(branch: string) {
+  return branch === "main" ? "canon" : `the forecast ${branch.replace(/^forecast\//, "")}`;
+}
+
+/** Where a change made here lands: canon or a forecast, from which day. Amber, with a way back, when the day slider
+ * isn't on today (a change then rewrites the world from that past day on). */
+function WriteBar({ branch, day, today, onToday, compact }: {
+  branch: string; day: number | null; today: number | null; onToday: () => void; compact?: boolean;
+}) {
+  const past = day !== null && today !== null && day < today;
+  const on = day ?? today;
+  return (
+    <div role="status" className={cx("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md text-xs",
+      compact ? "mb-1.5" : "mb-2", past ? "bg-amber-500/15 px-2 py-1.5 text-amber-200 ring-1 ring-amber-500/40" : "text-ink-400")}>
+      <span>
+        Changes here save to <b className={past ? "" : "text-ink-200"}>{branchLabel(branch)}</b>
+        {on !== null && <>, from day {on}{past ? <>: {plural(today! - day!, "day")} before today</> : " (today)"}</>}.
+      </span>
+      {past && <button type="button" className="font-medium text-amber-100 underline underline-offset-2" onClick={onToday}>Jump to today</button>}
     </div>
   );
 }
