@@ -275,6 +275,21 @@ class GraphStore:
                                       message=message or f"[dm] Undo to {commit[:8]}", author=AUTHOR)
             return {"restored": True, "head": self.head(branch)}
 
+    def revert(self, commit: str, branch: str = MAIN, message: str | None = None) -> dict[str, Any]:
+        """Take back one commit on ``branch`` with a new commit: the patch from it to the commit before it, applied on
+        top. Refused (GraphStoreError) when later commits changed the same things, or for the branch's first commit."""
+        with self._lock:
+            ids = [c["commit"] for c in self.log(branch, 1000)]
+            if commit not in ids or ids.index(commit) + 1 >= len(ids):
+                raise GraphStoreError("That save can't be taken back on its own")
+            parent = ids[ids.index(commit) + 1]
+            try:
+                self.client(branch).apply(commit, parent, branch=to_branch_id(branch),
+                                          message=message or f"[dm] Undid {commit[:8]}", author=AUTHOR)
+            except DatabaseError as e:
+                raise GraphStoreError("It has been changed again since; undo it from canon's history instead") from e
+            return {"head": self.head(branch)}
+
     def merge(self, source: str, target: str = MAIN, base_commit: str | None = None,
               message: str | None = None) -> dict[str, Any]:
         """Merge ``source`` into ``target``.

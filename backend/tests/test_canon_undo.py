@@ -63,3 +63,32 @@ def test_undo_route_previews_then_restores(store, monkeypatch):
     done = c.post("/api/canon/undo", json={"commit": target, "dry_run": False}).json()
     assert done["restored"] and store.get(BARON)["role"] != "Harbour-master"
     assert c.post("/api/canon/undo", json={"commit": "nope", "dry_run": True}).status_code == 404
+
+
+def test_one_edit_is_taken_back_and_shown_on_the_card(store):
+    from atlas.service import place_detail
+    edit(store, BARON, {"role": "Master of the Mint"}, "main")
+    card = place_detail(store, BARON, "main")
+    assert card["last_edit"] and card["last_edit"]["fields"] == "role"
+    edit(store, "Location/greywater", {"description": "A town of fog."}, "main")  # a later, unrelated edit stays
+    store.revert(card["last_edit"]["commit"], "main", message=f"[dm] Undid: Edited {store.get(BARON)['name']}: role")
+    assert store.get(BARON)["role"] != "Master of the Mint"
+    assert store.get("Location/greywater")["description"] == "A town of fog."
+
+
+def test_an_edit_changed_again_since_is_refused(store):
+    from graph.store import GraphStoreError
+    edit(store, BARON, {"role": "Warden"}, "main")
+    first = store.log("main", 1)[0]["commit"]
+    edit(store, BARON, {"role": "High Warden"}, "main")
+    with pytest.raises(GraphStoreError):
+        store.revert(first, "main")
+
+
+def test_cards_show_feelings_and_desires(store):
+    from atlas.service import place_detail
+    card = place_detail(store, BARON, "main")
+    rel = card["relationships"]
+    assert rel and all(r["way"] in ("out", "in") for r in rel)
+    assert [abs(r["trust"] or 0) for r in rel] == sorted((abs(r["trust"] or 0) for r in rel), reverse=True)
+    assert all(d["kind"] in ("WANTS", "NEEDS", "FEARS") for d in card["desires"])

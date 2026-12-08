@@ -422,6 +422,15 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
   `[dm]` commit (`graph/edit.py`); a new holder for a province or place ends the old one's hold on the day shown,
   so borders over time stay right.
+* **Card tabs** — a card opens on **About** (what it is, who holds it, links; a person's or realm's **wants, needs and
+  fears** and **how it feels** about others and **how others feel** about it, as trust bars, strongest first; who's
+  here, creatures, rumours, travel), with **Places** (inside it, Add a place), **History** (events, goals),
+  **Maps & tabletop** (town plan, our own plan, linked maps, painting, the scene) and **DM tools** (party knowledge,
+  and *Replace the wizard's version* behind typing the place's name) shown only when they have something.
+  **Edit** opens as its own sheet with Save and Cancel always in view (Esc cancels). A card shows your newest edit to
+  it with **Undo**, which takes back just that edit as a new save (`POST /api/world/undo-edit`, `GraphStore.revert`:
+  the patch from that commit back to the one before, applied on top; refused if it was changed again since, when
+  canon history's Undo to here is the way).
 * **Places inside places** — **＋ Add a place in …** on a place's card adds a district, street, tavern, hideout… inside
   it (`POST /api/world/add`, `graph.edit.add`), from the day shown; it has no position of its own (it is where its
   town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
@@ -668,6 +677,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/places/{id}/scene` · `/api/places/{id}/to-table` | preview the DM scene · push map + scene to the VTT (`mark_visited: false` for a preview) |
 | GET · POST | `/api/places/{id}/map-brief` · `/api/places/{id}/paint-map` | map brief from world state · have the VTT paint it |
 | GET | `/api/vtt/jobs/{job}/collect` | paint progress; links the finished map from its day |
+| POST | `/api/world/undo-edit` | `{commit, branch}`: take back one of the DM's edits (a `[dm] Edited …` save) as a new save |
 | POST | `/api/canon/undo` | `{commit, dry_run}`: what putting canon back as it was after that save would change · do it, as one new commit |
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |

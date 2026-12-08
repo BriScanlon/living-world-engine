@@ -4,7 +4,7 @@ import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
-import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
 let protocolAdded = false;
 
@@ -170,8 +170,10 @@ export default function Atlas({ branches, route }: {
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
   const detailRef = useRef<PlaceDetail | null>(null);
   detailRef.current = detail;
+  useEffect(() => setCardTab("about"), [detail?.id]); // every card opens on About
   const [trail, setTrail] = useState<string[]>([]); // what was open before, for Back
   const [editing, setEditing] = useState(false);
+  const [cardTab, setCardTab] = useState<CardTab>("about");
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const compareTo = branch !== "main" && compare ? "main" : null;
@@ -808,7 +810,7 @@ export default function Atlas({ branches, route }: {
               <>
                 <Button variant="primary" disabled={tableBusy || !state?.party?.name} onClick={partyToTable}
                   title="Draw this view as an overland map and show it on the players' table">
-                  {tableBusy ? <Spinner /> : "▶"} Party map on the table
+                  {tableBusy ? <Spinner /> : "▶"} Party map on the tabletop
                 </Button>
     <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="The party map's look: colour washes, or paper and ink only like Tolkien's maps">
                   {([["colour", "Colour"], ["ink", "Ink"]] as const).map(([v, label]) => (
@@ -880,55 +882,79 @@ export default function Atlas({ branches, route }: {
               </>}>
               {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {editing && detail.editable && (
-                <EditDoc detail={detail} branch={branch} day={day}
+                <EditDoc detail={detail} branch={branch} day={day} onCancel={() => setEditing(false)}
+                  bar={<WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
                   onSaved={() => { setEditing(false); openDetail(detail.id); load(); }} />
               )}
-              {detail.view === "party" && (
-                <p className="mb-1 text-xs text-ember-300">
-                  {detail.party?.here ? "The party is here. " : ""}
-                  {detail.party?.state === "visited" ? "The party has been here." : "The party has only heard of this place."}
-                </p>
-              )}
-              {detail.description && <p className="text-sm text-ink-300">{detail.description}</p>}
-              {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
-              <div className="mt-2 space-y-1 text-sm">
-                {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
-                {detail.province && <div><span className="text-ink-400">Province</span> <Follow id={detail.province.id} name={detail.province.name} go={follow} /></div>}
-                {detail.links?.map((l, i) => (
-                  <div key={`${l.label}-${l.id}-${i}`}><span className="text-ink-400">{l.label}</span> <Follow id={l.id} name={l.name} go={follow} />{l.note && <span className="text-ink-400"> · {l.note}</span>}</div>
-                ))}
-              </div>
-              {!!detail.goals?.length && <Section title="Goals">{detail.goals.map((g) => (
-                <li key={g.id}>{g.name} <span className="text-ink-400">{g.progress ?? 0}/{g.segments ?? "?"}</span>{g.target && <> · <Follow id={g.target.id} name={g.target.name} go={follow} /></>}</li>
-              ))}</Section>}
-              {detail.town_plan && (
-                <TownPlanView plan={detail.town_plan} name={detail.name} placeId={detail.id} branch={branch} day={day}
-                  dm={detail.view !== "party"} onSaved={() => { openDetail(detail.id); load(); }} />
-              )}
-              {!!detail.people.length && <Section title="Who's here">{detail.people.map((p) => (
-                <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
-              ))}</Section>}
-              {!!detail.monsters?.length && <Section title="Creatures (SRD)">{detail.monsters.map((m) => (
-                <li key={m.id}><Follow id={m.id} name={m.name} go={follow} /> <span className="text-ink-400">CR {m.challenge}</span></li>
-              ))}</Section>}
-              {!!detail.places.length && <Section title="Places">{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>}
-              {detail.view !== "party" && detail.type === "Location" && (
-                <AddPlace key={detail.id} parent={detail} branch={branch} day={day} onAdded={(id) => { load(); follow(id); }} />
-              )}
-              {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> <Follow id={e.id} name={e.title} go={follow} /></li>)}</Section>}
-              {detail.travel && <TravelInfo t={detail.travel} />}
-              {detail.view !== "party" && detail.party && (
-                <PartyMark detail={detail} branch={branch} day={day} onChanged={() => { openDetail(detail.id); load(); }} />
-              )}
-              {detail.type === "Location" && detail.view !== "party" && (
-                <TableLink detail={detail} branch={branch} day={day}
-                  onChanged={() => { openDetail(detail.id); load(); }} />
-              )}
-              {detail.view !== "party" && ["capital", "city", "town", "village"].includes(detail.kind ?? "") && (
-                <ReplaceWizardVersion placeId={detail.id} name={detail.name} branch={branch} day={day}
-                  onDone={() => { openDetail(detail.id); load(); }} />
-              )}
-              {!!detail.rumors.length && <Section title="Rumors heard here">{detail.rumors.map((r, i) => <li key={i} className="italic">{r.dialogue} {r.accuracy && <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>}</li>)}</Section>}
+              <CardTabs tabs={cardTabs(detail)} tab={cardTab} onTab={setCardTab} />
+              {cardTab === "about" && <>
+                {detail.view === "party" && (
+                  <p className="mb-1 text-xs text-ember-300">
+                    {detail.party?.here ? "The party is here. " : ""}
+                    {detail.party?.state === "visited" ? "The party has been here." : "The party has only heard of this place."}
+                  </p>
+                )}
+                {detail.last_edit && detail.view !== "party" && (
+                  <LastEdit edit={detail.last_edit} branch={branch} onUndone={() => { openDetail(detail.id); load(); }} />
+                )}
+                {detail.description && <p className="text-sm text-ink-300">{detail.description}</p>}
+                {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
+                <div className="mt-2 space-y-1 text-sm">
+                  {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
+                  {detail.province && <div><span className="text-ink-400">Province</span> <Follow id={detail.province.id} name={detail.province.name} go={follow} /></div>}
+                  {detail.links?.map((l, i) => (
+                    <div key={`${l.label}-${l.id}-${i}`}><span className="text-ink-400">{l.label}</span> <Follow id={l.id} name={l.name} go={follow} />{l.note && <span className="text-ink-400"> · {l.note}</span>}</div>
+                  ))}
+                </div>
+                {!!detail.desires?.length && <Section title="Wants, needs and fears">{detail.desires.map((d, i) => (
+                  <li key={i}><Badge tone={d.kind === "FEARS" ? "violet" : d.kind === "NEEDS" ? "ember" : "blue"}>{DESIRE[d.kind] ?? d.kind}</Badge>{" "}
+                    {d.target ? <Follow id={d.target.id} name={d.target.name} go={follow} /> : <span className="text-ink-200">{d.text}</span>}
+                    {d.target && d.text && <span className="text-ink-400"> · {d.text}</span>}
+                  </li>
+                ))}</Section>}
+                {!!detail.relationships?.length && <Relationships rel={detail.relationships} name={detail.name} go={follow} />}
+                {!!detail.people.length && <Section title="Who's here">{detail.people.map((p) => (
+                  <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.role}{p.species ? ` · ${p.species}` : ""}{p.char_class ? ` ${p.char_class}` : ""}{p.srd_ref ? ` · SRD ${p.srd_ref.replace("srd:", "")}` : ""}</span></li>
+                ))}</Section>}
+                {!!detail.monsters?.length && <Section title="Creatures (SRD)">{detail.monsters.map((m) => (
+                  <li key={m.id}><Follow id={m.id} name={m.name} go={follow} /> <span className="text-ink-400">CR {m.challenge}</span></li>
+                ))}</Section>}
+                {!!detail.rumors.length && <Section title="Rumours heard here">{detail.rumors.map((r, i) => <li key={i} className="italic">{r.dialogue} {r.accuracy && <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>}</li>)}</Section>}
+                {detail.travel && <TravelInfo t={detail.travel} />}
+              </>}
+              {cardTab === "places" && <>
+                {!!detail.places.length
+                  ? <Section title={`Places in ${detail.name}`}>{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>
+                  : <p className="text-sm text-ink-400">No places inside {detail.name} yet.</p>}
+                {detail.view !== "party" && detail.type === "Location" && (
+                  <AddPlace key={detail.id} parent={detail} branch={branch} day={day} onAdded={(id) => { load(); follow(id); }} />
+                )}
+              </>}
+              {cardTab === "history" && <>
+                {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> <Follow id={e.id} name={e.title} go={follow} /></li>)}</Section>}
+                {!!detail.goals?.length && <Section title="Goals">{detail.goals.map((g) => (
+                  <li key={g.id}>{g.name} <span className="text-ink-400">{g.progress ?? 0}/{g.segments ?? "?"}</span>{g.target && <> · <Follow id={g.target.id} name={g.target.name} go={follow} /></>}</li>
+                ))}</Section>}
+              </>}
+              {cardTab === "maps" && <>
+                {detail.town_plan && (
+                  <TownPlanView plan={detail.town_plan} name={detail.name} placeId={detail.id} branch={branch} day={day}
+                    dm={detail.view !== "party"} onSaved={() => { openDetail(detail.id); load(); }} />
+                )}
+                {detail.type === "Location" && detail.view !== "party" && (
+                  <TableLink detail={detail} branch={branch} day={day}
+                    onChanged={() => { openDetail(detail.id); load(); }} />
+                )}
+              </>}
+              {cardTab === "tools" && <>
+                {detail.party && (
+                  <PartyMark detail={detail} branch={branch} day={day} onChanged={() => { openDetail(detail.id); load(); }} />
+                )}
+                {["capital", "city", "town", "village"].includes(detail.kind ?? "") && (
+                  <ReplaceWizardVersion placeId={detail.id} name={detail.name} branch={branch} day={day}
+                    onDone={() => { openDetail(detail.id); load(); }} />
+                )}
+              </>}
             </Card>
             </div>
           ) : (
@@ -1022,7 +1048,7 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
         const s = await api.collectPaint(job);
         if (s.status === "error") throw new Error(s.error ?? "The tabletop couldn't save the plan");
         if (s.status === "done" && s.linked) {
-          setStatus(push ? `Saved to your tabletop library and put on the table.` : `Saved to your tabletop library.`);
+          setStatus(push ? `Saved to your tabletop library and shown on the tabletop.` : `Saved to your tabletop library.`);
           onSaved();
           return;
         }
@@ -1061,8 +1087,8 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
       {dm && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Button variant="primary" disabled={busy} onClick={() => save(true)}
-            title="Save this plan to your tabletop's library, link it to this place, and show it on the table">
-            {busy ? <Spinner /> : "▶"} Show on the table
+            title="Save this plan to your tabletop's library, link it to this place, and show it on the tabletop">
+            {busy ? <Spinner /> : "▶"} Show on the tabletop
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => save(false)}
             title="Save it to your tabletop's library and link it to this place, without changing the table">
@@ -1149,8 +1175,8 @@ function OwnPlan({ placeId, name, branch, day, onSaved }: {
           title="Draw it, save it to your tabletop's library as this town's plan, and lay it on the globe">
           {busy ? <Spinner /> : "✎"} Draw
         </Button>
-        <Button variant="secondary" disabled={busy} onClick={() => draw(true)} title="The same, and show it on the table">
-          Draw and show on the table
+        <Button variant="secondary" disabled={busy} onClick={() => draw(true)} title="The same, and show it on the tabletop">
+          Draw and show on the tabletop
         </Button>
       </div>
       <p className="mt-1 text-[11px] text-ink-500">{LAYOUT_CHOICES.find((l) => l[0] === layout)?.[2]}.</p>
@@ -1278,6 +1304,7 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
   placeId: string; name: string; branch: string; day: number | null; onDone: () => void;
 }) {
   const [found, setFound] = useState<WizardVersion | null>(null);
+  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1302,9 +1329,10 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
     <li><span className="text-ink-400">{label}:</span> {refs.map((r) => r.name).join(", ")}</li>
   );
   return (
-    <div className="mt-3 border-t border-ink-800 pt-2">
+    <div className="mt-4 rounded-lg border border-rose-500/30 p-2.5">
+      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-rose-300">Careful</div>
       {!found ? (
-        <button type="button" disabled={busy} onClick={() => run(true)} className="text-xs text-ink-400 hover:text-ember-300"
+        <button type="button" disabled={busy} onClick={() => run(true)} className="text-xs text-ink-300 hover:text-ember-300"
           title="Your own lore for this place replaces what the New World wizard made up">
           {busy ? "Looking…" : "Replace the wizard's version of this place…"}
         </button>
@@ -1316,9 +1344,14 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
             {group("Places", found.places)}{group("People", found.people)}{group("Factions", found.factions)}
             {group("Goals", found.goals)}{group("Rumors", found.rumors)}
           </ul>
+          <label className="block pt-1">
+            <span className="text-ink-300">Type <b>{name}</b> to confirm:</span>
+            <input className={cx(inputCls, "mt-1 py-1 text-sm")} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </label>
           <div className="flex gap-1.5">
-            <Button variant="danger" disabled={busy} onClick={() => run(false)}>{busy ? <Spinner /> : null} End them</Button>
-            <Button variant="ghost" onClick={() => setFound(null)}>Cancel</Button>
+            <Button variant="danger" disabled={busy || typed.trim().toLowerCase() !== name.trim().toLowerCase()}
+              onClick={() => run(false)}>{busy ? <Spinner /> : null} End them</Button>
+            <Button variant="ghost" onClick={() => { setFound(null); setTyped(""); }}>Cancel</Button>
           </div>
         </div>
       )}
@@ -1372,7 +1405,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
         if (!alive.current) return;
         if (st.status === "error") { setErr(st.error ?? "The tabletop couldn't save the plan"); setStatus(null); return; }
         if (st.linked) {
-          setStatus(push ? `${s.name}'s plan is saved and on the table.` : `${s.name}'s plan is saved to your library.`);
+          setStatus(push ? `${s.name}'s plan is saved and on the tabletop.` : `${s.name}'s plan is saved to your library.`);
           onLinked(r.place);
           return;
         }
@@ -1388,20 +1421,20 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
     try {
       const r = await api.paintLocal({ lon: brief.look.lon, lat: brief.look.lat, branch, day,
         name: name !== brief.name ? name : undefined, description: text !== brief.description ? text : undefined });
-      setBrief(null); setStatus("Queued on the VTT…");
+      setBrief(null); setStatus("Queued on the tabletop…");
       for (;;) {
         await new Promise((res) => setTimeout(res, 2000));
         if (!alive.current) return;
         const s = await api.collectPaint(r.job);
         if (!alive.current) return;
-        if (s.status === "error") { setErr(s.error ?? "The VTT couldn't paint it"); setStatus(null); return; }
+        if (s.status === "error") { setErr(s.error ?? "The tabletop couldn't paint it"); setStatus(null); return; }
         if (s.linked) {
           setStatus(`Painted “${r.name}”. It's on the globe here at true scale; zooming in…`);
           onLinked(r.place);
           mapRef.current?.flyTo({ center: [brief.look.lon, brief.look.lat], zoom: 18.5, speed: 1.2 });
           return;
         }
-        setStatus(`Painting on the VTT… ${s.progress != null ? Math.round(s.progress * 100) + "%" : ""}`);
+        setStatus(`Painting on the tabletop… ${s.progress != null ? Math.round(s.progress * 100) + "%" : ""}`);
       }
     } catch (e) { setErr((e as Error).message); setStatus(null); }
     finally { setBusy(false); }
@@ -1438,7 +1471,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <Button variant="primary" disabled={busy} onClick={() => savePlan(true)}>
-                {busy ? <Spinner /> : "▶"} Show on the table
+                {busy ? <Spinner /> : "▶"} Show on the tabletop
               </Button>
               <Button variant="secondary" disabled={busy} onClick={() => savePlan(false)}>Save to library</Button>
               <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
@@ -1598,9 +1631,14 @@ const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() +
 const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
 
 /** The DM's edit form for anything in the world: the fields the engine lets them change, saved as one commit. */
-function EditDoc({ detail, branch, day, onSaved }: {
-  detail: PlaceDetail; branch: string; day: number | null; onSaved: () => void;
+function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
+  detail: PlaceDetail; branch: string; day: number | null; bar: React.ReactNode; onSaved: () => void; onCancel: () => void;
 }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onCancel]);
   const kinds = useMemo(() => detail.editable ?? {}, [detail]);
   const start = useMemo(() => Object.fromEntries(Object.keys(kinds).map((f) => [f, shown(detail.fields?.[f])])), [kinds, detail]);
   const [vals, setVals] = useState<Record<string, string>>(start);
@@ -1640,8 +1678,18 @@ function EditDoc({ detail, branch, day, onSaved }: {
   };
   const set = (f: string, v: string) => setVals((o) => ({ ...o, [f]: v }));
   return (
-    <div className="mb-3 space-y-2 rounded-lg border border-ink-700 bg-ink-950/50 p-2.5">
-      {Object.entries(kinds).map(([f, k]) => (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onMouseDown={onCancel}>
+    <div role="dialog" aria-modal="true" aria-label={`Edit ${detail.name}`} onMouseDown={(e) => e.stopPropagation()}
+      className="flex h-full w-full max-w-lg flex-col border-l border-ink-700 bg-ink-900 shadow-2xl shadow-black/60">
+      <div className="border-b border-ink-800 px-4 pb-2 pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg text-ink-100">Edit {detail.name}</h2>
+          <button type="button" aria-label="Close without saving" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onCancel}>✕</button>
+        </div>
+        {bar}
+      </div>
+      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+      {Object.entries(kinds).map(([f, k], i) => (
         <Field key={f} label={fieldLabel(f)}
           hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : undefined}>
           {k.startsWith("ref:") ? (
@@ -1658,15 +1706,21 @@ function EditDoc({ detail, branch, day, onSaved }: {
           ) : LONG_FIELDS.has(f) ? (
             <textarea className={cx(inputCls, "min-h-[5rem]")} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
           ) : (
-            <input className={inputCls} type={k === "int" ? "number" : "text"} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
+            <input className={inputCls} type={k === "int" ? "number" : "text"} value={vals[f]} autoFocus={i === 0}
+              onChange={(e) => set(f, e.target.value)} />
           )}
         </Field>
       ))}
-      <ErrorBox error={err} />
-      <div className="flex items-center gap-2">
-        <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
-        {busy && <Spinner />}
       </div>
+      <div className="space-y-2 border-t border-ink-800 px-4 py-3">
+        <ErrorBox error={err} />
+        <div className="flex items-center gap-2">
+          <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+          {busy && <Spinner />}
+        </div>
+      </div>
+    </div>
     </div>
   );
 }
@@ -1712,14 +1766,14 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
   const maps = detail.maps ?? [];
   if (status && !status.reachable) {
     return (
-      <Section title="On the table (VTT)">
-        <li className="text-xs text-ink-400">{status.configured ? `The VTT isn't reachable: ${status.error ?? ""}` : "No VTT linked. Set VTT_URL (docker compose does this for you)."}</li>
+      <Section title="On the tabletop">
+        <li className="text-xs text-ink-400">{status.configured ? `The tabletop isn't answering: ${status.error ?? ""}` : "No tabletop is linked to this engine."}</li>
       </Section>
     );
   }
   return (
     <div className="mt-3">
-      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">On the table (VTT)</div>
+      <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-400">On the tabletop</div>
       <ul className="space-y-2">
         {maps.map((m) => (
           <li key={m.id} className="flex items-center gap-2 rounded-lg border border-ink-800 p-1.5">
@@ -1741,14 +1795,14 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
       {!maps.length && (
         <Button className="mt-1" disabled={!!busy} onClick={() => run("scene", async () => {
           const r = await api.toTable(detail.id, { branch, day });
-          return `Scene sent to the VTT's DM screen (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}). Link a map to show it on the table too.`;
-        })}>{busy === "scene" ? <Spinner /> : "↗"} Send scene to the VTT</Button>
+          return `Scene sent to the tabletop's DM screen (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}). Link a map to show it to the players too.`;
+        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to the DM screen</Button>
       )}
       <div className="mt-2 flex gap-1.5">
         <select className={cx(inputCls, "py-1 text-xs")} value={pick}
           onFocus={() => !library && api.vttMaps().then(setLibrary).catch((e) => setErr(e.message))}
           onChange={(e) => setPick(e.target.value)}>
-          <option value="">{library ? "Link a VTT map…" : "Link a VTT map… (loading library)"}</option>
+          <option value="">{library ? "Link a map from the tabletop library…" : "Loading the tabletop library…"}</option>
           {library?.map((m) => <option key={m.id} value={m.id}>{m.title}{m.source ? ` (${m.source})` : ""}</option>)}
         </select>
         <Button disabled={!pick || !!busy} onClick={() => confirmWrite("Linking the map") && run("link", async () => {
@@ -1761,7 +1815,7 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
         onTokens={() => run("tokens", async () => {
           const r = await api.paintTokens(detail.id, { branch, day });
           if (!r.queued.length) return r.already.length ? "Everyone here already has a portrait." : "Nobody is here to paint.";
-          return `Painting ${plural(r.queued.length, "portrait")} on the VTT${r.already.length ? ` (${r.already.length} already done)` : ""}. They show in the World panel next time you send the scene.`;
+          return `Painting ${plural(r.queued.length, "portrait")} on the tabletop${r.already.length ? ` (${r.already.length} already done)` : ""}. They show in the World panel next time you send the scene.`;
         })} tokensBusy={busy === "tokens"} />
       {note && <p className="mt-1.5 text-xs text-emerald-300">{note}</p>}
       {err && <p className="mt-1.5 text-xs text-rose-300">{err}</p>}
@@ -1803,7 +1857,7 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
         const s = await api.collectPaint(r.job);
         if (!alive.current) return;
         setJob(s);
-        if (s.status === "error") { setErr(s.error ?? "The VTT couldn't paint it"); return; }
+        if (s.status === "error") { setErr(s.error ?? "The tabletop couldn't paint it"); return; }
         if (s.linked) { onChanged(); return; }
       }
     } catch (e) { setErr((e as Error).message); }
@@ -1825,7 +1879,7 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
       {brief && (
         <div className="space-y-1.5">
           <div className="text-xs text-ink-400">
-            The VTT paints from this brief{brief.events.length ? `, after ${brief.events.join("; ")}` : ""}. Edit it if you like.
+            The tabletop paints from this brief{brief.events.length ? `, after ${brief.events.join("; ")}` : ""}. Edit it if you like.
           </div>
           <textarea className={cx(inputCls, "h-28 resize-y text-xs leading-snug")} maxLength={600} value={text}
             onChange={(e) => setText(e.target.value)} />
@@ -1840,10 +1894,79 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
           {job.linked
             ? `Painted and linked from day ${job.linked.day}. Press Show to put it on the table.`
             : job.status === "error" ? null
-            : <><Spinner /> Painting on the VTT… {job.progress != null ? `${Math.round(job.progress * 100)}%` : ""} {job.message ?? ""}</>}
+            : <><Spinner /> Painting on the tabletop… {job.progress != null ? `${Math.round(job.progress * 100)}%` : ""} {job.message ?? ""}</>}
         </p>
       )}
       {err && <p className="mt-1.5 text-xs text-rose-300">{err}</p>}
+    </div>
+  );
+}
+
+
+type CardTab = "about" | "places" | "history" | "maps" | "tools";
+const DESIRE: Record<string, string> = { WANTS: "Wants", NEEDS: "Needs", FEARS: "Fears" };
+const TOWNISH = ["capital", "city", "town", "village"];
+
+/** The card's tabs: About always, the rest only when there is something under them. */
+function cardTabs(d: PlaceDetail): { id: CardTab; label: string }[] {
+  const dm = d.view !== "party", place = d.type === "Location";
+  const out: { id: CardTab; label: string }[] = [{ id: "about", label: "About" }];
+  if (place && (d.places.length || dm)) out.push({ id: "places", label: d.places.length ? `Places (${d.places.length})` : "Places" });
+  if (d.events.length || d.goals?.length) out.push({ id: "history", label: "History" });
+  if (place && (d.town_plan || dm)) out.push({ id: "maps", label: "Maps & tabletop" });
+  if (dm && (d.party || TOWNISH.includes(d.kind ?? ""))) out.push({ id: "tools", label: "DM tools" });
+  return out;
+}
+
+function CardTabs({ tabs, tab, onTab }: { tabs: { id: CardTab; label: string }[]; tab: CardTab; onTab: (t: CardTab) => void }) {
+  if (tabs.length < 2) return null;
+  return (
+    <div role="tablist" aria-label="Card sections" className="-mx-1 mb-3 flex flex-wrap gap-x-1 border-b border-ink-800 px-1">
+      {tabs.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => onTab(t.id)}
+          className={cx("whitespace-nowrap border-b-2 px-2 py-1.5 text-xs font-medium transition",
+            tab === t.id ? "border-ember-400 text-ember-300" : "border-transparent text-ink-400 hover:text-ink-200")}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** How someone feels about others and how others feel about them, strongest feelings first. */
+function Relationships({ rel, name, go }: { rel: NonNullable<PlaceDetail["relationships"]>; name: string; go: (id: string) => void }) {
+  const row = (r: (typeof rel)[number], i: number) => (
+    <li key={`${r.way}-${r.id}-${i}`} className="flex items-center gap-2">
+      <span className="min-w-0 flex-1 truncate"><Follow id={r.id} name={r.name} go={go} />{r.label && <span className="text-ink-400"> · {r.label}</span>}</span>
+      <span className="w-24 shrink-0"><TrustBar value={r.trust ?? 0} /></span>
+      <span className={cx("w-9 shrink-0 text-right font-mono text-xs", (r.trust ?? 0) < 0 ? "text-rose-300" : "text-emerald-300")}
+        title="Trust, from -100 (hatred) to +100 (devotion)">{(r.trust ?? 0) > 0 ? "+" : ""}{r.trust ?? 0}</span>
+    </li>
+  );
+  const out = rel.filter((r) => r.way === "out"), inn = rel.filter((r) => r.way === "in");
+  return <>
+    {!!out.length && <Section title={`How ${name} feels`}>{out.map(row)}</Section>}
+    {!!inn.length && <Section title={`How others feel about ${name}`}>{inn.map(row)}</Section>}
+  </>;
+}
+
+/** The DM's last edit to this, with Undo (a new save that takes just that edit back). */
+function LastEdit({ edit, branch, onUndone }: { edit: NonNullable<PlaceDetail["last_edit"]>; branch: string; onUndone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const undo = async () => {
+    setBusy(true); setErr(null);
+    try { await api.undoEdit(edit.commit, branch); onUndone(); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-2 text-xs text-ink-400">
+      You changed {edit.fields} on {new Date(edit.timestamp * 1000).toLocaleString()}.{" "}
+      <button type="button" disabled={busy} onClick={undo} className="font-medium text-ember-300 underline-offset-2 hover:underline">
+        {busy ? "Undoing…" : "Undo"}
+      </button>
+      {err && <span className="text-rose-300"> {err}</span>}
     </div>
   );
 }

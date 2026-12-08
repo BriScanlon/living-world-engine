@@ -199,6 +199,26 @@ def branch_log(name: str, limit: int = 100) -> list[dict[str, Any]]:
         raise _err(e) from e
 
 
+class UndoEditBody(BaseModel):
+    commit: str
+    branch: str = MAIN
+
+
+@router.post("/world/undo-edit")
+def world_undo_edit(body: UndoEditBody) -> dict[str, Any]:
+    """Take back one of the DM's edits (a ``[dm] Edited …`` save) with a new save, leaving later changes alone."""
+    from graph.store import GraphStoreError
+    store = _store()
+    at = next((c for c in store.log(body.branch, 300) if c["commit"] == body.commit), None)
+    if not at or not at["message"].startswith("[dm] Edited "):
+        raise HTTPException(404, "That isn't one of your edits")
+    try:
+        out = store.revert(body.commit, body.branch, message=f"[dm] Undid: {at['message'][5:][:150]}")
+    except GraphStoreError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"undone": at["message"], **out}
+
+
 class UndoBody(BaseModel):
     commit: str
     dry_run: bool = True  # first say what would change
