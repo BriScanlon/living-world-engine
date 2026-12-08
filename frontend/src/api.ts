@@ -394,6 +394,12 @@ export interface PlaceDetail {
   /** What it's tied to: a character's place and realm, a realm's seat, lands and members, an event's people */
   links?: { label: string; id: string; name: string; note: string | null }[];
   goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
+  /** a person's or realm's ties: how it feels about others ("out") and others about it ("in"), strongest first */
+  relationships?: { id: string; name: string; way: "out" | "in"; label: string | null; trust: number | null }[];
+  /** what a person or realm wants, needs and fears, most pressing first */
+  desires?: { kind: "WANTS" | "NEEDS" | "FEARS"; priority: number | null; target: Ref | null; text: string | null }[];
+  /** the DM's newest edit to it (Undo takes just that edit back) */
+  last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;
   day?: number | null;
 }
@@ -547,6 +553,7 @@ export const api = {
   ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
   addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; day: number }>("/world/add", json(body)),
+  undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
   names: (types: string[], branch: string, day: number | null) =>

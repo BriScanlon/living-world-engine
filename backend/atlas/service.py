@@ -385,7 +385,7 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     marks = party.view(w)
     inside = {doc_id} | {l["@id"] for l in w.of_type("Location") if l.get("parent") == doc_id or l.get("province") == doc_id}
     ctl = w.controller_of(doc_id) or (w.controller_of(d["province"]) if d.get("province") else None)
-    return {**_about(w, d), **{
+    return {**_about(w, d), "last_edit": last_edit(store, branch, d["name"]), **{
         "id": doc_id, "type": d["@type"], "name": d["name"], "description": d.get("description"),
         "kind": d.get("location_type"), "population": d.get("population"),
         "controller": {"id": ctl, "name": w.name(ctl)} if ctl else None,
@@ -446,12 +446,33 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
             add("To", i)
         out["summary"], out["day"] = d.get("summary"), d.get("in_world_start")
     if d["@type"] in ("Character", "Faction"):
-        for e in w.relationships_of(me):
-            add(e.get("label") or "Tie", e["to_id"], f"trust {e.get('trust_score')}")
+        # how it feels about others, and how others feel about it: strongest feelings first
+        rel = []
+        for e in w.of_type("RelationshipEdge"):
+            other, way = (e["to_id"], "out") if e["from_id"] == me else (e["from_id"], "in") if e["to_id"] == me else (None, None)
+            if other and ref(other):
+                rel.append({**ref(other), "way": way, "label": e.get("label"), "trust": e.get("trust_score")})
+        out["relationships"] = sorted(rel, key=lambda r: -abs(r["trust"] or 0))
+        out["desires"] = [{"kind": e["kind"], "priority": e.get("priority"), "target": ref(e.get("target_id")),
+                           "text": e.get("target_text")} for e in w.desires_of(me)]
         out["goals"] = [{"id": g["@id"], "name": g["name"], "progress": g.get("clock_progress"),
                          "segments": g.get("clock_segments"), "target": ref(g.get("target"))} for g in w.goals_of(me)]
     out["links"] = links
     return out
+
+
+def last_edit(store, branch: str, name: str) -> dict[str, Any] | None:
+    """The newest of the DM's edits to something called ``name`` on ``branch``, if it is among the recent saves."""
+    try:
+        log = store.log(branch, 150)
+    except Exception:  # noqa: BLE001 - only a hint on the card
+        return None
+    prefix = f"[dm] Edited {name}: "
+    undone = {c["message"][len("[dm] Undid: "):] for c in log if c["message"].startswith("[dm] Undid: ")}
+    for c in log:
+        if c["message"].startswith(prefix) and c["message"][5:][:150] not in undone:
+            return {"commit": c["commit"], "fields": c["message"][len(prefix):], "timestamp": c["timestamp"]}
+    return None
 
 
 def places_inside(w: WorldView, place_id: str) -> list[dict[str, Any]]:
