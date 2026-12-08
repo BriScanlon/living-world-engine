@@ -307,7 +307,7 @@ export interface AtlasState {
   changed_provinces: number;
   maps?: MapFootprint[];
   /** towns whose saved plan is drawn on the globe at true scale (GeoJSON, a `layer` on every feature) */
-  towns?: { place: string; name: string; url: string }[];
+  towns?: { place: string; name: string; url: string; lon?: number | null; lat?: number | null }[];
 }
 
 export interface MapFootprint {
@@ -630,6 +630,10 @@ export const api = {
   /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
   planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
     req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
+  /** Places, provinces, realms and people by name, best first, with where they are */
+  searchAtlas: (q: string, branch: string, day: number | null) =>
+    req<{ id: string; name: string; type: string; kind: string | null; lon: number | null; lat: number | null }[]>(
+      `/atlas/search?q=${enc(q)}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   jobs: () => req<{ jobs: TrayJob[] }>("/jobs"),
   /** Take a finished job off the tray ("finished": all of them) */
   dismissJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}`, { method: "DELETE" }),
