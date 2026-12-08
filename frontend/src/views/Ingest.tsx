@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, Branch, Health, IngestJob } from "../api";
+import { navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 export default function Ingest({ branches, health, onChanged }: { branches: Branch[]; health: Health | null; onChanged: () => void }) {
@@ -70,15 +71,15 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
         )}
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Field label="Into branch">
+          <Field label="Into">
             <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
-              {branches.filter((b) => !b.is_forecast).map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
+              {branches.filter((b) => !b.is_forecast).map((b) => <option key={b.id} value={b.name}>{b.name === "main" ? "Canon" : b.name}</option>)}
             </select>
           </Field>
-          <Field label="…or new branch" hint="Review the import before merging">
+          <Field label="…or a new draft to review first" hint="A name; merge it into canon once checked">
             <input className={inputCls} placeholder="ingest-session-15" value={newBranch} onChange={(e) => setNewBranch(e.target.value.replace(/[^a-zA-Z0-9_-]/g, "-"))} />
           </Field>
-          <Field label="In-world day" hint="Blank = latest day on branch">
+          <Field label="In-world day" hint="Blank = the latest day">
             <input type="number" className={inputCls} value={day} onChange={(e) => setDay(e.target.value)} />
           </Field>
           <label className="mt-6 flex items-center gap-2 text-sm text-ink-300">
@@ -120,6 +121,38 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
           </div>
         )}
       </Card>
+      <Drafts branches={branches} onChanged={onChanged} />
     </div>
+  );
+}
+
+/** Imports made into a draft of their own: look at one on the map, then merge it into canon or discard it. */
+function Drafts({ branches, onChanged }: { branches: Branch[]; onChanged: () => void }) {
+  const drafts = branches.filter((b) => !b.is_forecast && b.name !== "main");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key); setError(null);
+    try { await fn(); onChanged(); } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+  };
+  if (!drafts.length) return null;
+  return (
+    <Card title="Drafts waiting for review" subtitle="Notes ingested into a draft of their own. Look at one on the map, then merge it into canon or discard it.">
+      <ErrorBox error={error} />
+      <ul className="space-y-2">
+        {drafts.map((b) => (
+          <li key={b.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-ink-800 px-3 py-2">
+            <span className="font-mono text-sm text-ink-100">{b.name}</span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button variant="ghost" onClick={() => navigate({ page: "world", forecast: b.name })}>Show on the map</Button>
+              <Button variant="primary" disabled={!!busy} onClick={() => confirm(`Merge the draft ${b.name} into canon?`) && act(`m${b.id}`, () => api.merge(b.name))}>
+                {busy === `m${b.id}` ? <Spinner /> : "Merge into canon"}
+              </Button>
+              <Button variant="danger" disabled={!!busy} onClick={() => confirm(`Discard the draft ${b.name}?`) && act(`d${b.id}`, () => api.discard(b.name))}>Discard</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

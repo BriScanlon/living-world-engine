@@ -1,47 +1,42 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, Branch, Campaign, Health, Me } from "./api";
 import { JobTray, StatusMenu } from "./JobTray";
+import { LibraryTab, navigate, parse, Route } from "./route";
 import { Button, cx } from "./ui";
-import Branches from "./views/Branches";
-import Briefing from "./views/Briefing";
-import Forecaster from "./views/Forecaster";
+import History from "./views/History";
 import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
-import TimeTravel from "./views/TimeTravel";
+import Play from "./views/Play";
 
-// MapLibre is large: load the atlas only when its tab opens
+// MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
 
-type View = "forecast" | "briefing" | "atlas" | "branches" | "time" | "ingest" | "homebrew" | "new";
-const NAV: { id: View; label: string }[] = [
-  { id: "forecast", label: "Session Forecaster" },
-  { id: "briefing", label: "DM Briefing" },
-  { id: "atlas", label: "World Atlas" },
-  { id: "branches", label: "Branches" },
-  { id: "time", label: "Time Travel" },
-  { id: "ingest", label: "Ingest" },
-  { id: "homebrew", label: "Homebrew" },
-  { id: "new", label: "✦ New World" },
+const NAV: { page: "play" | "world" | "library"; label: string; title: string; to: Route }[] = [
+  { page: "play", label: "Play", title: "Forecast a session, read the briefing, merge it into canon", to: { page: "play" } },
+  { page: "world", label: "World", title: "The atlas: places, realms and people, on any day", to: { page: "world" } },
+  { page: "library", label: "Library", title: "Ingest notes and files; your homebrew catalogue", to: { page: "library", tab: "ingest" } },
+];
+const LIBRARY: { tab: LibraryTab; label: string }[] = [
+  { tab: "ingest", label: "Ingest notes and files" },
+  { tab: "homebrew", label: "Homebrew catalogue" },
 ];
 
-function initialView(): View {
-  const h = window.location.hash.replace("#", "") as View;
-  return NAV.some((n) => n.id === h) ? h : "forecast";
-}
-
 export default function App() {
-  const [view, setView] = useState<View>(initialView);
+  const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
   const [health, setHealth] = useState<Health | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [sharing, setSharing] = useState(false);
   const [copying, setCopying] = useState(false);
-  // a place to open in the atlas (from the job tray), once it is showing
-  const [openPlace, setOpenPlace] = useState<{ place: string; branch: string } | null>(null);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
+
+  useEffect(() => {
+    const on = () => setRoute(parse(window.location.hash));
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
 
   const refresh = useCallback(() => {
     api.branches().then(setBranches).catch(() => undefined);
@@ -59,7 +54,7 @@ export default function App() {
 
   const switchCampaign = async (id: string) => {
     await api.activateCampaign(id);
-    setSelected(null);
+    navigate(route.page === "play" ? { page: "play" } : { page: "world" });
     refreshAll();
   };
   const copyActive = async () => {
@@ -67,7 +62,6 @@ export default function App() {
     setCopying(true);
     try {
       await api.copyCampaign(active.id);
-      setSelected(null);
       refreshAll();
     } catch (e) {
       window.alert(`Couldn't copy the world: ${e instanceof Error ? e.message : e}`);
@@ -83,59 +77,32 @@ export default function App() {
     return () => clearInterval(t);
   }, [branches, refresh]);
 
-  const go = (v: View) => {
-    setView(v);
-    window.location.hash = v;
-  };
-  const openBriefing = (b: string) => {
-    setSelected(b);
-    refresh();
-    go("briefing");
-  };
-
   return (
     <div className="min-h-full">
       {/* Phones: a compact header that scrolls away (the atlas needs the height); wide screens: sticky */}
       <header className="z-10 border-b border-ink-800 bg-ink-950/90 backdrop-blur lg:sticky lg:top-0">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2 sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="text-xl">🕯️</span>
+            <span className="text-xl" aria-hidden>🕯️</span>
             <div className="min-w-0">
               <div className="truncate font-display text-base leading-tight text-ink-100 sm:text-lg">Living World Engine</div>
-              <div className="hidden text-[11px] uppercase tracking-[0.18em] text-ink-400 sm:block">DM Forecast Dashboard</div>
+              <div className="hidden text-[11px] uppercase tracking-[0.18em] text-ink-400 sm:block">DM Dashboard</div>
             </div>
           </div>
-          {/* below lg: its own full-width row that swipes sideways instead of wrapping onto several lines */}
-          <nav className="scroll-thin order-last -mx-3 flex w-[calc(100%+1.5rem)] flex-nowrap gap-1 overflow-x-auto px-3 pb-0.5 sm:-mx-5 sm:w-[calc(100%+2.5rem)] sm:px-5 lg:order-none lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:overflow-visible lg:px-0 lg:pb-0">
+          <nav aria-label="Main" className="order-last flex w-full gap-1 lg:order-none lg:w-auto lg:flex-1">
             {NAV.map((n) => (
-              <button
-                key={n.id}
-                onClick={() => go(n.id)}
-                className={cx(
-                  "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition",
-                  view === n.id ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100",
-                )}
-              >
+              <button key={n.page} type="button" onClick={() => navigate(n.to)} title={n.title}
+                aria-current={route.page === n.page ? "page" : undefined}
+                className={cx("rounded-lg px-3 py-1.5 text-sm transition",
+                  route.page === n.page ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100")}>
                 {n.label}
               </button>
             ))}
           </nav>
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs lg:ml-0">
             {campaigns.length > 0 && health && (
-              <select
-                title="Campaign (each world is its own database)"
-                className="max-w-[11rem] truncate rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-ink-100 focus:border-ember-500 focus:outline-none sm:max-w-xs"
-                value={health.campaign}
-                onChange={(e) => switchCampaign(e.target.value)}
-              >
-                {campaigns.map((c) => <option key={c.id} value={c.id}>{campaignName(c, health, me)}</option>)}
-              </select>
-            )}
-            {me?.multi_user && active?.manageable && (
-              <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setSharing(true)}
-                title="Let other people open and change this world (co-DMs)">
-                👥 Share{active.shared.length ? ` (${active.shared.length})` : ""}
-              </Button>
+              <CampaignMenu campaigns={campaigns} health={health} me={me} active={active} copying={copying}
+                onSwitch={switchCampaign} onCopy={copyActive} onShare={() => setSharing(true)} />
             )}
             {health?.vtt_public_url && (
               <a href={`${health.vtt_public_url.replace(/\/$/, "")}/dm`} target="_blank" rel="noreferrer"
@@ -144,8 +111,8 @@ export default function App() {
               </a>
             )}
             <JobTray
-              onOpenPlace={(place, branch) => { setOpenPlace({ place, branch }); go("atlas"); }}
-              onOpenForecast={(branch, job) => (job.status === "done" ? openBriefing(branch) : go("forecast"))} />
+              onOpenPlace={(place, branch) => navigate({ page: "world", place, forecast: branch !== "main" ? branch : undefined })}
+              onOpenForecast={(branch) => { refresh(); navigate({ page: "play", forecast: branch }); }} />
             <StatusMenu health={health} me={me} />
           </div>
         </div>
@@ -164,19 +131,92 @@ export default function App() {
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">
-        {view === "forecast" && <Forecaster health={health} onOpenBriefing={openBriefing} onChanged={refresh} />}
-        {view === "briefing" && <Briefing branches={branches} selected={selected} onSelect={setSelected} onChanged={refresh} />}
-        {view === "atlas" && (
+        {route.page === "play" && (
+          <Play branches={branches} health={health} forecast={route.forecast} onChanged={refresh} />
+        )}
+        {route.page === "world" && (
           <Suspense fallback={<div className="text-sm text-ink-400">Loading the atlas…</div>}>
-            <Atlas branches={branches} openPlace={openPlace} onOpened={() => setOpenPlace(null)} />
+            <Atlas branches={branches} route={route} />
           </Suspense>
         )}
-        {view === "branches" && <Branches branches={branches} onChanged={refresh} onOpenBriefing={openBriefing} />}
-        {view === "time" && <TimeTravel branches={branches} />}
-        {view === "ingest" && <Ingest branches={branches} health={health} onChanged={refresh} />}
-        {view === "homebrew" && <Homebrew />}
-        {view === "new" && <NewWorld onSwitched={() => { refreshAll(); go("atlas"); }} />}
+        {route.page === "library" && (
+          <div className="space-y-4">
+            <nav aria-label="Library" className="flex gap-1 border-b border-ink-800">
+              {LIBRARY.map((l) => (
+                <button key={l.tab} type="button" onClick={() => navigate({ page: "library", tab: l.tab })}
+                  aria-current={route.tab === l.tab ? "page" : undefined}
+                  className={cx("border-b-2 px-3 py-2 text-sm transition",
+                    route.tab === l.tab ? "border-ember-400 text-ember-300" : "border-transparent text-ink-400 hover:text-ink-200")}>
+                  {l.label}
+                </button>
+              ))}
+            </nav>
+            {route.tab === "ingest" ? <Ingest branches={branches} health={health} onChanged={refresh} /> : <Homebrew />}
+          </div>
+        )}
+        {route.page === "history" && <History onChanged={refresh} />}
+        {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}
       </main>
+    </div>
+  );
+}
+
+/** The world you have open, and what you can do with worlds: switch, start a new one, copy, share, see canon's
+ * history. */
+function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy, onShare }: {
+  campaigns: Campaign[]; health: Health; me: Me | null; active: Campaign | null; copying: boolean;
+  onSwitch: (id: string) => void; onCopy: () => void; onShare: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const click = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const pick = (fn: () => void) => () => { setOpen(false); fn(); };
+  const item = "block w-full rounded-md px-2.5 py-1.5 text-left text-sm text-ink-200 hover:bg-ink-800 hover:text-ink-100";
+  return (
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu"
+        title="Your world: switch, start a new one, copy, share, canon's history"
+        className="flex max-w-[16rem] items-center gap-1.5 rounded-md border border-ink-600 bg-ink-900 px-2.5 py-1 text-xs text-ink-100 hover:border-ink-500">
+        <span className="truncate">{active ? campaignName(active, health, me) : "Choose a world"}</span>
+        <span aria-hidden className="text-ink-400">▾</span>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-ink-700 bg-ink-900 p-1.5 shadow-2xl shadow-black/60">
+          <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">Worlds</div>
+          <div className="max-h-64 overflow-y-auto">
+            {campaigns.map((c) => (
+              <button key={c.id} type="button" role="menuitemradio" aria-checked={c.id === health.campaign}
+                className={cx(item, "flex items-center gap-2")} onClick={pick(() => { if (c.id !== health.campaign) onSwitch(c.id); })}>
+                <span aria-hidden className={cx("w-3 text-ember-300", c.id === health.campaign ? "" : "invisible")}>✓</span>
+                <span className="truncate">{campaignName(c, health, me)}</span>
+                {c.demo && <span className="ml-auto text-[11px] text-ink-400">read-only</span>}
+              </button>
+            ))}
+          </div>
+          <div className="my-1 border-t border-ink-800" />
+          <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "new" }))}>✦ New world…</button>
+          {active && (
+            <button type="button" role="menuitem" className={item} disabled={copying} onClick={pick(onCopy)}>
+              {copying ? "Copying…" : `Make my own copy of ${campaignName(active, health, me)}`}
+            </button>
+          )}
+          {me?.multi_user && active?.manageable && (
+            <button type="button" role="menuitem" className={item} onClick={pick(onShare)}>
+              👥 Share with co-DMs{active.shared.length ? ` (${active.shared.length})` : ""}…
+            </button>
+          )}
+          <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "history" }))}>
+            Canon history and undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }

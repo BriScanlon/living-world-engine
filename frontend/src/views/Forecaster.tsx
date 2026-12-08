@@ -160,7 +160,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
         </div>
       )}
       <Card
-        title="Session Forecaster"
+        title="Forecast the session"
         subtitle="Tell the engine what the party did; it forks canon and lets the world move while they rest."
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -245,11 +245,11 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
       </Card>
 
       <Card
-        title="LangGraph progress"
-        subtitle={run ? <span className="font-mono text-xs">{run.branch}</span> : "Run a forecast to watch each node execute."}
+        title="Progress"
+        subtitle={run ? <span className="font-mono text-xs">{run.branch}</span> : "Run a forecast to watch each step."}
         actions={
           status === "complete" && run ? (
-            <Button variant="primary" onClick={() => onOpenBriefing(run.branch)}>Open DM Briefing →</Button>
+            <Button variant="primary" onClick={() => onOpenBriefing(run.branch)}>Read the briefing →</Button>
           ) : status === "running" ? (
             <Badge tone="ember"><Spinner className="h-3 w-3" /> round {round}</Badge>
           ) : status === "failed" ? (

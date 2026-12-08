@@ -213,6 +213,16 @@ export interface Snapshot {
   commit: string | null;
 }
 
+export interface CanonUndo {
+  commit: string;
+  message: string;
+  /** the saves after it, newest first, that the undo takes back */
+  undoes: string[];
+  documents: number;
+  names: string[];
+  restored?: boolean;
+}
+
 export interface Commit {
   commit: string;
   author: string;
@@ -485,6 +495,8 @@ export const api = {
   branches: () => req<Branch[]>("/branches"),
   log: (branch: string, limit = 50) => req<Commit[]>(`/branches/${branch}/log?limit=${limit}`),
   merge: (branch: string) => req<any>(`/branches/${branch}/merge`, json({})),
+  /** Put canon back as it was after a save (as one new save); dry_run first lists what would change back */
+  undoCanon: (commit: string, dry_run: boolean) => req<CanonUndo>("/canon/undo", json({ commit, dry_run })),
   cherryPick: (branch: string, eventIds: string[]) =>
     req<{ picked: string[]; count: number }>(`/branches/${branch}/cherry-pick`, json({ event_ids: eventIds })),
   discard: (branch: string) => req<any>(`/branches/${branch}`, { method: "DELETE" }),

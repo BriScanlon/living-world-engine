@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api";
+import { navigate } from "../route";
 import {
   accuracyTone, Badge, Button, Card, Clock, cx, Empty, ErrorBox, inputCls, signed, Spinner, TrustBar, visibilityTone,
 } from "../ui";
@@ -71,7 +72,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged }: {
   };
 
   if (!forecasts.length) {
-    return <Empty>No forecast branches yet. Run one from the Session Forecaster.</Empty>;
+    return <Empty>No forecasts yet: start one with New forecast.</Empty>;
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
@@ -87,39 +88,43 @@ export default function Briefing({ branches, selected, onSelect, onChanged }: {
     <div className="space-y-5">
       <Card>
         <div className="flex flex-wrap items-end gap-4">
-          <label className="min-w-72 flex-1">
-            <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-ink-400">Compare <span className="font-mono normal-case">main</span> ⟶</span>
-            <select className={inputCls} value={selected ?? ""} onChange={(e) => onSelect(e.target.value)}>
-              {forecasts.map((b) => (
-                <option key={b.id} value={b.name}>
-                  {b.name}{b.run ? ` — session ${b.run.session_number}, days ${b.run.start_day}–${b.run.end_day}` : ""}{b.live?.status === "running" ? " (running…)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="min-w-60 flex-1">
+            <div className="text-xs font-medium uppercase tracking-wide text-ink-400">Briefing: what the forecast changes in canon</div>
+            <div className="font-display text-lg text-ink-100">
+              {current?.run ? `Session ${current.run.session_number}, days ${current.run.start_day}–${current.run.end_day}` : selected}
+            </div>
+            <div className="font-mono text-xs text-ink-400">{selected}</div>
+          </div>
           <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={!selected || running}
+              title="Open the World on this forecast, with what differs from canon highlighted"
+              onClick={() => navigate({ page: "world", forecast: selected! })}
+            >
+              🗺 Show on the map
+            </Button>
             <Button
               variant="primary"
               disabled={!!busy || running || !data}
-              title="Merge the whole forecast into canon (3-way apply if main has moved)"
-              onClick={() => confirm(`Merge ${selected} into main? This makes the forecast canon.`) &&
-                act("merge", () => api.merge(selected!), (r) => setNotice(`Merged into main (${r.strategy}).`))}
+              title="Make the whole forecast canon (3-way apply if canon has moved since)"
+              onClick={() => confirm("Merge the whole forecast? Everything in it becomes canon.") &&
+                act("merge", () => api.merge(selected!), (r) => setNotice(`Merged into canon (${r.strategy}).`))}
             >
-              {busy === "merge" ? <Spinner /> : "⤵"} Merge to Canon
+              {busy === "merge" ? <Spinner /> : "⤵"} Merge all
             </Button>
             <Button
               disabled={!!busy || picked.size === 0}
-              title="Copy only the selected events (and their consequences) into main"
+              title="Copy only the ticked off-screen events (and their consequences) into canon"
               onClick={() => act("pick", () => api.cherryPick(selected!, [...picked]), (r) => {
-                setNotice(`Cherry-picked ${picked.size} event(s) → ${r.count} documents written to main.`);
+                setNotice(`Merged ${picked.size} ticked event(s) into canon (${r.count} documents).`);
                 load();
               })}
             >
-              {busy === "pick" ? <Spinner /> : "🍒"} Cherry-Pick ({picked.size})
+              {busy === "pick" ? <Spinner /> : "⤵"} Merge ticked ({picked.size})
             </Button>
             <Button
               disabled={!!busy || running}
-              onClick={() => confirm("Discard this forecast branch and run a fresh one with the same inputs?") &&
+              onClick={() => confirm("Discard this forecast and run a fresh one from the same notes?") &&
                 act("rerun", () => api.rerun(selected!), (r) => {
                   setNotice(`Re-running as ${r.branch}…`);
                   setData(null);
@@ -131,9 +136,9 @@ export default function Briefing({ branches, selected, onSelect, onChanged }: {
             <Button
               variant="danger"
               disabled={!!busy}
-              onClick={() => confirm(`Delete branch ${selected}? This cannot be undone.`) &&
+              onClick={() => confirm("Discard this forecast? This cannot be undone.") &&
                 act("discard", () => api.discard(selected!), () => {
-                  setNotice("Branch discarded.");
+                  setNotice("Forecast discarded.");
                   setData(null);
                   onSelect(null);
                 })}

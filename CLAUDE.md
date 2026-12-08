@@ -55,8 +55,9 @@ backend/
             paint jobs, portrait tokens, session log -> forecast)
   jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
-frontend/src/ App.tsx, api.ts (all types + calls), ui.tsx, views/{Forecaster,Briefing,Atlas,Branches,TimeTravel,
-            Ingest,NewWorld}.tsx  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
+frontend/src/ App.tsx (header, world menu, Play/World/Library), route.ts (hash routes), api.ts (all types + calls),
+            ui.tsx, JobTray.tsx, views/{Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
+            NewWorld}.tsx  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
             frontend/src/{table/TablePage.tsx, dm/*.tsx panels, components/*Layer|Canvas, lib/sync.ts (WS state)}
