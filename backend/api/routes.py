@@ -307,6 +307,16 @@ def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[
                   key=lambda d: d["name"].lower())
 
 
+@router.get("/atlas/search")
+def atlas_search(q: str, branch: str = MAIN, day: int | None = None, limit: int = 12) -> list[dict[str, Any]]:
+    """Places, provinces, realms and people whose name (or another name) matches ``q``, best first, with where they
+    are, for the atlas's search box."""
+    from atlas.search import search
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return search(w, q, limit=max(1, min(limit, 40)))
+
+
 class EditBody(BaseModel):
     changes: dict[str, Any]
     branch: str = MAIN

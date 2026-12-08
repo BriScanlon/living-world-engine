@@ -350,7 +350,7 @@ def _town_plans(w: WorldView, slug: str, pv: party.PartyView | None) -> list[dic
         d = w.get(place_id)
         if not d or (pv and pv.places.get(place_id) != party.VISITED):
             continue
-        out.append({"place": place_id, "name": d["name"],
+        out.append({"place": place_id, "name": d["name"], "lon": d.get("lon"), "lat": d.get("lat"),
                     "url": f"/api/atlas/files/{slug}/towns/{f.name}?v={int(f.stat().st_mtime)}"})
     return out
 

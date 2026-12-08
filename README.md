@@ -422,6 +422,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   place, realm, ties and goals; a realm's seat, lands and members). **Edit** changes its fields in place as one
   `[dm]` commit (`graph/edit.py`); a new holder for a province or place ends the old one's hold on the day shown,
   so borders over time stay right.
+* **Finding things on the map** — a search box over the globe (DM view; **/** focuses it) finds places, provinces,
+  realms and people by name or another name (whole name, then its start, then the start of a word, then anywhere;
+  `atlas/search.py`, `GET /api/atlas/search?q=`), flies there and opens the card (a realm shows its lands). A line
+  over the map says what more there is to see by zooming in: a town plan's streets, its street names, a local map.
+  On wide screens the side panel scrolls on its own beside the map.
 * **Card tabs** — a card opens on **About** (what it is, who holds it, links; a person's or realm's **wants, needs and
   fears** and **how it feels** about others and **how others feel** about it, as trust bars, strongest first; who's
   here, creatures, rumours, travel), with **Places** (inside it, Add a place), **History** (events, goals),
@@ -677,6 +682,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/places/{id}/scene` · `/api/places/{id}/to-table` | preview the DM scene · push map + scene to the VTT (`mark_visited: false` for a preview) |
 | GET · POST | `/api/places/{id}/map-brief` · `/api/places/{id}/paint-map` | map brief from world state · have the VTT paint it |
 | GET | `/api/vtt/jobs/{job}/collect` | paint progress; links the finished map from its day |
+| GET | `/api/atlas/search?q=&branch=&day=` | places, provinces, realms and people by name, best first, with lon/lat |
 | POST | `/api/world/undo-edit` | `{commit, branch}`: take back one of the DM's edits (a `[dm] Edited …` save) as a new save |
 | POST | `/api/canon/undo` | `{commit, dry_run}`: what putting canon back as it was after that save would change · do it, as one new commit |
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
