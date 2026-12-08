@@ -53,6 +53,7 @@ backend/
             homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
+  jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
 frontend/src/ App.tsx, api.ts (all types + calls), ui.tsx, views/{Forecaster,Briefing,Atlas,Branches,TimeTravel,
             Ingest,NewWorld}.tsx  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
@@ -99,6 +100,14 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
 - **Maps.** A VTT battle map linked to a place is a bi-temporal `Map` doc (`vtt_map_id`, `metres_per_px`,
   anchor lon/lat); a new link ends the previous one that day. AI maps are 140 ft = 28 five-foot squares across, so
   footprints are ~43 m and only visible at globe zoom 11+ (raster layers `fp-<id>`).
+- **Long jobs and the job tray** (`jobs.py`): a route that starts a VTT painting, town plan, own plan, portraits or
+  plan redraw calls `jobs.track(..., poll=...)` (`_track_vtt` in `routes.py`); the watcher thread polls until the job
+  ends. For VTT jobs the poll is `session.collect`, which links the finished map, so maps land even if no page polls;
+  `collect` takes a lock per VTT job because the page and the watcher may both call it. `GET /api/jobs` adds the
+  campaign's forecast runs (`simulation.runs`). `/api/jobs` is in `main.OWN_CHECKS` (allowed on read-only worlds).
+  Frontend: `JobTray.tsx` (polls 3 s while running, else 30 s, and on `WROTE_EVENT`, which `req` fires after every
+  successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `confirmWrite` (module-level in
+  `Atlas.tsx`, set by the Atlas each render): it asks first when the day slider is before the branch's last day.
 - **Engine -> VTT is push-only.** The VTT never calls the engine. Scenes (`POST /api/scene`) and the session log
   are **DM-socket only**; hidden tokens never reach `role=table` sockets (per-role `tokens` message). Token pictures
   are looked up from the VTT asset library, never trusted from clients.

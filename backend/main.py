@@ -78,7 +78,8 @@ async def lifespan(_: FastAPI):
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Changes that check their own permissions (or only touch the user's own things), so a read-only world allows them
-OWN_CHECKS = ("/api/campaigns", "/api/wizard/", "/api/homebrew", "/api/srd", "/api/ingest/transcribe")
+OWN_CHECKS = ("/api/campaigns", "/api/wizard/", "/api/homebrew", "/api/srd", "/api/ingest/transcribe",
+              "/api/jobs")  # the job tray is the user's own, whatever world is open
 
 
 class UserMiddleware:

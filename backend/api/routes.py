@@ -366,7 +366,9 @@ def atlas_local_plan(body: LocalPlanBody) -> dict[str, Any]:
     from atlas.local import plan_here
     from vtt_link import client
     try:
-        return plan_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, push=body.push)
+        r = plan_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, push=body.push)
+        _track_vtt("town-plan", f"Plan of {r['name']}", r["place"], body.branch, r["job"])
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
@@ -395,8 +397,10 @@ def atlas_local_map(body: LocalMapBody) -> dict[str, Any]:
     if not (-180 <= body.lon <= 180 and -90 <= body.lat <= 90):
         raise HTTPException(400, "lon/lat out of range")
     try:
-        return paint_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, name=body.name,
-                          description=body.description, style=body.style, animate=body.animate)
+        r = paint_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, name=body.name,
+                       description=body.description, style=body.style, animate=body.animate)
+        _track_vtt("paint", f"Painting {r['name']}", r["place"], body.branch, r["job"])
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
@@ -666,8 +670,10 @@ def place_paint_map(place_id: str, body: PaintMapBody) -> dict[str, Any]:
     from vtt_link import client
     from vtt_link.session import paint_map
     try:
-        return paint_map(_store(), place_id, body.branch, body.day, style=body.style, animate=body.animate,
-                         description=body.description)
+        r = paint_map(_store(), place_id, body.branch, body.day, style=body.style, animate=body.animate,
+                      description=body.description)
+        _track_vtt("paint", f"Painting {r['brief'].get('title') or 'a map'}", place_id, body.branch, r["job"])
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
@@ -704,7 +710,9 @@ def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
     from vtt_link import client
     from vtt_link.session import save_town_plan
     try:
-        return save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+        r = save_town_plan(_store(), place_id, body.branch, body.day, push=body.push)
+        _track_vtt("town-plan", f"Plan of {r['name']}", place_id, body.branch, r["job"])
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
@@ -724,7 +732,11 @@ def place_own_plan(place_id: str, body: OwnPlanBody) -> dict[str, Any]:
     plan and lay it on the globe; poll /own-plans/{job}."""
     from vtt_link.session import draw_own_plan
     try:
-        return draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+        import jobs
+        r = draw_own_plan(_store(), place_id, body.branch, body.day, layout=body.layout, push=body.push)
+        jobs.track("own-plan", f"Our own plan of {r['name']}", place=place_id, branch=body.branch,
+                   poll=jobs.own_plan(r["job"]), ref=r["job"])
+        return r
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
 
@@ -762,11 +774,58 @@ def place_set_plan_pins(place_id: str, body: PlanPinsBody) -> dict[str, Any]:
     if any(xy is not None and len(xy) != 2 for xy in body.pins.values()):
         raise HTTPException(400, "A pin is [x, y]")
     try:
-        return set_plan_pins(_store(), place_id, body.pins, body.branch, body.day)
+        r = set_plan_pins(_store(), place_id, body.pins, body.branch, body.day)
+        if r.get("job"):
+            _track_vtt("town-plan", f"Redrawing the plan of {r['name']}", place_id, body.branch, r["job"])
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
+
+
+def _track_vtt(kind: str, title: str, place: str | None, branch: str, vtt_job_id: str) -> None:
+    """Show a VTT job in the job tray and finish it there (link its map) even if the page stops polling."""
+    import jobs
+    jobs.track(kind, title, place=place, branch=branch, poll=jobs.vtt_job(_store(), vtt_job_id), ref=vtt_job_id)
+
+
+FORECAST_RECENT_S = 24 * 3600  # finished forecasts stay in the tray this long
+
+
+@router.get("/jobs")
+def list_jobs() -> dict[str, Any]:
+    """The signed-in user's long jobs (paintings, plans, portraits), newest first, and this world's forecasts that
+    are running or finished in the last day."""
+    import time
+
+    import jobs
+    out = jobs.for_user()
+    now = time.time()
+    for r in registry.all():
+        if not _same_campaign(r, _store()) or not _run_visible(r):
+            continue
+        if r.status not in ("queued", "running") and now - (r.updated_at or 0) > FORECAST_RECENT_S:
+            continue
+        status = {"complete": "done", "failed": "failed", "interrupted": "failed"}.get(r.status, "running")
+        steps = [e for e in r.events if e.get("kind") == "done"]
+        out.append({"id": f"forecast-{r.id}", "kind": "forecast", "title": f"Forecast {r.branch.removeprefix('forecast/')}", "place": None,
+                    "branch": r.branch, "campaign": r.campaign, "ref": r.id, "status": status,
+                    "message": r.error if status == "failed" else (f"{len(steps)} steps done" if steps else None),
+                    "progress": None, "error": r.error, "resumable": r.resumable,
+                    "started_at": r.created_at, "finished_at": r.updated_at if status != "running" else None})
+    out.sort(key=lambda j: -(j.get("started_at") or 0))
+    return {"jobs": out}
+
+
+@router.delete("/jobs/{job_id}")
+def dismiss_job(job_id: str) -> dict[str, Any]:
+    """Take a job off the tray (finished ones; a forecast stays until it is a day old)."""
+    import jobs
+    if job_id == "finished":
+        jobs.clear_finished()
+        return {"ok": True}
+    return {"ok": jobs.dismiss(job_id)}
 
 
 @router.get("/vtt/jobs/{job_id}/collect")
@@ -792,7 +851,12 @@ def place_tokens(place_id: str, body: TokensBody) -> dict[str, Any]:
     from vtt_link import client
     from vtt_link.session import paint_tokens
     try:
-        return paint_tokens(_store(), place_id, body.branch, body.day, body.redo)
+        import jobs
+        r = paint_tokens(_store(), place_id, body.branch, body.day, body.redo)
+        if r["queued"]:
+            jobs.track("portraits", f"Portraits at {r['name']} ({len(r['queued'])})", place=place_id,
+                       branch=body.branch, poll=jobs.vtt_jobs([q["job"] for q in r["queued"]]))
+        return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:

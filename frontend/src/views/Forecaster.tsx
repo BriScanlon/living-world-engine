@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, Health, ProgressEvent, RunSummary } from "../api";
+import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
 const STEPS = [
@@ -46,7 +46,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
     es.onmessage = (m) => {
       const ev = JSON.parse(m.data) as ProgressEvent;
       setEvents((prev) => [...prev, ev]);
-      if (ev.kind === "error") setError(ev.message);
+      if (ev.kind === "error") setError(friendly(ev.message));
     };
     es.addEventListener("end", (m) => {
       const d = JSON.parse((m as MessageEvent).data);
@@ -141,7 +141,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
                   <span className="text-xs text-ink-400">
                     days {r.request.end_day}–{r.request.end_day + r.request.forecast_days}
                     {r.running_elsewhere ? ` · in ${r.owner}` : ` · next step ${r.next_step}`}
-                    {r.error ? ` · ${r.error}` : ""}
+                    {r.error ? ` · ${friendly(r.error)}` : ""}
                   </span>
                   {r.running_elsewhere ? (
                     <Button className="ml-auto" variant="ghost" disabled={status === "running"} onClick={() => follow(r.id, r.branch)}

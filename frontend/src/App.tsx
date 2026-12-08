@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, Branch, Campaign, Health, Me } from "./api";
-import { Badge, Button, cx } from "./ui";
+import { JobTray, StatusMenu } from "./JobTray";
+import { Button, cx } from "./ui";
 import Branches from "./views/Branches";
 import Briefing from "./views/Briefing";
 import Forecaster from "./views/Forecaster";
@@ -38,6 +39,8 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [sharing, setSharing] = useState(false);
   const [copying, setCopying] = useState(false);
+  // a place to open in the atlas (from the job tray), once it is showing
+  const [openPlace, setOpenPlace] = useState<{ place: string; branch: string } | null>(null);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
 
   const refresh = useCallback(() => {
@@ -140,17 +143,10 @@ export default function App() {
                 🎲 Tabletop ↗
               </a>
             )}
-            {me?.multi_user && <Badge tone={me.admin ? "violet" : "neutral"} title={me.name}>{me.display}</Badge>}
-            {health ? (
-              <span className="hidden items-center gap-2 md:flex">
-                <Badge tone={health.terminusdb.ok ? "green" : "red"} title={health.terminusdb.error}>
-                  TerminusDB {health.terminusdb.ok ? health.terminusdb.version : "down"}
-                </Badge>
-                <Badge tone={health.mock_llm ? "violet" : "blue"}>{health.mock_llm ? "MOCK_LLM" : health.llm_model}</Badge>
-              </span>
-            ) : (
-              <Badge tone="red">backend unreachable</Badge>
-            )}
+            <JobTray
+              onOpenPlace={(place, branch) => { setOpenPlace({ place, branch }); go("atlas"); }}
+              onOpenForecast={(branch, job) => (job.status === "done" ? openBriefing(branch) : go("forecast"))} />
+            <StatusMenu health={health} me={me} />
           </div>
         </div>
       </header>
@@ -172,7 +168,7 @@ export default function App() {
         {view === "briefing" && <Briefing branches={branches} selected={selected} onSelect={setSelected} onChanged={refresh} />}
         {view === "atlas" && (
           <Suspense fallback={<div className="text-sm text-ink-400">Loading the atlas…</div>}>
-            <Atlas branches={branches} />
+            <Atlas branches={branches} openPlace={openPlace} onOpened={() => setOpenPlace(null)} />
           </Suspense>
         )}
         {view === "branches" && <Branches branches={branches} onChanged={refresh} onOpenBriefing={openBriefing} />}

@@ -413,8 +413,43 @@ export interface Travel {
   path: [number, number][];
 }
 
+/** An error from the engine: `message` is for the DM, `details` the server's own words. */
+export class ApiError extends Error {
+  details: string;
+  status: number;
+  constructor(message: string, details: string, status: number) {
+    super(message);
+    this.details = details;
+    this.status = status;
+  }
+}
+
+/** Plain words for the failures a DM can do something about; anything else is shown as the server wrote it. */
+export function friendly(raw: string, status = 0): string {
+  const t = raw || "";
+  if (/VTT said (404|405)/.test(t)) return "The tabletop is older than the engine and can't do this yet: it needs updating.";
+  if (/Can't reach the virtual tabletop|VTT said 50[234]/.test(t)) return "The tabletop isn't answering. Check it's running, then try again.";
+  if (/virtual tabletop isn't linked/.test(t)) return "No tabletop is linked to this engine.";
+  if (/^VTT said \d+: /.test(t)) return `The tabletop couldn't do it: ${t.replace(/^VTT said \d+: /, "")}`;
+  if (/APIConnectionError|Connection error|LLM_BASE_URL|model .*not found|ollama/i.test(t))
+    return "The AI model isn't answering. Check the model server is running, then try again.";
+  if (/TerminusDB|terminusdb|Connection refused.*6363/.test(t)) return "The world database isn't answering. Try again in a minute.";
+  if (/Failed to fetch|NetworkError|Load failed/.test(t)) return "Can't reach the engine. Check your connection, then try again.";
+  if (status >= 500 && (!t || /Internal Server Error/.test(t))) return "Something went wrong on the server. Try again; if it keeps happening, look at the details.";
+  return t;
+}
+
+/** A write went through: the job tray looks again (a painting or plan may have started). */
+export const WROTE_EVENT = "lwe:wrote";
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch (e) {
+    const raw = (e as Error).message;
+    throw new ApiError(friendly(raw), raw, 0);
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -423,8 +458,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new Error(detail);
+    const message = friendly(detail, res.status);
+    if (message !== detail) console.warn(`${init?.method ?? "GET"} /api${path}: ${res.status} ${detail}`);
+    throw new ApiError(message, detail, res.status);
   }
+  if (init?.method && init.method !== "GET") window.dispatchEvent(new Event(WROTE_EVENT));
   return res.json() as Promise<T>;
 }
 
@@ -573,9 +611,30 @@ export const api = {
   /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
   planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
     req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
+  jobs: () => req<{ jobs: TrayJob[] }>("/jobs"),
+  /** Take a finished job off the tray ("finished": all of them) */
+  dismissJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}`, { method: "DELETE" }),
   villagePlan: (name: string, kind: string, lon: number, lat: number) =>
     req<TownPlan>(`/atlas/village-plan?name=${enc(name)}&kind=${enc(kind)}&lon=${lon}&lat=${lat}`),
 };
+
+/** A long job in the job tray: a painting, a town plan, portraits, or a forecast. */
+export interface TrayJob {
+  id: string;
+  kind: "paint" | "town-plan" | "own-plan" | "portraits" | "plan-pins" | "forecast";
+  title: string;
+  place: string | null;
+  branch: string;
+  campaign: string | null;
+  ref: string | null;
+  status: "running" | "done" | "failed";
+  message: string | null;
+  progress: number | null;
+  error: string | null;
+  resumable?: boolean;
+  started_at: number;
+  finished_at: number | null;
+}
 
 /** A spot on the globe, described from the world around it (for a zoom-in battle map). */
 export interface LocalBrief {
