@@ -21,6 +21,8 @@ STAGE_LABELS = {
     "base_map": "Generating Base Map",
     "animating": "Animating Loop",
     "painting": "Painting Asset Pack",
+    "starting": "Opening the Generator",  # town plans (pipeline/plans.py)
+    "drawing": "Drawing the Plan",
     "saving": "Saving",
     "done": "Done",
     "error": "Failed",

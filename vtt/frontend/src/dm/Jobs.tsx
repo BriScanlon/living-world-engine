@@ -13,8 +13,13 @@ const STAGES: Record<Job['kind'], { key: Job['stage']; label: string }[]> = {
   ],
   token: [{ key: 'base_map', label: 'Portrait' }],
   studio_pack: [{ key: 'painting', label: 'Painting pack' }],
+  plan: [
+    { key: 'starting', label: 'Opening' },
+    { key: 'drawing', label: 'Drawing' },
+    { key: 'saving', label: 'Saving' },
+  ],
 }
-const ORDER: Job['stage'][] = ['queued', 'prompting', 'base_map', 'animating', 'painting', 'saving', 'done']
+const ORDER: Job['stage'][] = ['queued', 'starting', 'prompting', 'base_map', 'drawing', 'animating', 'painting', 'saving', 'done']
 
 function title(job: Job) {
   const i = job.input as { description?: string; title?: string; name?: string; pack?: string }
@@ -36,7 +41,7 @@ export function Jobs({ jobs }: { jobs: Job[] }) {
               <li key={job.id} className="rounded-lg bg-slate-800/60 p-3 ring-1 ring-white/5">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="truncate text-sm text-slate-200" title={title(job)}>
-                    {job.kind === 'animate' ? '🎞️' : job.kind === 'token' ? '◉' : job.kind === 'studio_pack' ? '🎨' : '✦'} {title(job)}
+                    {job.kind === 'animate' ? '🎞️' : job.kind === 'token' ? '◉' : job.kind === 'studio_pack' ? '🎨' : job.kind === 'plan' ? '🗺️' : '✦'} {title(job)}
                   </span>
                   <span
                     className={`shrink-0 text-xs font-medium ${
@@ -48,7 +53,8 @@ export function Jobs({ jobs }: { jobs: Job[] }) {
                 </div>
                 <ProgressBar value={job.status === 'error' ? 1 : job.progress} tone={tone} />
                 <div className="mt-2 flex gap-1">
-                  {STAGES[job.kind].map((s) => {
+                  {/* a kind this screen doesn't know yet shows no stages rather than taking the screen down */}
+                  {(STAGES[job.kind] ?? []).map((s) => {
                     const idx = ORDER.indexOf(s.key)
                     const done = job.status === 'done' || current > idx
                     const active = job.status === 'running' && job.stage === s.key
