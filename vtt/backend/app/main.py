@@ -360,6 +360,52 @@ async def upload_plan(file: UploadFile = File(...), geometry: UploadFile | None 
     return asset
 
 
+class BattlemapRequest(BaseModel):
+    """A battle map rendered from a town plan by the battle-map worker: a saved plan's (``plan_id``) or a plan given
+    whole (``plan``: GeoJSON, a generator's export or a plan laid on the globe, with its ``land``)."""
+    plan_id: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    plan: dict[str, Any] | None = None
+    land: dict[str, Any] | None = None
+    at: str = Field(default="market", max_length=80)    # market, gate, docks, green..., "X,Y" metres, "lonlat:LON,LAT"
+    size: str = Field(default="40x28", pattern=r"^\d{1,3}x\d{1,3}$")
+    condition: str | None = Field(default=None, pattern="^(pristine|kept|worn|overgrown)$")
+    description: str | None = Field(default=None, max_length=4000)  # picks the condition when none is given
+    title: str | None = Field(default=None, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=120)
+    paint: bool = True
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    push: bool = False
+
+
+@app.get("/api/battlemaps/health")
+async def battlemap_health() -> dict:
+    """Is the battle-map worker there (and its Blender, textures and ComfyUI)?"""
+    from .pipeline import battlemaps
+    return await battlemaps.health()
+
+
+@app.post("/api/battlemaps")
+async def make_battlemap(body: BattlemapRequest) -> dict:
+    """Queue a battle map rendered (and painted) from a town plan; poll the job like a painting."""
+    from .pipeline import battlemaps
+    if not (body.plan_id or body.plan):
+        raise HTTPException(400, "Give plan_id (a saved plan) or plan (its GeoJSON)")
+    if not settings.battlemap_url:
+        raise HTTPException(503, "No battle-map worker configured (BATTLEMAP_URL)")
+    if body.plan_id and not body.plan:
+        try:
+            battlemaps.plan_geometry(body.plan_id)
+        except battlemaps.BattlemapError as e:
+            raise HTTPException(409, str(e)) from e
+    _check_tags(body.tags)
+    job = body.model_dump()
+    if body.plan or body.land:  # kept on disk, not in the job's row (a plan on the globe can be megabytes)
+        path = settings.uploads_dir / f"{flows.new_id()}.battlemap.json"
+        path.write_text(json.dumps({"plan": body.plan, "land": body.land}), "utf-8")
+        job.update(plan=None, land=None, geometry_path=str(path))
+    return await svc.jobs.submit("battlemap", job)
+
+
 class PlanKey(BaseModel):
     legend: dict[str, Any] | None = None
 

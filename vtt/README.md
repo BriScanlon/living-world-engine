@@ -150,6 +150,7 @@ unprefixed names.
 | `VTT_COMFY_TIMEOUT_S` | `1800` | per-job timeout |
 | `VTT_WATCH_INBOX` / `VTT_INBOX_POLLING` | `true` / `true` | watched folder; polling is required on Docker Desktop bind mounts |
 | `VTT_DEFAULT_HEX_PX` | `91.8` | starting grid size before calibration |
+| `VTT_BATTLEMAP_URL` / `VTT_BATTLEMAP_KEY` | empty | the battle-map worker ([`../battlemap/`](../battlemap/README.md)) and its shared key; empty = no maps from plans |
 
 Model files and node IDs are documented in [`workflows/README.md`](workflows/README.md).
 
@@ -274,6 +275,7 @@ The world engine drives the VTT over its REST API (server to server; the VTT nev
 | GET | `/api/jobs/{id}` | one job's progress and result |
 | GET · POST · DELETE | `/api/session-log` (`DELETE /api/session-log/{id}` for one entry) | the session log |
 | POST | `/api/upload` | also takes `tags` (comma-separated); maps tagged `lwe-overland:…` open fitted to the screen with no battle grid |
+| GET · POST | `/api/battlemaps/health` · `/api/battlemaps` | the battle-map worker's state · render a map from a town plan `{plan_id \| plan (+land), at, size, condition, description, title, subtitle, paint, tags, push}`: a job; the map is added at true scale (`source: "battlemap"`, tags `lwe-battlemap`, `condition:<level>`) |
 | GET · POST · DELETE | `/api/table/tokens` | tokens on the current map: list (hidden ones too), place `{asset_id?, name?, x?, y?, size?, hidden?}`, clear |
 
 The **Session Log** panel on `/dm` records every map pushed and scene opened automatically; type notes as play goes.

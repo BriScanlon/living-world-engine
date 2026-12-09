@@ -79,6 +79,9 @@ services:
       # Map Studio asset packs: false paints them on the GPU even while the rest of the AI pipeline is mocked
       STUDIO_MOCK: ${VTT_STUDIO_MOCK:-${VTT_MOCK_AI_PIPELINE:-true}}
       FLUX_CHECKPOINT: ${VTT_FLUX_CHECKPOINT:-flux1-dev-fp8.safetensors}
+      # Battle maps rendered from town plans (battlemap/: Blender + ComfyUI, on a GPU machine); empty = off
+      BATTLEMAP_URL: ${VTT_BATTLEMAP_URL:-}
+      BATTLEMAP_KEY: ${VTT_BATTLEMAP_KEY:-}
       WATCH_INBOX: ${VTT_WATCH_INBOX:-true}
       INBOX_POLLING: ${VTT_INBOX_POLLING:-true}
       DEFAULT_HEX_PX: ${VTT_DEFAULT_HEX_PX:-91.8}

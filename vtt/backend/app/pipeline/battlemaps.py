@@ -1,0 +1,115 @@
+"""Battle maps rendered from a town plan by the battle-map worker (``battlemap/`` at the repo root).
+
+The worker (Blender for the 3D scene, ComfyUI for the painted finish) usually runs on another machine with a GPU:
+``BATTLEMAP_URL`` says where (and ``BATTLEMAP_KEY`` the shared key, if it has one). We send it the plan's geometry
+(a saved plan's, by ``plan_id``, or one given whole), where on it to centre the map and how well kept the place is;
+poll it, fetch the picture and add it to the library at true scale (the worker's ``px_per_square``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from ..config import settings
+from . import flows
+
+Report = Callable[[str, float, str], Awaitable[None]]
+POLL_S = 2.0
+STAGES = {"queued": "Waiting for the battle-map worker", "prep": "Laying out the map", "render": "Rendering in 3D",
+          "paint": "Painting", "furnish": "Adding the title and compass"}
+
+
+class BattlemapError(RuntimeError):
+    pass
+
+
+def _headers() -> dict[str, str]:
+    return {"X-Battlemap-Key": settings.battlemap_key} if settings.battlemap_key else {}
+
+
+def _client() -> httpx.AsyncClient:  # tests swap this for one on a mock transport
+    return httpx.AsyncClient(base_url=settings.battlemap_url, headers=_headers(), timeout=60)
+
+
+async def health() -> dict[str, Any]:
+    """The worker's own health (Blender, assets, ComfyUI), or why it can't be reached."""
+    if not settings.battlemap_url:
+        return {"ok": False, "configured": False, "error": "No battle-map worker configured (BATTLEMAP_URL)"}
+    try:
+        async with _client() as cli:
+            r = await cli.get("/health", timeout=10)
+            r.raise_for_status()
+            return {**r.json(), "configured": True}
+    except httpx.HTTPError as e:
+        return {"ok": False, "configured": True, "error": f"Battle-map worker unreachable: {e}"}
+
+
+def plan_geometry(plan_id: str) -> dict[str, Any]:
+    """A saved plan's geometry (what its generator exported). BattlemapError when it has none."""
+    from . import plans
+    path = plans.geometry_path(plan_id)
+    if not path.exists():
+        raise BattlemapError("That plan has no geometry to build a battle map from (save it again)")
+    return json.loads(path.read_text("utf-8"))
+
+
+async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
+    """Have the worker render and paint the map; returns the new library asset."""
+    if not settings.battlemap_url:
+        raise BattlemapError("No battle-map worker configured (set BATTLEMAP_URL)")
+    land = payload.get("land")
+    if payload.get("geometry_path"):  # given whole, kept on disk by the route
+        from pathlib import Path
+        given = json.loads(Path(payload["geometry_path"]).read_text("utf-8"))
+        plan, land = given.get("plan") or plan_geometry(payload["plan_id"]), given.get("land")
+    else:
+        plan = payload.get("plan") or plan_geometry(payload["plan_id"])
+    req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "description", "title",
+                                                     "subtitle", "mode", "paint") if payload.get(k) is not None}}
+    await report("queued", 0.0, STAGES["queued"])
+    deadline = time.monotonic() + settings.comfy_timeout_s + 1800
+    async with _client() as cli:
+        r = await cli.post("/jobs", json=req)
+        if r.status_code >= 400:
+            raise BattlemapError(f"Battle-map worker refused the job: {r.text[:300]}")
+        jid = r.json()["id"]
+        while True:
+            await asyncio.sleep(POLL_S)
+            job = (await cli.get(f"/jobs/{jid}")).raise_for_status().json()
+            if job["status"] == "error":
+                raise BattlemapError(f"Battle map failed: {(job.get('error') or '')[:500]}")
+            if job["status"] == "done":
+                break
+            if time.monotonic() > deadline:
+                raise BattlemapError("Battle map took too long")
+            stage = job.get("stage") or "queued"
+            await report("battlemap", job.get("progress") or 0.0, STAGES.get(stage, stage))
+        await report("saving", 0.99, "Saving")
+        img = (await cli.get(f"/jobs/{jid}/image", timeout=120)).raise_for_status().content
+
+    if payload.get("geometry_path"):
+        from pathlib import Path
+        Path(payload["geometry_path"]).unlink(missing_ok=True)
+    asset_id = flows.new_id()
+    dest = settings.maps_dir / f"{asset_id}.jpg"
+    dest.write_bytes(img)
+    cond = job.get("condition") or "kept"
+    sq = job.get("squares") or []
+    size = f"{sq[0]} x {sq[1]} squares, " if len(sq) == 2 else ""
+    tags = list(dict.fromkeys([*(payload.get("tags") or []), "lwe-battlemap", f"condition:{cond}"]))
+    asset = flows.register_asset(
+        db, asset_id=asset_id, still=dest, media_file=dest, source="battlemap",
+        title=(payload.get("title") or "Battle map")[:80],
+        description=f"Battle map rendered from the town plan ({size}{cond})"
+                    + ("" if job.get("painted") else "; not painted: the painter (ComfyUI) was unreachable"),
+        tags=tags)
+    db.set_view(asset_id, {"mode": "scale", "pxPerSquare": float(job.get("px_per_square") or 70), "cx": 0.5,
+                           "cy": 0.5})
+    if not job.get("painted"):
+        asset["_notes"] = [f"Added '{asset['title']}' unpainted: the painter (ComfyUI) was unreachable"]
+    return asset

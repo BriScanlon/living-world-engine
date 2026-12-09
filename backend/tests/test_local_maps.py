@@ -136,3 +136,45 @@ def test_a_village_dot_becomes_a_place_with_the_same_plan(world, vtt, monkeypatc
     again = brief(world, g.x, g.y)["look"]["settlement"]
     assert again["id"] == out["place"]
     assert again["plan"]["link"] == seen["plan"]["link"]  # the saved village keeps the plan its dot showed
+
+
+def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, monkeypatch):
+    from atlas.local import _atlas_dir, brief, plan_renderable, render_here
+    from atlas.townmap import town_dir
+    from graph.world import WorldView
+    from vtt_link import client
+    from vtt_link.session import collect
+    _, lon, lat = _greywater(world)
+    spot = (lon + 0.002, lat + 0.001)
+    folder = _atlas_dir(WorldView(world.all_documents("main")))
+    assert not brief(world, *spot)["look"]["settlement"]["on_globe"]
+    monkeypatch.setattr(client, "battlemap_health", lambda: {"ok": True})
+    assert not plan_renderable(world, *spot)  # no plan on the globe yet: painted as before
+    with pytest.raises(ValueError):
+        render_here(world, *spot)
+
+    plan = {"type": "FeatureCollection", "properties": {"anchor": [lon, lat]}, "features": [
+        {"type": "Feature", "properties": {"layer": "buildings"},
+         "geometry": {"type": "Polygon", "coordinates": [[[lon, lat], [lon + 1e-4, lat], [lon, lat + 1e-4], [lon, lat]]]}}]}
+    town_dir(folder).mkdir(parents=True, exist_ok=True)
+    (town_dir(folder) / "greywater.geojson").write_text(json.dumps(plan), encoding="utf-8")
+    sent = {}
+
+    def render_battlemap(plan_, **kw):
+        sent.update(plan=plan_, **kw)
+        vtt["bm"] = {"id": "bm", "status": "done", "result_asset_id": "map-bm", "input": {"tags": kw["tags"]}}
+        return vtt["bm"]
+
+    monkeypatch.setattr(client, "render_battlemap", render_battlemap)
+    assert brief(world, *spot)["look"]["settlement"]["on_globe"]
+    assert plan_renderable(world, *spot)
+    monkeypatch.setattr(client, "battlemap_health", lambda: {"ok": False})
+    assert not plan_renderable(world, *spot)  # the worker is down: painted instead
+
+    out = render_here(world, *spot, day=10, name="Market Corner", condition="worn")
+    assert out["renderer"] == "plan" and sent["plan"] == plan
+    assert sent["at"] == f"lonlat:{spot[0]},{spot[1]}" and sent["condition"] == "worn"
+    assert sent["subtitle"] == "Greywater" and sent["title"] == "Market Corner"
+    assert f"lwe:{out['place']}" in sent["tags"]
+    linked = collect(world, out["job"])["linked"]
+    assert linked["place"] == out["place"]

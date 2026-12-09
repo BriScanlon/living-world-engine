@@ -625,8 +625,11 @@ export const api = {
       `/srd/search?q=${enc(q)}${kind ? `&kind=${kind}` : ""}`),
   localBrief: (lon: number, lat: number, branch: string, day: number | null) =>
     req<LocalBrief>(`/atlas/local-brief?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
-  paintLocal: (body: { lon: number; lat: number; branch: string; day: number | null; name?: string; description?: string }) =>
-    req<{ place: string; name: string; job: string }>("/atlas/local-map", json(body)),
+  /** A battle map of a spot: rendered from the town's plan (`renderer` "plan", or "auto" where one is on the globe)
+   * or painted from the description; `condition` is how well kept the place looks (unset: from its descriptions) */
+  paintLocal: (body: { lon: number; lat: number; branch: string; day: number | null; name?: string; description?: string;
+    renderer?: "auto" | "plan" | "paint"; condition?: Condition | null }) =>
+    req<{ place: string; name: string; job: string; renderer: "plan" | "paint" }>("/atlas/local-map", json(body)),
   /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
   planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
     req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
@@ -659,6 +662,9 @@ export interface TrayJob {
   finished_at: number | null;
 }
 
+/** How well kept a place looks on a battle map rendered from its plan (clean stone ... ivy and weeds). */
+export type Condition = "pristine" | "kept" | "worn" | "overgrown";
+
 /** A spot on the globe, described from the world around it (for a zoom-in battle map). */
 export interface LocalBrief {
   name: string;
@@ -668,7 +674,9 @@ export interface LocalBrief {
   look: {
     lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string };
     /** A town, city or village under the spot: its plan is the local map, rather than a painting */
-    settlement?: { id: string | null; name: string; kind: string; km: number; plan: TownPlan | null } | null;
+    settlement?: { id: string | null; name: string; kind: string; km: number; plan: TownPlan | null;
+      /** its plan is laid on the globe: a battle map can be rendered from its streets */
+      on_globe?: boolean } | null;
   };
 }
 

@@ -108,6 +108,23 @@ def generate_map(description: str, *, title: str | None = None, tags: list[str] 
                                                 "tags": tags or [], "animate": animate, "push": False})
 
 
+def render_battlemap(plan: dict[str, Any], *, at: str, land: dict[str, Any] | None = None, description: str = "",
+                     condition: str | None = None, title: str | None = None, subtitle: str | None = None,
+                     tags: list[str] | None = None, size: str = "40x28", push: bool = False) -> dict[str, Any]:
+    """Queue a battle map rendered from a town plan by the VTT's battle-map worker (Blender + ComfyUI). ``plan`` is
+    the plan's GeoJSON (here: as laid on the globe), ``at`` where to centre it (``lonlat:LON,LAT``), ``condition``
+    how well kept the place is (None: from ``description``). Returns the job (poll with :func:`job`)."""
+    return _call("POST", "/api/battlemaps", timeout=120, json={
+        "plan": plan, "land": land, "at": at, "size": size, "condition": condition, "description": description[:4000],
+        "title": (title or "")[:80] or None, "subtitle": (subtitle or "")[:120] or None, "tags": tags or [],
+        "push": push})
+
+
+def battlemap_health() -> dict[str, Any]:
+    """Whether the VTT has a battle-map worker, and its Blender, textures and painter (ComfyUI)."""
+    return _call("GET", "/api/battlemaps/health", timeout=20)
+
+
 def make_token(name: str, description: str, tags: list[str] | None = None) -> dict[str, Any]:
     """Queue a round top-down portrait token for a character."""
     return _call("POST", "/api/tokens", json={"name": name[:80], "description": description[:600], "tags": tags or []})
