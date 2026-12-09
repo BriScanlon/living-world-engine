@@ -602,8 +602,11 @@ true scale (70 px a square) so the table's own grid lines up. How well kept the 
 **worn**, **overgrown**: clean dressed stone, then grime and moss, then ivy and weeds) comes from what the DM wrote
 about the town and the place ("abandoned", "crumbling" -> overgrown; "royal", "gleaming" -> pristine; "old", "poor"
 -> worn; never the generated brief), or the DM picks it. What wear looks like comes from the biome's climate: in dry
-country (deserts, grassland, savanna, tundra) there is no moss or ivy, only dust, sun-bleached stone and dry scrub;
-in rainforests and wetlands there is more green. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+country (deserts, grassland, savanna) there is no moss or ivy, only dust, sun-bleached stone and dry scrub; in
+rainforests and wetlands there is more green; in the cold north (taiga, tundra) a little moss and no ivy. The climate
+also decides what the houses are built of: whitewashed and mud-brick houses under flat earth roofs and terracotta
+tiles in dry country, thatch, slate and tile over plaster and stone in temperate lands, timber under steep thatch and
+wooden shingle where it pours, and log houses under turf and shingle in the north. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 
