@@ -118,7 +118,8 @@ def _collect(store: GraphStore, job_id: str) -> dict[str, Any]:
     except ValueError:
         anchor = None
     linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day, kind=kind,
-                      anchor=anchor if anchor and len(anchor) == 2 else None)
+                      anchor=anchor if anchor and len(anchor) == 2 else None,
+                      margin_squares=int((job.get("input") or {}).get("margin") or 0))
     out["linked"] = {**linked, "day": day}
     if kind == "town":
         out["globe"] = plan_on_globe(store, place_id, branch)

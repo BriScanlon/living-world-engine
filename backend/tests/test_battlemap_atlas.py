@@ -103,8 +103,9 @@ def test_maps_snap_to_tiles_that_meet_edge_to_edge():
     assert tiles.snap(lon + 0.00001, lat - 0.00001) == pytest.approx(c)          # a step away: the same tile
     i, j = tiles.tile_of(lon, lat)
     east, north = tiles.centre(i + 1, j), tiles.centre(i, j + 1)
-    assert tiles.offset_m(c, east) == pytest.approx((tiles.TILE_W, 0), abs=1e-6)  # a tile's width east, exactly
+    assert tiles.offset_m(c, east) == pytest.approx((tiles.TILE_W, 0), rel=0.003, abs=1e-6)  # a tile's width east
     assert tiles.offset_m(c, north)[1] == pytest.approx(tiles.TILE_H, abs=1e-6)
+    assert north[0] == c[0]  # the row to the north lines up column for column: no notch between them
 
 
 def test_the_maps_next_door_are_the_painters_context():
@@ -119,7 +120,7 @@ def test_the_maps_next_door_are_the_painters_context():
             made(tiles.centre(i + 5, j), "far"), made(tiles.centre(i, j - 1), "plan", kind="town")]
     ctx = tiles.neighbours(maps, *c)
     assert [x["map_id"] for x in ctx] == ["east", "nw"]  # not this tile's old map, nor one far off, nor a town plan
-    assert ctx[0]["dx"] == pytest.approx(tiles.TILE_W, abs=0.01) and ctx[0]["dy"] == pytest.approx(0, abs=0.01)
+    assert ctx[0]["dx"] == pytest.approx(tiles.TILE_W, rel=0.003) and ctx[0]["dy"] == pytest.approx(0, abs=0.01)
 
 
 def test_open_country_has_the_same_trees_seen_from_next_door(tmp_path, monkeypatch):
@@ -136,3 +137,36 @@ def test_open_country_has_the_same_trees_seen_from_next_door(tmp_path, monkeypat
                 and box_[1] < f["geometry"]["coordinates"][1] < box_[3]}
     both = (11.5 + 0.0001, 42.6 + 0.00005, 11.5 + 0.0003, 42.6 + 0.00015)
     assert trees(a, both) and trees(a, both) == trees(b, both)
+
+
+def test_a_tile_on_the_globe_fills_the_gaps_with_its_margin():
+    """A tile's padded picture: its middle whole, its margin fading out at the edge and stepping aside where another
+    map's own picture lies (so the margin only fills gaps); with no padded picture kept, the margin is empty."""
+    from atlas.footprint import with_margin
+    padded = Image.new("RGB", (520, 400), (200, 30, 30))
+    buf = io.BytesIO()
+    padded.save(buf, "JPEG")
+    out = Image.open(io.BytesIO(with_margin(buf.getvalue(), "t", 60, (400, 280), [(460, 0, 900, 400)])))
+    a = np.asarray(out)[..., 3]
+    assert a[200, 260] == 255 and a[200, 70] == 255          # the middle, to its edge
+    assert a[200, 2] < 40                                     # the outer edge of the margin: faded out
+    assert 0 < a[200, 30] < 255                               # a fade across the margin
+    assert a[200, 500] < 40                                   # where the map next door lies: left to it
+    core = Image.new("RGB", (400, 280), (200, 30, 30))
+    buf = io.BytesIO()
+    core.save(buf, "JPEG")
+    out = Image.open(io.BytesIO(with_margin(buf.getvalue(), "t", 60, (400, 280), [])))
+    assert out.size == (520, 400) and np.asarray(out)[200, 30, 3] == 0 and np.asarray(out)[200, 100, 3] == 255
+
+
+def test_a_tiles_footprint_takes_in_its_margin():
+    from graph.world import WorldView
+    from vtt_link.scene import footprints
+    m = {"@id": "Map/m", "@type": "Map", "name": "T", "place": "Location/x", "vtt_map_id": "v", "kind": "battle",
+         "anchor_lon": 11.5, "anchor_lat": 42.6, "metres_per_px": 0.02, "width_px": 1000, "height_px": 500,
+         "margin_px": 100, "in_world_start": 0}
+    fp = footprints(WorldView([m], 0))[0]
+    assert fp["width_m"] == pytest.approx(20.0)                 # the map itself is the same size
+    corners = fp["corners"]
+    w_deg = corners[1][0] - corners[0][0]
+    assert w_deg * 111_320 * math.cos(math.radians(42.6)) == pytest.approx(24.0, rel=0.01)  # drawn with its margin

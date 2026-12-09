@@ -623,15 +623,17 @@ quarter rich (dressed stone, tile, metal) or poor (straw, hide, scrap), with a h
 street.
 
 Battle maps made near each other join into one map over time. A map of the usual size (40 x 28 squares) is the map
-of the tile it falls in (`atlas/tiles.py`: the world cut into map-sized tiles, rows a tile tall, each row cut a tile
-wide at its latitude), centred on the tile, so neighbouring maps meet edge to edge. Everything on a map is chosen by
+of the tile it falls in (`atlas/tiles.py`: the world cut into map-sized tiles, rows a tile tall, cut into columns a tile
+wide at the latitude of their quarter-degree band, so the rows of a band line up column for column), centred on the tile, so neighbouring maps meet edge to edge. Everything on a map is chosen by
 where it stands, not by the window it was drawn in (each house's roof, walls and shape, each tree, tuft, heap of
 crates; houses the frame cuts are built whole; open country's trees come from a grid laid on the world), so two maps
 build the same street where they overlap. Each tile is rendered with a margin of six squares and painted to match
 the tiles already made next door: their pictures (the padded one each tile keeps) are laid into the new map's frame
 by their offsets, the painter starts from them, and their paint is kept in the overlap, fading over a square or so
 into the new, house by house (a roof they painted whole is kept whole, so it is never half thatch and half shingle), so
-there is no seam. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+there is no seam. On the globe a tile is drawn with its painted margin round it (`Map.margin_px`; `atlas.footprint.
+with_margin`), the margin fading out at its outer edge and stepping aside wherever another map's own picture lies, so
+it fills the gaps between maps (a corner, a row that doesn't quite line up) without lying over them. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 

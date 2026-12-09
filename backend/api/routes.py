@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -662,7 +663,27 @@ def atlas_footprint(vtt_map_id: str):
     from vtt_link import client
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", vtt_map_id):
         raise HTTPException(400, "Not a map id")
-    path = cache_path(Path(get_settings().atlas_dir).parent, auth.current().name, vtt_map_id)
+    tile, covered = _tile_cover(vtt_map_id)
+    variant = hashlib.sha1(json.dumps(covered).encode()).hexdigest()[:10] if tile else ""  # redrawn as maps come
+    path = cache_path(Path(get_settings().atlas_dir).parent, auth.current().name, vtt_map_id, variant)
+    if not path.exists() and tile:
+        from atlas.footprint import with_margin
+        try:
+            asset = client.get_map(vtt_map_id)
+            try:  # the padded picture, kept by the VTT for a tile; else the middle alone
+                data = client.media(f"maps/{vtt_map_id}-padded.jpg").content
+            except client.VTTError:
+                src = asset.get("still_path") or asset.get("media_path")
+                if not src:
+                    raise HTTPException(404, "That map has no picture")
+                data = client.media(src).content
+            pic = with_margin(data, vtt_map_id, tile["margin_px"], (asset.get("width"), asset.get("height")), covered)
+        except client.VTTError as e:
+            raise HTTPException(404, str(e)) from e
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".part")
+        tmp.write_bytes(pic)
+        os.replace(tmp, path)
     if not path.exists():
         try:
             asset = client.get_map(vtt_map_id)
@@ -678,6 +699,31 @@ def atlas_footprint(vtt_map_id: str):
         tmp.write_bytes(data)
         os.replace(tmp, path)
     return Response(path.read_bytes(), media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _tile_cover(vtt_map_id: str) -> tuple[dict[str, Any] | None, list[list[float]]]:
+    """A tile's Map (one with a painted margin) and where the other maps' own pictures lie over its padded picture
+    (pixel boxes, rounded so the list is a stable cache key); (None, []) for any other map."""
+    from atlas import tiles
+    docs = _store().all_documents(MAIN)
+    w = WorldView(docs, WorldView(docs).max_day())  # the maps as they are now
+    me = next((m for m in w.of_type("Map") if m.get("vtt_map_id") == vtt_map_id and m.get("margin_px")), None)
+    if not me or None in (me.get("anchor_lon"), me.get("metres_per_px"), me.get("width_px"), me.get("height_px")):
+        return None, []
+    mpp, pad = me["metres_per_px"], me["margin_px"]
+    W, H = me["width_px"] + 2 * pad, me["height_px"] + 2 * pad
+    out = []
+    for o in w.of_type("Map"):
+        if o is me or o.get("vtt_map_id") == vtt_map_id or None in (o.get("anchor_lon"), o.get("metres_per_px"),
+                                                                     o.get("width_px"), o.get("height_px")):
+            continue
+        dx, dy = tiles.offset_m((me["anchor_lon"], me["anchor_lat"]), (o["anchor_lon"], o["anchor_lat"]))
+        hw, hh = o["width_px"] * o["metres_per_px"] / 2, o["height_px"] * o["metres_per_px"] / 2
+        x0, x1 = W / 2 + (dx - hw) / mpp, W / 2 + (dx + hw) / mpp
+        y0, y1 = H / 2 - (dy + hh) / mpp, H / 2 - (dy - hh) / mpp
+        if x1 > 0 and y1 > 0 and x0 < W and y0 < H:
+            out.append([round(x0), round(y0), round(x1), round(y1)])
+    return me, sorted(out)
 
 
 class LinkMapBody(BaseModel):
