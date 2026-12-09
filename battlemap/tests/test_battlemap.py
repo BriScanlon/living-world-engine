@@ -172,6 +172,10 @@ def test_houses_follow_the_climate():
     assert "flat" in dry["town"] and not dry["town"].get("thatch")          # little straw in dry country
     assert "flat" not in wet["town"] and wet["village"]["thatch"] > 0       # steep thatch where it pours
     assert "turf" in cold["village"] and "logs" in cold["walls"]
+    warm = condition.buildings("warm")  # whitewash everywhere hot; terracotta in Mediterranean country, flat in desert
+    for b in (dry, warm):
+        assert b["walls"].count("limewash") > len(b["walls"]) / 2
+    assert max(warm["town"], key=warm["town"].get) == "clay" and max(dry["town"], key=dry["town"].get) == "flat"
     for level in condition.LEVELS:  # no ivy in the north: not in the words either
         assert "ivy" not in condition.get(level, "cold")["say"] and condition.get(level, "cold")["ivy"] == 0
 

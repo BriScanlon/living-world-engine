@@ -114,7 +114,7 @@ def render_battlemap(plan: dict[str, Any], *, at: str, land: dict[str, Any] | No
                      push: bool = False) -> dict[str, Any]:
     """Queue a battle map rendered from a town plan by the VTT's battle-map worker (Blender + ComfyUI). ``plan`` is
     the plan's GeoJSON (here: as laid on the globe), ``at`` where to centre it (``lonlat:LON,LAT``), ``condition``
-    how well kept the place is (None: from ``description``), ``climate`` dry|temperate|wet|cold (what neglect looks
+    how well kept the place is (None: from ``description``), ``climate`` dry|warm|temperate|wet|cold (what neglect looks
     like there and what houses are built of). Returns the job (poll with :func:`job`)."""
     return _call("POST", "/api/battlemaps", timeout=120, json={
         "plan": plan, "land": land, "at": at, "size": size, "condition": condition, "climate": climate,

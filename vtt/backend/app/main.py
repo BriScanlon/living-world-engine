@@ -370,7 +370,7 @@ class BattlemapRequest(BaseModel):
     size: str = Field(default="40x28", pattern=r"^\d{1,3}x\d{1,3}$")
     condition: str | None = Field(default=None, pattern="^(pristine|kept|worn|overgrown)$")
     description: str | None = Field(default=None, max_length=4000)  # picks the condition when none is given
-    climate: str | None = Field(default=None, pattern="^(dry|temperate|wet|cold)$")  # what neglect looks like there
+    climate: str | None = Field(default=None, pattern="^(dry|warm|temperate|wet|cold)$")  # what neglect looks like there
     title: str | None = Field(default=None, max_length=80)
     subtitle: str | None = Field(default=None, max_length=120)
     paint: bool = True

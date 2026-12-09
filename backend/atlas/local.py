@@ -298,14 +298,18 @@ RIVER_WIDTH_M = 10.0
 TREES_PER_HA = {3: 12, 4: 5, 5: 120, 6: 220, 7: 300, 8: 260, 9: 220, 12: 18}
 REACH_DEG = 0.004  # how far round the spot atlas roads and rivers are taken (~400 m: well past a map's edge)
 # the battle map's climate by Azgaar biome: what neglect looks like and what houses are built of (dry: deserts, steppe,
-# savanna; wet: rainforests and fens; cold: taiga, tundra, glacier); anything else is temperate
-CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "dry", 7: "wet", 8: "wet", 12: "wet", 9: "cold", 10: "cold",
-                    11: "cold"}
+# savanna, whitewash under flat roofs; warm: grassland and seasonal forest, Mediterranean whitewash under terracotta;
+# wet: rainforests and fens; cold: taiga, tundra, glacier); anything else is temperate, or warm nearer the equator
+CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "warm", 5: "warm", 7: "wet", 8: "wet", 12: "wet", 9: "cold",
+                    10: "cold", 11: "cold"}
+WARM_LAT = 38.0  # a temperate forest this near the equator is Mediterranean country
 
 
 def climate_of(look_: dict[str, Any]) -> str:
-    """The battle map's climate (dry, temperate, wet or cold) from the biome underfoot."""
-    return CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
+    """The battle map's climate (dry, warm, temperate, wet or cold) from the biome underfoot and the latitude."""
+    c = CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
+    lat = look_.get("lat")
+    return "warm" if c == "temperate" and lat is not None and abs(lat) < WARM_LAT else c
 
 
 def atlas_ways(folder: Path, lon: float, lat: float, avoid=None) -> list[dict[str, Any]]:

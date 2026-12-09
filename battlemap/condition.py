@@ -5,12 +5,11 @@ A well kept castle has clean grey stone; a tired market town has grime in the jo
 forgotten keep is green with ivy and weeds. Each level sets how much grime the materials carry and how green it is,
 how much ivy climbs the walls, how thick the weeds grow, and what the painter is told (and told to avoid).
 
-The climate decides what neglect looks like: moss and ivy need rain. In dry country (deserts, steppe, savanna, the
-frozen wastes) a neglected place is dusty, sun-bleached and cracked with dry scrub in its joints, never green; in a
-rainforest or a fen everything greens faster; in the cold north lichen and a little moss, never ivy.
+The climate decides what neglect looks like: moss and ivy need rain. In dry country (deserts, steppe, savanna) a neglected place is dusty, sun-bleached and cracked with dry scrub in its joints, never green; in a
+rainforest or a fen everything greens faster; in warm Mediterranean country it is mostly dust with a little green; in the cold north lichen and a little moss, never ivy.
 
-What people build with follows the climate too: in dry country whitewashed and mud-brick houses under flat earth
-roofs or terracotta tiles (little straw, little timber); in temperate lands the familiar mix of thatch, slate and tile
+What people build with follows the climate too: in hot dry country whitewashed houses (white throws back the sun)
+under flat roofs and domes; in warm Mediterranean lands whitewash under terracotta tiles; in temperate lands the familiar mix of thatch, slate and tile
 over plaster and stone; where it pours, timber houses under steep thatch and wooden shingle; in the cold north log
 houses under turf and shingle.
 """
@@ -39,6 +38,9 @@ CLIMATES = {
             "say": "dry dusty ground, pale sun-bleached stone",
             "avoid": "moss, ivy, green moss on stone, lush green grass, green roofs, hay, straw on roofs, "
                      "orange straw roofs"},
+    "warm": {"moss": 0.15, "ivy": 0.4, "weeds": 0.8, "dust": 0.5,
+             "say": "sunny warm ground, pale stone",
+             "avoid": "thick moss, lush green roofs, hay, straw on roofs"},
     "temperate": {"moss": 1.0, "ivy": 1.0, "weeds": 1.0, "dust": 0.0, "say": "", "avoid": ""},
     "wet": {"moss": 1.4, "ivy": 1.3, "weeds": 1.2, "dust": 0.0, "say": "", "avoid": "dust, sand, dry ground"},
     "cold": {"moss": 0.5, "ivy": 0.0, "weeds": 0.6, "dust": 0.0, "say": "", "avoid": "ivy, palm trees, sand"},
@@ -54,12 +56,19 @@ CLIMATES = {
 # roof), and the ``temple``: its walls, roof and ``crown`` (dome, spire or none); ``avoid``: what the painter must not
 # make of them
 BUILDINGS = {
-    "dry": {"town": {"clay": 6, "flat": 5}, "village": {"flat": 6, "clay": 2, "thatch": 1},
-            "walls": ["limewash", "limewash", "mudbrick", "stone"],
+    "dry": {"town": {"flat": 8, "clay": 2}, "village": {"flat": 8, "clay": 1},
+            "walls": ["limewash", "limewash", "limewash", "mudbrick"],
             "style": {"pitch": (18, 26), "eaves": 0.25, "height": (3.6, 6.0), "chimney": 0.1, "smoke_hole": 0.0,
                       "dormers": 0.0, "crossed": 0.0, "dome": 0.4, "dome_m2": 60, "terrace": 0.7,
                       "temple": {"walls": "limewash", "roof": "flat", "crown": "dome"}},
-            "say": "whitewashed and mud brick houses, flat earthen roofs, terracotta clay tile roofs, domed roofs, rooftop terraces with rugs and striped awnings"},
+            "say": "brilliant white whitewashed houses, flat white roofs, white domes, rooftop terraces with rugs and "
+                   "striped awnings"},
+    "warm": {"town": {"clay": 9, "flat": 2}, "village": {"clay": 8, "flat": 2},
+             "walls": ["limewash", "limewash", "limewash", "plaster", "stone"],
+             "style": {"pitch": (20, 28), "eaves": 0.35, "height": (4.2, 7.0), "chimney": 0.25, "smoke_hole": 0.0,
+                       "dormers": 0.0, "crossed": 0.0, "dome": 0.15, "dome_m2": 90, "terrace": 0.6,
+                       "temple": {"walls": "limewash", "roof": "clay", "crown": "spire"}},
+             "say": "whitewashed houses, terracotta clay tile roofs, low pitched orange tiled roofs, Mediterranean town"},
     "temperate": {"town": {"clay": 5, "slate": 3, "thatch": 2}, "village": {"clay": 2, "slate": 1, "thatch": 7},
                   "walls": ["plaster", "stone"],
                   "style": {"pitch": (33, 42), "eaves": 0.4, "height": (4.8, 7.5), "chimney": 0.7, "smoke_hole": 0.0,
