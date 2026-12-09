@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -305,6 +306,19 @@ CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "warm", 5: "warm", 7: "wet"
 WARM_LAT = 38.0  # a temperate forest this near the equator is Mediterranean country
 
 
+# a town's culture type from what it is and what the DM wrote of it: what it lives by shifts what it builds with
+CULTURE_WORDS = [("nomadic", r"nomad|yurt|tent|caravan|horse ?lords?|tribe"), ("hunting", r"hunter|trapper|lodge|fur"),
+                 ("highland", r"highland|mountain|\bhills?\b|crag|\bpeak"), ("lake", r"\blake|\bmere\b|loch"),
+                 ("river", r"\briver|ford\b|\bbridge")]
+
+
+def culture_of(town: dict[str, Any], words: str) -> str | None:
+    """The town's culture type (naval, highland, river, lake, nomadic, hunting), None for an ordinary one."""
+    t = (words or "").lower()
+    found = next((c for c, w in CULTURE_WORDS if re.search(w, t)), None)
+    return found or ("naval" if "port" in (town.get("tags") or []) else None)
+
+
 def climate_of(look_: dict[str, Any]) -> str:
     """The battle map's climate (dry, warm, temperate, wet or cold) from the biome underfoot and the latitude."""
     c = CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
@@ -439,6 +453,6 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     sub = s["name"] if s else (info["look"].get("province") or {}).get("name")
     job = client.render_battlemap(
         plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
-        climate=climate_of(info["look"]), title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
+        climate=climate_of(info["look"]), culture=culture_of(town, words), title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
         push=push)
     return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}

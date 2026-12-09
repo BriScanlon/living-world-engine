@@ -83,3 +83,12 @@ def test_the_climate_comes_from_the_biome():
     assert climate_of({"biome": {"index": 6}}) == "temperate"  # no latitude known
     assert climate_of({"biome": {"index": 9, "name": "Taiga"}}) == climate_of({"biome": {"index": 10}}) == "cold"
     assert climate_of({}) == "temperate"  # out at sea, or no biome known
+
+
+def test_the_culture_comes_from_the_town():
+    from atlas.local import culture_of
+    assert culture_of({"tags": ["port"]}, "") == "naval"
+    assert culture_of({"tags": ["port"]}, "A lake town of fishers") == "lake"  # what the DM wrote comes first
+    assert culture_of({}, "Stone houses high in the mountains") == "highland"
+    assert culture_of({}, "Tents and yurts of the horse tribes") == "nomadic"
+    assert culture_of({}, "A market town") is None

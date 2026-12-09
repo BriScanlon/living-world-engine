@@ -70,7 +70,8 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
         plan, land = given.get("plan") or plan_geometry(payload["plan_id"]), given.get("land")
     else:
         plan = payload.get("plan") or plan_geometry(payload["plan_id"])
-    req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "climate", "description", "title",
+    req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "climate", "people", "culture", "district",
+                                                     "description", "title",
                                                      "subtitle", "mode", "paint") if payload.get(k) is not None}}
     await report("queued", 0.0, STAGES["queued"])
     deadline = time.monotonic() + settings.comfy_timeout_s + 1800

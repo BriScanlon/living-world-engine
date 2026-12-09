@@ -2,7 +2,7 @@
 
     python -m battlemap.prep <plan.json> <out.json> [--at market|docks|gate|centre|X,Y|lonlat:LON,LAT]
         [--size 40x28] [--land land.geojson] [--condition pristine|kept|worn|overgrown] [--describe "..."]
-        [--climate dry|warm|temperate|wet|cold]
+        [--climate dry|warm|temperate|wet|cold] [--people dwarf|...] [--culture naval|...] [--district rich|...]
 
 A plan is a Watabou City Generator export (features keyed by ``id``: earth, water, fields, greens, squares,
 buildings, roads, walls, planks, districts; metres, x east, y north), our own city or village generator's output
@@ -265,7 +265,8 @@ def drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, poly
 
 # ----------------------------------------------------------------------------------------------- main
 def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", land: str | None = None, seed: int = 5,
-            condition: str | None = None, describe: str | None = None, climate: str | None = None) -> dict:
+            condition: str | None = None, describe: str | None = None, climate: str | None = None,
+            people: str | None = None, culture: str | None = None, district: str | None = None) -> dict:
     """Write the window JSON (and its shore map beside it) to ``out``; returns it. ``at`` may also be
     ``lonlat:LON,LAT`` for a plan laid on the globe."""
     if at.startswith("lonlat:"):
@@ -273,7 +274,8 @@ def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", lan
         lon0, lat0 = json.load(open(plan, encoding="utf-8"))["properties"]["anchor"]
         at = f"{(lon - lon0) * 111320 * math.cos(math.radians(lat0))},{(lat - lat0) * 110574}"
     return _run(argparse.Namespace(plan=plan, out=out, at=at, size=size, land=land, seed=seed, condition=condition,
-                                   describe=describe, climate=climate))
+                                   describe=describe, climate=climate, people=people, culture=culture,
+                                   district=district))
 
 
 def main():
@@ -287,9 +289,13 @@ def main():
     ap.add_argument("--condition", choices=tuple(condition.LEVELS), help="how well kept (default: from --describe)")
     ap.add_argument("--describe", help="the place's description; picks --condition when that isn't given")
     ap.add_argument("--climate", choices=tuple(condition.CLIMATES), help="what neglect looks like (default: temperate)")
+    ap.add_argument("--people", choices=tuple(condition.PEOPLES), help="who builds (default: the climate's folk)")
+    ap.add_argument("--culture", choices=tuple(condition.CULTURES), help="what they live by (default: generic)")
+    ap.add_argument("--district", choices=tuple(condition.DISTRICTS), help="rich, ordinary or poor (default: from the "
+                                                                          "plan's district names)")
     a = ap.parse_args()
     prepare(a.plan, a.out, at=a.at, size=a.size, land=a.land, seed=a.seed, condition=a.condition, describe=a.describe,
-            climate=a.climate)
+            climate=a.climate, people=a.people, culture=a.culture, district=a.district)
 
 
 def _run(a) -> dict:
@@ -322,6 +328,9 @@ def _run(a) -> dict:
     out = {"size": [W, H], "squares_wh": [sw, sh], "centre": [cx, cy], "at": what, "kind": "village" if village else "town",
            "condition": a.condition or condition.from_text(a.describe), "climate": a.climate or "temperate"}
     cond = condition.get(out["condition"], out["climate"])
+    people = a.people or condition.people_from(a.describe)
+    # a village isn't paved, nor a halfling's, an orc's, a wood elf's town...: grass, earth lanes and yards
+    rural = village or not condition.style(condition.buildings(out["climate"], people, a.culture))["paved"]
     dry = cond["dust"] > 0
     tuft_w = [7, 0, 2] if dry else [7, 2, 1]  # tufts, flowers, bushes: dry country has no meadow flowers, more scrub
     out["land"] = [rings(p) for p in polys(land)]
@@ -330,7 +339,12 @@ def _run(a) -> dict:
     districts = union(layers, "districts")
     town = districts if not districts.is_empty else buildings.buffer(14, join_style="mitre")
     town = town.intersection(land)
-    if village:  # a village isn't paved: grass, earth lanes and yards
+    # the quarter the window is in, from the plan's district names (outside them: the outskirts, ordinary)
+    here = shapely.Point(0, 0)
+    named = next((p.get("name") for g, p in layers.get("districts", []) if g.contains(here)), None)
+    out["people"], out["culture"] = people, a.culture
+    out["district"] = a.district or condition.district_of(named)
+    if rural:  # not paved: grass, earth lanes and yards
         town = shapely.Polygon()
     out["town"] = [rings(p) for p in polys(town)]
     roads, bridges = [], []
@@ -407,13 +421,13 @@ def _run(a) -> dict:
     out["house_kinds"] = house_kinds
     blocks = unary_union(houses) if houses else shapely.Polygon()
     out["yards"] = [rings(q) for q in polys(blocks.buffer(2.5, join_style="round").difference(road_u)
-                                             .intersection(land))] if village else []
-    out["pavements"] = [] if village else [rings(q) for q in polys(blocks.buffer(1.6, join_style="mitre").difference(blocks)
+                                             .intersection(land))] if rural else []
+    out["pavements"] = [] if rural else [rings(q) for q in polys(blocks.buffer(1.6, join_style="mitre").difference(blocks)
                                                 .intersection(town))]
     # verges: where one ground meets another, a patchy band of trodden earth and grime (house feet, lane edges, the
     # foot of a wall), so materials don't meet at a ruled line
     edge = [unary_union(wall_geoms).buffer(1.6)] if wall_geoms else []
-    if village:
+    if rural:
         yards_g = blocks.buffer(2.5, join_style="round").difference(road_u).intersection(land)
         greens_g = union(layers, "greens")
         edge.append(yards_g.buffer(1.2).difference(yards_g.buffer(-0.8)).difference(greens_g))  # the yard frays out
@@ -496,7 +510,7 @@ def _run(a) -> dict:
                 if q.contains(pt):
                     out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"],
                                                                  [8, 0 if dry else 1, cond["weeds"] / (1.5 if dry else 3)])[0]])
-    out["drifts"] = drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, polys, rings)
+    out["drifts"] = drifts(cond, rnd, blocks, wall_geoms, road_u, town, rural, land, win, polys, rings)
     out["trees"] = trees
     out["landmarks"] = [{"x": g.x, "y": g.y, **p} for g, p in layers.get("landmarks", [])
                         if g.geom_type == "Point" and win.contains(g)]

@@ -62,7 +62,7 @@ vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table s
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
             frontend/src/{table/TablePage.tsx, dm/*.tsx panels, components/*Layer|Canvas, lib/sync.ts (WS state)}
 battlemap/  the battle-map worker (own service, not in compose: needs Blender + ComfyUI on a GPU PC): worker.py (FastAPI
-            job queue), prep.py (plan -> window JSON), condition.py (pristine/kept/worn/overgrown from words; dry/warm/temperate/wet/cold climates; BUILDINGS),
+            job queue), prep.py (plan -> window JSON), condition.py (pristine/kept/worn/overgrown from words; dry/warm/temperate/wet/cold climates; BUILDINGS; PEOPLES, CULTURES, DISTRICTS),
             blender/build.py (exec-chains scene3.py -> scene.py -> render.py), paint.py (ComfyUI tile painter),
             grade.py, furnish.py, scripts/ (fetch_assets.py, setup_comfyui.ps1/.sh), workflows/paint_tile_api.json
 scripts/    seed_demo_world.py, import_azgaar.py, build_srd_catalogue.py, llm_smoke.py (each LLM call once),

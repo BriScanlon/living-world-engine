@@ -59,7 +59,10 @@ class JobRequest(BaseModel):
     at: str = Field(default="market", max_length=80)
     size: str = Field(default="40x28", pattern=r"^\d{1,3}x\d{1,3}$")
     condition: str | None = None               # pristine | kept | worn | overgrown; None: from the description
-    climate: str | None = None                 # dry | temperate | wet | cold (from the biome): wear and building materials
+    climate: str | None = None                 # dry | warm | temperate | wet | cold (from the biome): wear and materials
+    people: str | None = None                  # who builds: dwarf, wood_elf, ... (condition.PEOPLES); none: the climate's
+    culture: str | None = None                 # what they live by: naval, highland, ... (condition.CULTURES)
+    district: str | None = None                # rich | ordinary | poor; none: from the plan's district names
     description: str | None = Field(default=None, max_length=4000)
     title: str | None = Field(default=None, max_length=80)
     subtitle: str | None = Field(default=None, max_length=120)
@@ -94,7 +97,8 @@ def health() -> dict[str, Any]:
     return {"ok": bool(blender) and (ASSETS / "textures").is_dir(), "blender": blender,
             "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize(),
             "px_per_square": PX_PER_SQUARE, "conditions": list(condition.LEVELS),
-            "climates": list(condition.CLIMATES)}
+            "climates": list(condition.CLIMATES), "peoples": list(condition.PEOPLES),
+            "cultures": list(condition.CULTURES), "districts": list(condition.DISTRICTS)}
 
 
 @app.post("/jobs", dependencies=[Depends(_check_key)])
@@ -103,13 +107,18 @@ def submit(req: JobRequest) -> dict[str, Any]:
         raise HTTPException(400, f"condition is one of {', '.join(condition.LEVELS)}")
     if req.climate and req.climate not in condition.CLIMATES:
         raise HTTPException(400, f"climate is one of {', '.join(condition.CLIMATES)}")
+    for field, known in (("people", condition.PEOPLES), ("culture", condition.CULTURES),
+                         ("district", condition.DISTRICTS)):
+        if getattr(req, field) and getattr(req, field) not in known:
+            raise HTTPException(400, f"{field} is one of {', '.join(known)}")
     if not isinstance(req.plan.get("features"), list):
         raise HTTPException(400, "plan must be a GeoJSON FeatureCollection")
     jid = uuid.uuid4().hex[:16]
     with _lock:
         _sweep()
         JOBS[jid] = {"id": jid, "status": "queued", "stage": "queued", "progress": None, "error": None,
-                     "painted": None, "condition": None, "climate": None, "px_per_square": PX_PER_SQUARE, "created": time.time(),
+                     "painted": None, "condition": None, "climate": None, "people": None,
+                     "culture": None, "district": None, "px_per_square": PX_PER_SQUARE, "created": time.time(),
                      "req": req.model_dump()}
     _queue.put(jid)
     return _public(JOBS[jid])
@@ -165,8 +174,10 @@ def run_job(jid: str) -> None:
     _set(jid, status="running", stage="prep", progress=0.02)
     window = prep.prepare(str(d / "plan.json"), str(d / "window.json"), at=req.at, size=req.size,
                           land=str(land) if land else None, seed=req.seed, condition=req.condition,
-                          describe=req.description, climate=req.climate)
-    _set(jid, condition=window["condition"], climate=window["climate"], kind=window["kind"], squares=window["squares_wh"], stage="render",
+                          describe=req.description, climate=req.climate, people=req.people, culture=req.culture,
+                          district=req.district)
+    _set(jid, condition=window["condition"], climate=window["climate"], people=window["people"],
+         culture=window["culture"], district=window["district"], kind=window["kind"], squares=window["squares_wh"], stage="render",
          progress=0.05)
 
     png = d / "render.png"

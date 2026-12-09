@@ -155,8 +155,7 @@ def test_the_worker_key_is_checked(monkeypatch):
         assert client.get("/health").status_code == 200
 
 
-ROOFS = {"clay", "slate", "thatch", "shingle", "turf", "flat"}
-WALLS = {"plaster", "stone", "limewash", "mudbrick", "timber", "logs"}
+ROOFS, WALLS = condition.ROOF_KINDS, condition.WALL_KINDS
 
 
 @pytest.mark.parametrize("climate", list(condition.CLIMATES))
@@ -188,6 +187,48 @@ def test_every_climate_shapes_its_houses(climate):
     assert st["pitch"][0] <= st["pitch"][1] and st["height"][0] <= st["height"][1] and st["eaves"] >= 0
     assert all(0 <= st[k] <= 1 for k in ("chimney", "smoke_hole", "dormers", "crossed", "dome", "terrace"))
     assert st["temple"]["walls"] in WALLS and st["temple"]["roof"] in ROOFS
-    assert st["temple"]["crown"] in ("dome", "spire", "none")
+    assert st["temple"]["crown"] in ("dome", "spire", "tiers", "none")
     if st["dome"] or st["terrace"]:  # domes and terraces sit on flat roofs: only where they are built
         assert "flat" in condition.buildings(climate)["town"]
+
+
+@pytest.mark.parametrize("people", list(condition.PEOPLES))
+def test_every_people_builds_its_own_way(people):
+    b = condition.buildings("temperate", people)
+    st = condition.style(b)
+    assert set(b["town"]) <= ROOFS and set(b["village"]) <= ROOFS and set(b["walls"]) <= WALLS and b["say"]
+    assert set(st["shapes"]) <= condition.SHAPES and all(w > 0 for w in st["shapes"].values())
+    assert all(0 <= st[k] <= 1 for k in ("chimney", "smoke_hole", "stilts", "tiers", "turret", "pipes", "forge"))
+    assert st["temple"]["walls"] in WALLS and st["temple"]["roof"] in ROOFS
+    assert b["town"] == condition.buildings("dry", people)["town"]  # theirs whatever the climate
+
+
+@pytest.mark.parametrize("culture", list(condition.CULTURES))
+def test_every_culture_shifts_the_mix(culture):
+    b, base = condition.buildings("temperate", None, culture), condition.buildings("temperate")
+    assert set(b["town"]) <= ROOFS and set(b["walls"]) <= WALLS and set(b["walls"]) >= set(base["walls"])
+    assert set(condition.style(b)["shapes"]) <= condition.SHAPES
+
+
+def test_a_culture_and_a_people_together():
+    b = condition.buildings("temperate", "dwarf", "highland")
+    assert b["town"]["stoneslate"] > condition.PEOPLES["dwarf"]["town"]["stoneslate"]
+    assert condition.style(condition.buildings("dry", None, "nomadic"))["shapes"]["tent"] > 0
+    assert condition.buildings("temperate", "nobody", "nothing") is condition.BUILDINGS["temperate"]
+
+
+def test_districts_afford_the_dear_or_the_cheap():
+    assert [condition.district_of(n) for n in ("Castle Hill", "Free Mire", "The Harbour", None)] ==         ["rich", "poor", "ordinary", "ordinary"]
+    mix = {"slate": 1, "thatch": 1}
+    rich, poor = condition.afford(mix, "rich"), condition.afford(mix, "poor")
+    assert rich["slate"] > rich["thatch"] and poor["thatch"] > poor["slate"]
+    assert condition.afford(mix, None) == mix
+    assert condition.DEAR.isdisjoint(condition.CHEAP) and condition.DEAR | condition.CHEAP <= ROOFS | WALLS
+
+
+def test_what_people_keep_beside_their_houses():
+    naval, hunting = (condition.style(condition.buildings("temperate", None, c)) for c in ("naval", "hunting"))
+    assert naval["nets"] > 0 and hunting["racks"] > 0
+    # a lake town builds on stilts only near water; a lizardfolk village everywhere
+    assert condition.style(condition.buildings("temperate", None, "lake"))["stilts"] < condition.STILTS_ALWAYS
+    assert condition.style(condition.buildings("wet", "lizardfolk"))["stilts"] >= condition.STILTS_ALWAYS
