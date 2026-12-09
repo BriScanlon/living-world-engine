@@ -174,3 +174,16 @@ def test_houses_follow_the_climate():
     assert "turf" in cold["village"] and "logs" in cold["walls"]
     for level in condition.LEVELS:  # no ivy in the north: not in the words either
         assert "ivy" not in condition.get(level, "cold")["say"] and condition.get(level, "cold")["ivy"] == 0
+
+
+@pytest.mark.parametrize("climate", list(condition.CLIMATES))
+def test_every_climate_shapes_its_houses(climate):
+    st = condition.buildings(climate)["style"]
+    assert {"pitch", "eaves", "height", "chimney", "smoke_hole", "dormers", "crossed", "dome", "dome_m2", "terrace",
+            "temple"} <= set(st)
+    assert st["pitch"][0] <= st["pitch"][1] and st["height"][0] <= st["height"][1] and st["eaves"] >= 0
+    assert all(0 <= st[k] <= 1 for k in ("chimney", "smoke_hole", "dormers", "crossed", "dome", "terrace"))
+    assert st["temple"]["walls"] in WALLS and st["temple"]["roof"] in ROOFS
+    assert st["temple"]["crown"] in ("dome", "spire", "none")
+    if st["dome"] or st["terrace"]:  # domes and terraces sit on flat roofs: only where they are built
+        assert "flat" in condition.buildings(climate)["town"]

@@ -29,18 +29,20 @@ sys.path.insert(0, str(Path(_a[0]).parent))  # battlemap/condition.py
 import condition  # noqa: E402
 
 COND = condition.get(WINDOW.get("condition"), WINDOW.get("climate"))
+STYLE = condition.buildings(WINDOW.get("climate"))["style"]  # how houses are shaped here
 _pbr = pbr
 MOSS = (0.1, 0.17, 0.04)
 DUST = (0.25, 0.22, 0.17)   # grime in dry country: pale grit, not dark moss
 STRAW = (0.4, 0.34, 0.17)   # what green fades to there
 
 
-def pbr(name, folder, disp=0.0, **kw):  # noqa: F811
+def pbr(name, folder, disp=0.0, mossy=1.0, **kw):  # noqa: F811
     """render.py's pbr, worn to the place's condition: more grime the less kept, greener (moss) with it where it
-    rains, paler and dustier where it doesn't."""
+    rains, paler and dustier where it doesn't. ``mossy`` scales the green (thatch greened reads as a turf roof)."""
     gc = kw.get("grime_colour", (0.09, 0.07, 0.05))
-    kw["grime"] = min(0.95, kw.get("grime", 0.0) * COND["grime"] + 0.15 * COND["moss"])
-    gc = tuple(c + (m - c) * COND["moss"] for c, m in zip(gc, MOSS))
+    moss = COND["moss"] * mossy
+    kw["grime"] = min(0.95, kw.get("grime", 0.0) * COND["grime"] + 0.15 * moss)
+    gc = tuple(c + (m - c) * moss for c, m in zip(gc, MOSS))
     kw["grime_colour"] = tuple(c + (d - c) * COND["dust"] for c, d in zip(gc, DUST))
     return _pbr(name, folder, disp, **kw)
 
@@ -123,8 +125,10 @@ def poly_mesh(rings, z, mat, name="poly", depth=0.0, side_mat=None):
     return o
 
 
-def house_rect(ring, roof_mat, wall_mat, chimney_mat):
-    """A rectangular plot: walls, then a gabled roof with 0.4 m eaves, its ridge along the longer side."""
+def house_rect(ring, roof_mat, wall_mat, chimney_mat, plain=False):
+    """A rectangular plot: walls, then a gabled roof, its ridge along the longer side, shaped by the climate's
+    ``STYLE``: pitch, eaves, wall height; a chimney, else perhaps a smoke hole at the ridge; dormers; boards crossed
+    over the gable ends. ``plain``: walls and roof only (a temple). The walls carry ``roof_z``."""
     (ax, ay), (bx, by), (cx_, cy_) = ring[0], ring[1], ring[2]
     if math.dist((ax, ay), (bx, by)) < math.dist((bx, by), (cx_, cy_)):
         ring = ring[1:] + ring[:1]
@@ -132,14 +136,16 @@ def house_rect(ring, roof_mat, wall_mat, chimney_mat):
     length, span = math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx_, cy_))
     ang = math.atan2(by - ay, bx - ax)
     mx, my = sum(x for x, _ in ring[:4]) / 4, sum(y for _, y in ring[:4]) / 4
-    height = rnd.uniform(4.8, 7.5)
-    rise = span / 2 * math.tan(math.radians(rnd.uniform(33, 42)))
-    o, hl, hs = 0.4, length / 2, span / 2
+    height = rnd.uniform(*STYLE["height"])
+    rise = span / 2 * math.tan(math.radians(rnd.uniform(*STYLE["pitch"])))
+    o, hl, hs = STYLE["eaves"], length / 2, span / 2
     walls = box(length, span, height, (0, 0, height / 2), wall_mat)
     me = bpy.data.meshes.new("roof")
     bm = bmesh.new()
-    p = [(-hl - o, -hs - o, height), (hl + o, -hs - o, height), (hl + o, hs + o, height), (-hl - o, hs + o, height),
-         (-hl - o, 0, height + rise), (hl + o, 0, height + rise)]
+    # deep eaves keep the slope going out past the walls, so they hang lower than the wall top
+    drop = o * rise / hs
+    p = [(-hl - o, -hs - o, height - drop), (hl + o, -hs - o, height - drop), (hl + o, hs + o, height - drop),
+         (-hl - o, hs + o, height - drop), (-hl - o, 0, height + rise), (hl + o, 0, height + rise)]
     vs = [bm.verts.new(v) for v in p]
     for f in [(0, 1, 5, 4), (3, 4, 5, 2), (0, 4, 3), (1, 2, 5)]:
         bm.faces.new([vs[i] for i in f])
@@ -148,24 +154,41 @@ def house_rect(ring, roof_mat, wall_mat, chimney_mat):
     bpy.context.scene.collection.objects.link(roof)
     roof.data.materials.append(roof_mat)
     roof.modifiers.new("thick", "SOLIDIFY").thickness = 0.15
-    parts = [walls, roof]
-    if rnd.random() < 0.7:
-        parts.append(box(0.55, 0.55, rise + 1.4, (rnd.uniform(-hl + 1, hl - 1), rnd.uniform(-0.8, 0.8), height + (rise + 1.4) / 2), chimney_mat))
+    parts, tilts = [walls, roof], {}
+    if not plain:
+        if rnd.random() < STYLE["chimney"]:
+            parts.append(box(0.55, 0.55, rise + 1.4, (rnd.uniform(-hl + 1, hl - 1), rnd.uniform(-0.8, 0.8),
+                                                      height + (rise + 1.4) / 2), chimney_mat))
+        elif rnd.random() < STYLE["smoke_hole"]:  # no chimney: the smoke finds its own way out at the ridge
+            parts.append(box(0.9, 0.7, 0.3, (rnd.uniform(-hl * 0.4, hl * 0.4), 0, height + rise + 0.02), SOOT))
+        if length > 6 and rnd.random() < STYLE["dormers"]:  # a dormer or two on one slope
+            side = rnd.choice((-1, 1))
+            for x in rnd.sample([-hl * 0.45, 0.0, hl * 0.45], k=rnd.choice((1, 2))):
+                parts.append(box(1.4, hs * 0.55, rise * 0.55, (x, side * hs * 0.5, height + rise * 0.5), roof_mat))
+        if rnd.random() < STYLE["crossed"]:  # boards crossed over each gable end, as northern halls have them
+            for end in (-1, 1):
+                for lean in (-1, 1):
+                    q = box(0.16, 0.12, 1.5, (end * (hl + o + 0.05), lean * 0.25, height + rise + 0.35), BOARD)
+                    parts.append(q)
+                    tilts[q.name] = lean * math.radians(35)
     for q in parts:
         q.location = (q.location.x * math.cos(ang) - q.location.y * math.sin(ang) + mx,
                       q.location.x * math.sin(ang) + q.location.y * math.cos(ang) + my, q.location.z)
-        q.rotation_euler = (0, 0, ang)
+        q.rotation_euler = (tilts.get(q.name, 0.0), 0, ang)
+    walls["roof_z"] = height
     return parts, (mx, my)
 
 
-def house(ring, roof_mat, wall_mat, chimney_mat, flat=False):
-    """Walls up the plan's footprint, then a hipped roof: the top inset towards the middle and lifted (a rectangle
-    gets a gabled one). ``flat``: a flat roof sunk behind a low parapet, as dry country builds."""
+def house(ring, roof_mat, wall_mat, chimney_mat, flat=False, plain=False):
+    """Walls up the plan's footprint, then a hipped roof: the top pushed out to the eaves, inset towards the middle
+    and lifted (a rectangle gets a gabled one), shaped by ``STYLE``. ``flat``: a flat roof sunk behind a low
+    parapet, as dry country builds. ``plain``: no chimney or smoke hole (a temple). The first part carries
+    ``roof_z``: the height of its roof (a flat one's floor), for what is put on top."""
     if len(ring) == 4 and not flat:
-        return house_rect(ring, roof_mat, wall_mat, chimney_mat)
+        return house_rect(ring, roof_mat, wall_mat, chimney_mat, plain)
     me = bpy.data.meshes.new("house")
     bm = bmesh.new()
-    height = rnd.uniform(3.6, 5.5) if flat else rnd.uniform(4.8, 8.0)
+    height = rnd.uniform(*STYLE["height"])
     vs = [bm.verts.new((x, y, 0)) for x, y in ring]
     face = bm.faces.new(vs)
     if face.normal.z < 0:
@@ -176,16 +199,26 @@ def house(ring, roof_mat, wall_mat, chimney_mat, flat=False):
     top = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMFace)][0]
     xs, ys = [v.co.x for v in top.verts], [v.co.y for v in top.verts]
     span = min(max(xs) - min(xs), max(ys) - min(ys))
+    cx, cy = sum(x for x, _ in ring) / len(ring), sum(y for _, y in ring) / len(ring)
     if flat:  # the parapet is wall, the roof inside it sunk a little
         bmesh.ops.inset_region(bm, faces=[top], thickness=0.35, use_even_offset=True)
         bmesh.ops.translate(bm, vec=(0, 0, -0.3), verts=list(top.verts))
-        roof_faces, rise = {top}, 0.0
+        roof_faces, rise, roof_z = {top}, 0.0, height - 0.3
     else:
+        eaves = set()
+        if STYLE["eaves"] > 0:  # out past the walls to the eaves: a flat ring under the roof
+            ret = bmesh.ops.extrude_face_region(bm, geom=[top])
+            top = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMFace)][0]
+            eaves = {f for f in ret["geom"] if isinstance(f, bmesh.types.BMFace) and f is not top}
+            k = 1 + STYLE["eaves"] / max(span / 2, 1.0)
+            for v in top.verts:
+                v.co.x, v.co.y = cx + (v.co.x - cx) * k, cy + (v.co.y - cy) * k
+            span *= k
         ins = bmesh.ops.inset_region(bm, faces=[top], thickness=max(0.5, span * 0.42), use_even_offset=True)
         inner = top
-        rise = max(1.2, span * 0.42 * math.tan(math.radians(rnd.uniform(33, 42))))
+        rise = max(1.2, span * 0.42 * math.tan(math.radians(rnd.uniform(*STYLE["pitch"]))))
         bmesh.ops.translate(bm, vec=(0, 0, rise), verts=list(inner.verts))
-        roof_faces = {inner} | set(ins["faces"])
+        roof_faces, roof_z = {inner} | set(ins["faces"]) | eaves, height + rise
     bm.to_mesh(me)
     o = bpy.data.objects.new("house", me)
     bpy.context.scene.collection.objects.link(o)
@@ -195,11 +228,71 @@ def house(ring, roof_mat, wall_mat, chimney_mat, flat=False):
     for f in o.data.polygons:
         f.material_index = 1 if f.index in roof_ids else 0
     bm.free()
+    o["roof_z"] = roof_z
     parts = [o]
-    cx, cy = sum(x for x, _ in ring) / len(ring), sum(y for _, y in ring) / len(ring)
-    if not flat and rnd.random() < 0.7:
-        parts.append(box(0.55, 0.55, rise + 1.4, (cx + rnd.uniform(-1, 1), cy + rnd.uniform(-1, 1), height + (rise + 1.4) / 2), chimney_mat))
+    if not flat and not plain:
+        if rnd.random() < STYLE["chimney"]:
+            parts.append(box(0.55, 0.55, rise + 1.4, (cx + rnd.uniform(-1, 1), cy + rnd.uniform(-1, 1),
+                                                      height + (rise + 1.4) / 2), chimney_mat))
+        elif rnd.random() < STYLE["smoke_hole"]:
+            parts.append(box(0.8, 0.8, 0.3, (cx, cy, height + rise + 0.02), SOOT))
     return parts, (cx, cy)
+
+
+def dome(cx, cy, z, r, mat):
+    """A dome on a roof: a squashed half sphere on a low drum, a finial on top."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=(cx, cy, z), segments=32, ring_count=16)
+    d = bpy.context.active_object
+    d.scale = (1, 1, 0.85)
+    bpy.ops.object.transform_apply(scale=True)
+    d.data.materials.append(mat)
+    bpy.ops.object.shade_smooth()
+    drum = cyl(r * 1.04, 0.6, (cx, cy, z + 0.1), mat, verts=32)
+    tip = cyl(0.12, 0.9, (cx, cy, z + r * 0.85 + 0.4), BOARD, verts=8)
+    return [d, drum, tip]
+
+
+def roof_terrace(ring, z, kit):
+    """What a flat roof in dry country holds: a rug or two, pots, a striped awning on poles, a stair hut."""
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    if min(max(xs) - min(xs), max(ys) - min(ys)) < 4.5:
+        return
+    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+
+    def spot(u0=0.15, u1=0.5):  # somewhere well inside the parapet: from the middle towards a corner
+        vx, vy = rnd.choice(ring)
+        u = rnd.uniform(u0, u1)
+        return cx + (vx - cx) * u, cy + (vy - cy) * u
+
+    if rnd.random() < 0.6:
+        place_m(rnd.choice(kit["rugs"]), *spot(), rot=rnd.uniform(0, 360), z=z)
+    for _ in range(rnd.randint(0, 3)):
+        place_m(rnd.choice(kit["pots"]), *spot(0.3, 0.6), z=z)
+    if rnd.random() < 0.45:
+        place_m(rnd.choice(kit["awnings"]), *spot(0.1, 0.35), rot=rnd.uniform(0, 360), z=z)
+    if rnd.random() < 0.5:
+        place_m(kit["stair"], *spot(0.5, 0.65), rot=rnd.uniform(0, 360), z=z)
+
+
+def terrace_kit(wall_mat):
+    """Templates for roof terraces: rugs, potted plants, striped awnings, a stair hut in the house's own wall."""
+    pots = []
+    for k, c in enumerate([(0.55, 0.28, 0.15), (0.62, 0.4, 0.25), (0.45, 0.3, 0.2)]):
+        clay = colour(f"pot{k}", c, 0.8)
+        leaf = colour(f"potplant{k}", parched((0.1, 0.22, 0.07), 0.4), 0.9)
+        pots.append(template([cyl(0.28, 0.55, (0, 0, 0.28), clay, verts=16), blob(0.3, (0, 0, 0.62), leaf, 0.6, 10)],
+                             f"pot{k}"))
+    wood = pbr("awning_wood", "planks", 0)
+    awnings = []
+    for v in ("a", "b", "c"):
+        canvas = stripes(f"awning_{v}", *STRIPES[v], width=0.3)
+        objs = [box(3.0, 2.2, 0.04, (0, 0, 2.1), canvas)]
+        objs += [box(0.08, 0.08, 2.1, (x, y, 1.05), wood) for x in (-1.4, 1.4) for y in (-1.0, 1.0)]
+        awnings.append(template(objs, f"awning_{v}"))
+    stair = template([box(1.6, 1.4, 1.8, (0, 0, 0.9), wall_mat), box(0.7, 0.05, 1.3, (0, -0.71, 0.65), SOOT)],
+                     "stair_hut")
+    return {"rugs": [template(rug(k), f"roofrug{k}") for k in range(3)], "pots": pots, "awnings": awnings,
+            "stair": stair}
 
 
 def verge_material():
@@ -904,8 +997,10 @@ def build_plan():
             box(0.5, 0.5, 2.2, (mk["x"], mk["y"], 1.1), st)
             box(1.3, 0.3, 0.3, (mk["x"], mk["y"], 1.7), st)
     # houses where the plan has them
-    global RIDGE
+    global RIDGE, SOOT, BOARD
     RIDGE = colour("ridge", (0.1, 0.07, 0.05), 0.8)
+    SOOT = colour("soot", (0.03, 0.025, 0.02), 0.95)  # smoke holes, doorways
+    BOARD = pbr("board", "planks", 0, mult=2.0, tint=(0.42, 0.32, 0.24))
     # each roof kind in several tints and states of wear, so no two neighbours match (as on the references)
     variants = {
         "clay": [pbr(f"roof_clay{i}", "roof_clay", 0, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
@@ -915,8 +1010,8 @@ def build_plan():
                   for i, (t, g, gr) in enumerate([((1.0, 1.0, 1.0), 1.0, 0.7), ((0.85, 0.9, 1.05), 1.1, 0.4),
                                                   ((0.95, 0.88, 0.8), 0.9, 0.8)])],
         # straw, not orange: where it rains the moss grime tones it down; in dry country it bleaches grey-gold
-        "thatch": [pbr(f"thatch{i}", "thatch", 0, mult=2.5, tint=bleached(t), gain=g * (1 - 0.3 * COND["dust"]),
-                       grime=gr) for i, (t, g, gr) in enumerate(
+        "thatch": [pbr(f"thatch{i}", "thatch", 0, mossy=0.25, mult=2.5, tint=bleached(t),
+                       gain=g * (1 - 0.3 * COND["dust"]), grime=gr) for i, (t, g, gr) in enumerate(
             [((0.95, 0.8, 0.55), 1.9, 0.45), ((0.86, 0.76, 0.58), 1.7, 0.6), ((1.0, 0.86, 0.62), 2.1, 0.35)])],
         # wooden shingles: weathered grey-brown boards
         "shingle": [pbr(f"shingle{i}", "planks", 0, mult=3.0, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
@@ -924,7 +1019,7 @@ def build_plan():
         "turf": [grass_material(f"turf{i}", c) for i, c in enumerate([(0.16, 0.2, 0.09), (0.19, 0.22, 0.1)])],
         # packed earth on beams, behind a parapet
         "flat": [pbr(f"roof_flat{i}", "dirt", 0, mult=1.4, tint=t, gain=g, grime=0.3) for i, (t, g) in enumerate(
-            [((1.0, 0.92, 0.8), 1.25), ((0.95, 0.85, 0.72), 1.15), ((1.05, 0.98, 0.88), 1.35)])],
+            [((1.15, 1.08, 0.95), 1.5), ((1.1, 1.02, 0.9), 1.4), ((1.2, 1.14, 1.02), 1.6)])],
     }
 
     class Pick:  # a roof kind, chosen by weight, then one of its variants at random
@@ -948,28 +1043,39 @@ def build_plan():
     # the church's slate kept clean and blue-grey: green moss grime reads as ivy once painted
     church_roof = pbr("church_slate", "roof_slate", 0, tint=(0.85, 0.9, 1.05), gain=1.1, grime=0.25,
                       grime_colour=(0.1, 0.1, 0.11))
+    # the temple as the climate builds it: stone and slate with a spire, a whitewashed hall under a dome, a timber
+    # hall under steep thatch, a stave hall of logs and shingle
+    temple = STYLE["temple"]
+    t_walls = church_stone if temple["walls"] == "stone" else made.setdefault(temple["walls"], wall_kinds[temple["walls"]]())
+    t_roof = church_roof if temple["roof"] == "slate" else variants[temple["roof"]][0]
+    glaze = [colour("dome_glaze", (0.16, 0.36, 0.42), 0.35), colour("dome_gilt", (0.62, 0.48, 0.2), 0.4)]
+    dome_mats = [made.setdefault("limewash", wall_kinds["limewash"]()), colour("dome_clay", (0.62, 0.4, 0.26), 0.8)]
+    kit = terrace_kit(made.setdefault("limewash", wall_kinds["limewash"]())) if STYLE["terrace"] else None
     hk = WINDOW.get("house_kinds") or ["house"] * len(WINDOW["houses"])
     churches = []
     for r, bk in zip(WINDOW["houses"], hk):
-        if bk in ("church", "chapel", "tower"):  # stone and slate, the tower tall with a pyramid roof
+        if bk in ("church", "chapel", "tower"):  # the tower tall with a spire (or a dome)
             ring = r[0]
             xs, ys = [p[0] for p in ring], [p[1] for p in ring]
             w_, h_ = max(xs) - min(xs), max(ys) - min(ys)
             area = abs(sum(xs[i] * ys[i - 1] - xs[i - 1] * ys[i] for i in range(len(xs)))) / 2
             if bk == "tower":
                 cx_, cy_ = sum(xs) / len(xs), sum(ys) / len(ys)
-                me = poly_mesh([ring], 15.0, church_stone, "tower", depth=15.0)
+                me = poly_mesh([ring], 15.0, t_walls, "tower", depth=15.0)
                 e0, e1 = math.dist(ring[0], ring[1]), math.dist(ring[1], ring[2])
-                tilt = math.atan2(ring[1][1] - ring[0][1], ring[1][0] - ring[0][0])  # square to the tower
-                bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=max(e0, e1) * 0.75, depth=5.0,
-                                                location=(cx_, cy_, 17.5), rotation=(0, 0, tilt + math.radians(45)))
-                bpy.context.active_object.data.materials.append(church_roof)
+                if temple["crown"] == "dome":  # a slim tower under a small dome, as southern towers are
+                    dome(cx_, cy_, 15.0, min(e0, e1) * 0.45, glaze[0])
+                else:
+                    tilt = math.atan2(ring[1][1] - ring[0][1], ring[1][0] - ring[0][0])  # square to the tower
+                    bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=max(e0, e1) * 0.75, depth=5.0,
+                                                    location=(cx_, cy_, 17.5), rotation=(0, 0, tilt + math.radians(45)))
+                    bpy.context.active_object.data.materials.append(t_roof if temple["roof"] != "flat" else church_roof)
                 parts, centre = [me], (cx_, cy_)
+            elif temple["roof"] == "flat":  # a flat-roofed hall under a great dome
+                parts, centre = house(ring, variants["flat"][0], t_walls, chimney, flat=True, plain=True)
+                dome(*centre, parts[0]["roof_z"], min(w_, h_) * 0.34, rnd.choice(glaze))
             else:
-                parts, centre = house(ring, church_roof, church_stone, chimney)
-                for q in parts[2:]:
-                    bpy.data.objects.remove(q)  # a church has no chimney
-                parts = parts[:2]
+                parts, centre = house(ring, t_roof, t_walls, chimney, plain=True)
             churches.append(centre)
         elif bk == "barn":  # a barn's roof is never flat
             kind = rnd.choices([p for p in roofs if p.kind != "flat"] or [Pick("clay")],
@@ -977,7 +1083,16 @@ def build_plan():
             parts, centre = house(r[0], rnd.choice(variants[kind]), barn_wood, chimney)
         else:
             kind = rnd.choices(roofs, weights=wts)[0].kind
-            parts, centre = house(r[0], rnd.choice(variants[kind]), rnd.choice(walls), chimney, flat=kind == "flat")
+            wall = rnd.choice(walls)
+            parts, centre = house(r[0], rnd.choice(variants[kind]), wall, chimney, flat=kind == "flat")
+            if kind == "flat":  # a dome on a big house, else a terrace: what the roof is used for
+                xs, ys = [p[0] for p in r[0]], [p[1] for p in r[0]]
+                area = abs(sum(xs[i] * ys[i - 1] - xs[i - 1] * ys[i] for i in range(len(xs)))) / 2
+                if area > STYLE["dome_m2"] and rnd.random() < STYLE["dome"]:
+                    dome(*centre, parts[0]["roof_z"], min(max(xs) - min(xs), max(ys) - min(ys)) * 0.3,
+                         rnd.choice(dome_mats))
+                elif kit and rnd.random() < STYLE["terrace"]:
+                    roof_terrace(r[0], parts[0]["roof_z"], kit)
         ridge_cap(r[0], parts)
         ivy(r[0], 3.0, COND["ivy"] * (1.0 if bk in ("church", "chapel", "tower") else 0.5), seed=len(churches) +
             int(r[0][0][0] * 13), spill=False)

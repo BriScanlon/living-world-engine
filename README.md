@@ -606,7 +606,11 @@ country (deserts, grassland, savanna) there is no moss or ivy, only dust, sun-bl
 rainforests and wetlands there is more green; in the cold north (taiga, tundra) a little moss and no ivy. The climate
 also decides what the houses are built of: whitewashed and mud-brick houses under flat earth roofs and terracotta
 tiles in dry country, thatch, slate and tile over plaster and stone in temperate lands, timber under steep thatch and
-wooden shingle where it pours, and log houses under turf and shingle in the north. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+wooden shingle where it pours, and log houses under turf and shingle in the north; and how they are shaped, after
+the regions fantasy maps draw on: southern cities of flat roofs with rooftop terraces (rugs, pots, striped awnings,
+stair huts), domes on the bigger houses and domed temples; the familiar temperate town of steep gables, chimneys and
+dormers; fen and jungle villages of very steep reed thatch with deep eaves and no chimneys; and northern halls, low
+under turf and shingle, with smoke holes for chimneys, boards crossed over the gables and stave temples. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 

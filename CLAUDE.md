@@ -239,7 +239,10 @@ moss/ivy/weeds and adds `dust` (build.py `parched()` fades grass, tufts and bush
 thatch, grime goes to `DUST`; `prep.drifts` lays sand at house/wall feet and over paving when dry and worn or worse); `condition.buildings(climate)`
 gives the roof mix (town/village weights over clay, slate, thatch, shingle, turf, flat), wall kinds and painter words:
 build.py makes those materials (`flat` = `house(..., flat=True)`, earth roof sunk behind a parapet, no chimney; barns
-never flat) and paint.py adds the words; `build.py` wraps `render.py`'s `pbr` to
+never flat) and paint.py adds the words (and `avoid`); `BUILDINGS[c]["style"]` shapes them: `STYLE` in build.py
+drives `house_rect`/`house` (pitch, eaves, height, chimney or `SOOT` smoke hole, dormers, `crossed` gable boards
+tilted about x), `dome()`, `roof_terrace()` with `terrace_kit()`, and the temple (`walls`, `roof`, `crown`); the first
+part of a house carries `roof_z`. `pbr(..., mossy=)` scales the moss: thatch is 0.25 (greened thatch painted as turf); `build.py` wraps `render.py`'s `pbr` to
 scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
 from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
 boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.
