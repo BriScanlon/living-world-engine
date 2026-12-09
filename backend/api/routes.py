@@ -652,6 +652,34 @@ def vtt_media(path: str):
                     headers={"Cache-Control": "public, max-age=3600"})
 
 
+@router.get("/atlas/footprint/{vtt_map_id}")
+def atlas_footprint(vtt_map_id: str):
+    """A linked map as the globe shows it: soft, ragged edges so it melts into the atlas round it (WebP, alpha)."""
+    from fastapi.responses import Response
+
+    import auth
+    from atlas.footprint import cache_path, feathered
+    from vtt_link import client
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", vtt_map_id):
+        raise HTTPException(400, "Not a map id")
+    path = cache_path(Path(get_settings().atlas_dir).parent, auth.current().name, vtt_map_id)
+    if not path.exists():
+        try:
+            asset = client.get_map(vtt_map_id)
+            src = asset.get("still_path") or (asset.get("media_path") if asset.get("media_type") == "image"
+                                              else asset.get("thumb_path"))
+            if not src:
+                raise HTTPException(404, "That map has no picture")
+            data = feathered(client.media(src).content, vtt_map_id)
+        except client.VTTError as e:
+            raise HTTPException(404, str(e)) from e
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    return Response(path.read_bytes(), media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
 class LinkMapBody(BaseModel):
     vtt_map_id: str
     branch: str = MAIN

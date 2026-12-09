@@ -91,6 +91,8 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
             await report("battlemap", job.get("progress") or 0.0, STAGES.get(stage, stage))
         await report("saving", 0.99, "Saving")
         img = (await cli.get(f"/jobs/{jid}/image", timeout=120)).raise_for_status().content
+        # the same map without title, compass and scale: the still (and so the thumbnail) the atlas lays on its globe
+        clean = (await cli.get(f"/jobs/{jid}/image", params={"clean": "true"}, timeout=120)).content             if job.get("clean", True) else None
 
     if payload.get("geometry_path"):
         from pathlib import Path
@@ -98,14 +100,18 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
     asset_id = flows.new_id()
     dest = settings.maps_dir / f"{asset_id}.jpg"
     dest.write_bytes(img)
+    still = dest
+    if clean and clean.startswith(bytes([0xFF, 0xD8])):  # a JPEG (an older worker answers the furnished map or an error)
+        still = settings.maps_dir / f"{asset_id}-clean.jpg"
+        still.write_bytes(clean)
     cond = job.get("condition") or "kept"
     sq = job.get("squares") or []
     size = f"{sq[0]} x {sq[1]} squares, " if len(sq) == 2 else ""
     tags = list(dict.fromkeys([*(payload.get("tags") or []), "lwe-battlemap", f"condition:{cond}"]))
     asset = flows.register_asset(
-        db, asset_id=asset_id, still=dest, media_file=dest, source="battlemap",
+        db, asset_id=asset_id, still=still, media_file=dest, source="battlemap",
         title=(payload.get("title") or "Battle map")[:80],
-        description=f"Battle map rendered from the town plan ({size}{cond})"
+        description=f"Battle map rendered from the atlas ({size}{cond})"
                     + ("" if job.get("painted") else "; not painted: the painter (ComfyUI) was unreachable"),
         tags=tags)
     db.set_view(asset_id, {"mode": "scale", "pxPerSquare": float(job.get("px_per_square") or 70), "cx": 0.5,

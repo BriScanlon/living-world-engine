@@ -605,6 +605,14 @@ worn), or the DM picks it. `renderer: "auto"` on `POST /api/atlas/local-map` use
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 
+The map carries the atlas on across its edges: the atlas's roads (highways, roads, trails at 8, 6 and 3 m) and
+rivers round the spot go into the plan, up to where the town's own streets take over, so they run exactly where the
+globe draws them. Open country can be rendered too (**✦ Battle map from the atlas**) wherever a road or river runs
+through: its roads, rivers and trees as thick as the biome's (deserts, tundra and snow are still painted from words).
+On the globe a map melts into what's round it: it is drawn from its clean copy (no title or compass) with soft,
+ragged edges (`GET /api/atlas/footprint/{vtt_map_id}`, `atlas/footprint.py`), above any town plan, and its dashed
+outline fades away as you zoom in.
+
 ### 11. Virtual tabletop (`vtt/`)
 
 The tabletop half of the project: a FastAPI + SQLite service with a DM screen and a player table synced over
@@ -689,6 +697,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST · DELETE | `/api/homebrew` · `/api/homebrew/{uid}` | the homebrew library: list (with this world's copies), save `{entry, replace_uid?}`, remove |
 | GET · POST | `/api/homebrew/from-srd/{srd_id}` · `/export` · `/import` · `/copy-to-world` | start from an SRD entry · JSON export/import · copy into the current campaign |
 | GET | `/api/vtt/status` · `/api/vtt/maps` · `/api/vtt/media/{path}` | tabletop link status, its maps, proxied thumbnails |
+| GET | `/api/atlas/footprint/{vtt_map_id}` | a linked map as the globe draws it: its clean still with soft, ragged edges (WebP) |
 | GET · POST | `/api/places/{id}/maps` | maps linked to a place · link one `{vtt_map_id, day, branch, kind, rotation_deg}` |
 | DELETE | `/api/maps/{id}` | unlink (ends the map on that day) |
 | GET · POST | `/api/places/{id}/scene` · `/api/places/{id}/to-table` | preview the DM scene · push map + scene to the VTT (`mark_visited: false` for a preview) |

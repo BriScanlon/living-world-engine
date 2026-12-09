@@ -444,7 +444,9 @@ export default function Atlas({ branches, route }: {
     });
     map.addLayer({
       id: "footprint-line", type: "line", source: "footprints", minzoom: 11,
-      paint: { "line-color": "#f5c77e", "line-width": 1.5, "line-dasharray": [2, 1] },
+      // marks where a map is from afar; gone close in, where the map itself melts into the globe
+      paint: { "line-color": "#f5c77e", "line-width": 1.5, "line-dasharray": [2, 1],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.9, 16.5, 0] },
     });
     map.addSource("villages", { type: "geojson", data: `${location.origin}${api.atlasFile(a.slug, "villages.geojson")}` });
     map.addLayer({
@@ -653,13 +655,16 @@ export default function Atlas({ branches, route }: {
     for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
     footprintIds.current = [];
     for (const f of fps) {
-      if (!f.thumb_path) continue;
+      if (!f.vtt_map_id) continue;
       const sid = `fp-${f.id}`;
       footprintIds.current.push(sid);
-      if (map.getSource(sid)) continue;
-      map.addSource(sid, { type: "image", url: `${location.origin}/api/vtt/media/${f.thumb_path}`,
+      // a town drawn (or redrawn, after its plan is saved again) since goes in just under the outlines too, so it
+      // would cover the maps already there: lift them back over it
+      if (map.getSource(sid)) { if (map.getLayer(sid)) map.moveLayer(sid, "footprint-line"); continue; }
+      // the map with soft, ragged edges (atlas/footprint.py), so it melts into the globe round it
+      map.addSource(sid, { type: "image", url: `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id)}`,
         coordinates: f.corners as [[number, number], [number, number], [number, number], [number, number]] });
-      map.addLayer({ id: sid, type: "raster", source: sid, minzoom: 11, paint: { "raster-opacity": 0.92 } }, "footprint-line");
+      map.addLayer({ id: sid, type: "raster", source: sid, minzoom: 11, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
     }
   }, [state, showSecret]);
 
@@ -1457,6 +1462,19 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
     finally { setBusy(false); }
   };
 
+  // how well kept a map rendered from the atlas looks (left unset: read from the descriptions)
+  const condSelect = (
+    <select className={cx(inputCls, "w-auto py-1 text-xs")} value={cond}
+      onChange={(e) => setCond(e.target.value as Condition | "")}
+      title="How well kept it looks: from the description unless you choose">
+      <option value="">Condition: from its description</option>
+      <option value="pristine">Pristine: clean dressed stone</option>
+      <option value="kept">Kept: lived in</option>
+      <option value="worn">Worn: grime and moss</option>
+      <option value="overgrown">Overgrown: ivy and weeds</option>
+    </select>
+  );
+
   return (
     <>
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2">
@@ -1496,22 +1514,15 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
             {brief.look.settlement.on_globe && (
               <div className="mt-1 space-y-1 border-t border-ink-800 pt-1.5">
                 <p className="text-xs text-ink-300">
-                  Or a battle map of this spot, built from the plan's own streets and houses and painted (a few minutes).
+                  Or a battle map of this spot, built from the plan's own streets and houses (and the atlas's roads up to
+                  them) and painted (a few minutes).
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button variant="primary" disabled={busy} onClick={() => paint(true)}
                     title="Rendered in 3D from the town plan, then painted in the illustrated style">
                     {busy ? <Spinner /> : "✦"} Battle map here
                   </Button>
-                  <select className={cx(inputCls, "w-auto py-1 text-xs")} value={cond}
-                    onChange={(e) => setCond(e.target.value as Condition | "")}
-                    title="How well kept it looks: from the town's description unless you choose">
-                    <option value="">Condition: from its description</option>
-                    <option value="pristine">Pristine: clean dressed stone</option>
-                    <option value="kept">Kept: lived in</option>
-                    <option value="worn">Worn: grime and moss</option>
-                    <option value="overgrown">Overgrown: ivy and weeds</option>
-                  </select>
+                  {condSelect}
                 </div>
               </div>
             )}
@@ -1521,8 +1532,18 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
             <input className={cx(inputCls, "py-1 text-sm")} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
             <textarea className={cx(inputCls, "h-24 resize-y text-xs leading-snug")} maxLength={600} value={text}
               onChange={(e) => setText(e.target.value)} />
+            {brief.look.renderable && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant="primary" disabled={busy} onClick={() => paint(true)}
+                  title="Rendered in 3D from the atlas, its roads and rivers where the globe has them, then painted">
+                  {busy ? <Spinner /> : "✦"} Battle map from the atlas
+                </Button>
+                {condSelect}
+              </div>
+            )}
             <div className="flex items-center gap-1.5">
-              <Button variant="primary" disabled={busy || text.trim().length < 3} onClick={() => paint()}>
+              <Button variant={brief.look.renderable ? "secondary" : "primary"} disabled={busy || text.trim().length < 3}
+                onClick={() => paint()} title="Painted from the description above">
                 {brief.existing ? "Repaint" : "Paint"} on day {brief.day}
               </Button>
               <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
