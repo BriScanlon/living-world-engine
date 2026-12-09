@@ -383,7 +383,8 @@ def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "ma
     """Can a battle map of this spot be rendered from the atlas (a town plan on the globe here, or open country a
     road or river runs through), and is the worker up?"""
     from vtt_link import client
-    w = WorldView(store.all_documents(branch))
+    docs = store.all_documents(branch)
+    w = WorldView(docs, WorldView(docs).max_day())  # look() needs a day (recent events)
     folder = _atlas_dir(w)
     if not _spot_plan(folder, look(w, folder, lon, lat), lon, lat):
         return False
@@ -404,7 +405,7 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     from vtt_link.session import map_brief
     info = brief(store, lon, lat, branch, day)
     s = info["look"].get("settlement")
-    w = WorldView(store.all_documents(branch))
+    w = WorldView(store.all_documents(branch), info["day"])
     folder = _atlas_dir(w)
     plan = _spot_plan(folder, info["look"], lon, lat)
     if not plan:
