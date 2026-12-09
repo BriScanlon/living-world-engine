@@ -100,7 +100,7 @@ SDXL out of VRAM and make tiles take minutes. Stop it, or give ComfyUI a card of
 | GET | `/health` | Blender found, assets there, ComfyUI reachable, queue length, `px_per_square`, the conditions |
 | POST | `/jobs` | `{plan, land?, at, size, condition?, description?, title?, subtitle?, mode: day\|evening, paint, seed}` -> a job |
 | GET | `/jobs/{id}` | `status` (queued, running, done, error), `stage` (prep, render, paint, furnish), `progress`, `condition`, `kind`, `squares`, `painted`, `px_per_square` |
-| GET | `/jobs/{id}/image` | the finished map (JPEG) |
+| GET | `/jobs/{id}/image` | the finished map (JPEG); `?clean=true`: without title, compass and scale (the atlas lays that one on the globe) |
 
 `plan` is GeoJSON: a generator's export (Watabou's City Generator "Export as JSON" or the engine's own `citygen`:
 features keyed by `id`, metres) or a plan as the engine lays it on the globe (`layer` on every feature, lon/lat round

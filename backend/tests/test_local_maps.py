@@ -149,9 +149,6 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     folder = _atlas_dir(WorldView(world.all_documents("main")))
     assert not brief(world, *spot)["look"]["settlement"]["on_globe"]
     monkeypatch.setattr(client, "battlemap_health", lambda: {"ok": True})
-    assert not plan_renderable(world, *spot)  # no plan on the globe yet: painted as before
-    with pytest.raises(ValueError):
-        render_here(world, *spot)
 
     plan = {"type": "FeatureCollection", "properties": {"anchor": [lon, lat]}, "features": [
         {"type": "Feature", "properties": {"layer": "buildings"},
@@ -172,7 +169,9 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert not plan_renderable(world, *spot)  # the worker is down: painted instead
 
     out = render_here(world, *spot, day=10, name="Market Corner", condition="worn")
-    assert out["renderer"] == "plan" and sent["plan"] == plan
+    assert out["renderer"] == "plan"
+    assert sent["plan"]["features"][:len(plan["features"])] == plan["features"]  # the town's own, then the atlas's
+    assert all(f["properties"]["layer"] in ("roads", "rivers") for f in sent["plan"]["features"][len(plan["features"]):])
     assert sent["at"] == f"lonlat:{spot[0]},{spot[1]}" and sent["condition"] == "worn"
     assert sent["subtitle"] == "Greywater" and sent["title"] == "Market Corner"
     assert f"lwe:{out['place']}" in sent["tags"]

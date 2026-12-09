@@ -205,6 +205,8 @@ def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: 
         seen["settlement"]["plan"] = settlement_plan(w, seen["settlement"])
         # a battle map can be rendered from its streets once the plan is on the globe
         seen["settlement"]["on_globe"] = globe_plan(_atlas_dir(w), seen["settlement"]) is not None
+    # rendered from the atlas (a town plan, or a road or river through open country), roads lined up with the globe's
+    seen["renderable"] = _spot_plan(_atlas_dir(w), seen, lon, lat) is not None
     return {"name": existing["name"] if existing else name, "description": text, "day": w.day, "look": seen,
             "existing": existing["@id"] if existing else None}
 
@@ -285,12 +287,105 @@ def globe_plan(atlas_dir: Path, settlement: dict[str, Any] | None) -> Path | Non
     return p if p.exists() else None
 
 
+# atlas roads by kind as the battle map draws them (metres wide), and rivers; sea routes aren't drawn
+ROAD_WIDTH_M = {"highways": 8.0, "roads": 6.0, "trails": 3.0}
+RIVER_WIDTH_M = 10.0
+# trees a hectare on a map of open country, by Azgaar biome; biomes not listed (deserts, tundra, glacier, sea) have
+# ground the renderer can't draw yet (it lays grass), so their spots are painted from words instead
+TREES_PER_HA = {3: 12, 4: 5, 5: 120, 6: 220, 7: 300, 8: 260, 9: 220, 12: 18}
+REACH_DEG = 0.004  # how far round the spot atlas roads and rivers are taken (~400 m: well past a map's edge)
+
+
+def atlas_ways(folder: Path, lon: float, lat: float, avoid=None) -> list[dict[str, Any]]:
+    """The atlas's roads and rivers round the spot, as plan features (``layer``, ``width``) in lon/lat, so the battle
+    map's roads run where the globe's do and meet them at its edges. ``avoid`` (lon/lat): a town's built-up area,
+    where its own streets take over."""
+    from shapely.geometry import box, mapping
+    near = box(lon - REACH_DEG * 1.5, lat - REACH_DEG, lon + REACH_DEG * 1.5, lat + REACH_DEG)
+    out = []
+    for layer, width in (("roads", None), ("rivers", RIVER_WIDTH_M)):
+        for props, g, _ in _features(folder, layer):
+            group = props.get("group")
+            if layer == "roads" and group not in ROAD_WIDTH_M:
+                continue  # sea routes
+            if not g.intersects(near):
+                continue
+            part = g.intersection(near)
+            if avoid is not None:
+                part = part.difference(avoid)
+            if part.is_empty or part.geom_type not in ("LineString", "MultiLineString"):
+                continue
+            out.append({"type": "Feature", "geometry": mapping(part), "properties": {
+                "layer": layer, "width": width or ROAD_WIDTH_M[group], "atlas": group or layer}})
+    return out
+
+
+def _built_up(plan: dict[str, Any]):
+    """A town plan's built-up area (lon/lat), with a street's width round it."""
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+    parts = [shape(f["geometry"]) for f in plan.get("features", [])
+             if (f.get("properties") or {}).get("layer") in ("buildings", "districts", "walls", "squares")
+             and f.get("geometry")]
+    return unary_union(parts).buffer(0.00015) if parts else None
+
+
+def wild_plan(folder: Path, lon: float, lat: float, biome: int | None) -> dict[str, Any] | None:
+    """A plan of open country round the spot, from the atlas: its roads and rivers, and trees as thick as the
+    biome's. None where the renderer can't draw the ground (deserts, snow) or nothing passes through to line up."""
+    from shapely.geometry import Point, shape
+    from shapely.ops import unary_union
+    if biome not in TREES_PER_HA:
+        return None
+    ways = atlas_ways(folder, lon, lat)
+    if not ways:
+        return None
+    k = 111_320 * math.cos(math.radians(lat))
+    span = 120.0  # metres either side of the spot: trees well past the map's edge
+    busy = unary_union([shape(f["geometry"]).buffer((f["properties"]["width"] / 2 + 2.5) / k) for f in ways])
+    rng = random.Random(f"wild:{round(lon, 5)},{round(lat, 5)}")
+    trees = []
+    for _ in range(int(TREES_PER_HA[biome] * (2 * span) ** 2 / 10_000)):
+        p = Point(lon + rng.uniform(-span, span) / k, lat + rng.uniform(-span, span) / 110_574)
+        if not busy.contains(p):
+            trees.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [p.x, p.y]},
+                          "properties": {"layer": "trees"}})
+    return {"type": "FeatureCollection", "properties": {"anchor": [lon, lat]}, "features": ways + trees}
+
+
+def _land_near(folder: Path, lon: float, lat: float) -> dict[str, Any] | None:
+    """The atlas's land round the spot (GeoJSON Feature, lon/lat), so its sea is sea on the map."""
+    from shapely.geometry import box, mapping
+
+    from atlas.travel import land
+    ground = land(folder)
+    ground = getattr(ground, "context", ground)  # travel.land is prepared (for fast tests); clip the shape itself
+    if ground is None:
+        return None
+    near = ground.intersection(box(lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015))
+    return None if near.is_empty else {"type": "Feature", "geometry": mapping(near)}
+
+
+def _spot_plan(folder: Path, look_: dict[str, Any], lon: float, lat: float) -> dict[str, Any] | None:
+    """What the renderer builds a map of this spot from: the town's plan on the globe with the atlas's roads up to
+    it, or open country from the atlas; None if neither can be had here."""
+    path = globe_plan(folder, look_.get("settlement"))
+    if path:
+        plan = json.loads(path.read_text("utf-8"))
+        plan["features"] = plan.get("features", []) + atlas_ways(folder, lon, lat, avoid=_built_up(plan))
+        return plan
+    if look_.get("on_land"):
+        return wild_plan(folder, lon, lat, (look_.get("biome") or {}).get("index"))
+    return None
+
+
 def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "main") -> bool:
-    """Can a battle map of this spot be rendered from a town plan: one on the globe here, and a worker that's up?"""
+    """Can a battle map of this spot be rendered from the atlas (a town plan on the globe here, or open country a
+    road or river runs through), and is the worker up?"""
     from vtt_link import client
     w = WorldView(store.all_documents(branch))
     folder = _atlas_dir(w)
-    if not globe_plan(folder, settlement_at(w, folder, lon, lat)):
+    if not _spot_plan(folder, look(w, folder, lon, lat), lon, lat):
         return False
     try:
         return bool(client.battlemap_health().get("ok"))
@@ -301,33 +396,26 @@ def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "ma
 def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main", day: int | None = None,
                 name: str | None = None, description: str | None = None, condition: str | None = None,
                 size: str = "40x28", push: bool = False) -> dict[str, Any]:
-    """A battle map of this spot rendered from the town's own plan (streets, houses, walls where they are on the
-    globe) by the VTT's battle-map worker; poll the job with ``vtt_link.session.collect``. How worn the place looks
-    comes from ``condition``, else from the town's and the spot's descriptions. ValueError: no plan here."""
-    from shapely.geometry import box, mapping
-
-    from atlas.travel import land
+    """A battle map of this spot rendered from the atlas by the VTT's battle-map worker: the town's own plan
+    (streets, houses, walls where they are on the globe) or open country, with the atlas's roads and rivers where
+    the globe has them, so they carry on across the map's edges. Poll the job with ``vtt_link.session.collect``.
+    How worn the place looks comes from ``condition``, else from the descriptions. ValueError: nothing to build."""
     from vtt_link import client
     from vtt_link.session import map_brief
     info = brief(store, lon, lat, branch, day)
     s = info["look"].get("settlement")
     w = WorldView(store.all_documents(branch))
     folder = _atlas_dir(w)
-    path = globe_plan(folder, s)
-    if not path:
-        raise ValueError("No town plan on the globe here: save the town's plan first")
+    plan = _spot_plan(folder, info["look"], lon, lat)
+    if not plan:
+        raise ValueError("Nothing here to build a battle map from: no town plan on the globe, and no road or river "
+                         "through open country")
     place_id = _spot_place(store, info, lon, lat, branch, name, description)
     mb = map_brief(store, place_id, branch, info["day"])
-    town = w.get(s["id"]) or {}
+    town = (w.get(s["id"]) if s and s.get("id") else None) or {}
     words = " ".join(t for t in (town.get("description"), mb["description"]) if t)
-    ground = land(folder)
-    ground = getattr(ground, "context", ground)  # travel.land is prepared (for fast tests); clip the shape itself
-    near = None
-    if ground is not None:  # the coast round the spot, so the sea is sea
-        near = ground.intersection(box(lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015))
+    sub = s["name"] if s else (info["look"].get("province") or {}).get("name")
     job = client.render_battlemap(
-        json.loads(path.read_text("utf-8")), at=f"lonlat:{lon},{lat}",
-        land=None if near is None or near.is_empty else {"type": "Feature", "geometry": mapping(near)},
-        description=words, condition=condition, title=name or info["name"], subtitle=s["name"],
-        tags=mb["tags"], size=size, push=push)
+        plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
+        title=name or info["name"], subtitle=sub, tags=mb["tags"], size=size, push=push)
     return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}

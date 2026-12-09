@@ -120,15 +120,18 @@ def status(jid: str) -> dict[str, Any]:
 
 
 @app.get("/jobs/{jid}/image", dependencies=[Depends(_check_key)])
-def image(jid: str) -> FileResponse:
+def image(jid: str, clean: bool = False) -> FileResponse:
+    """The finished map; ``clean``: without the title, compass and scale (for the atlas, where it lies on the
+    globe)."""
     job = JOBS.get(jid)
     if not job or job["status"] != "done":
         raise HTTPException(404, "No finished map for that job")
-    return FileResponse(job["image"], media_type="image/jpeg", filename=f"battlemap-{jid}.jpg")
+    path = job["clean"] if clean else job["image"]
+    return FileResponse(path, media_type="image/jpeg", filename=f"battlemap-{jid}{'-clean' if clean else ''}.jpg")
 
 
 def _public(job: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in job.items() if k not in ("req", "image")}
+    return {k: v for k, v in job.items() if k not in ("req", "image", "clean")}
 
 
 def _sweep() -> None:
@@ -182,15 +185,17 @@ def run_job(jid: str) -> None:
         paint.paint(str(graded), str(out), window=str(d / "window.json"), comfy_url=COMFY_URL,
                     progress=lambda done, total: _set(jid, progress=round(0.3 + 0.65 * done / total, 3)))
         final, painted = out, True
+    from PIL import Image
+    clean = d / "clean.jpg"
+    Image.open(final).convert("RGB").save(clean, quality=92)
     if req.title:
         _set(jid, stage="furnish", progress=0.97)
         furnished = d / "furnished.png"
         furnish(str(final), str(furnished), title=req.title, sub=req.subtitle or "", px_per_square=PX_PER_SQUARE)
         final = furnished
     jpg = d / "map.jpg"
-    from PIL import Image
     Image.open(final).convert("RGB").save(jpg, quality=92)
-    _set(jid, status="done", stage="done", progress=1.0, painted=painted, image=str(jpg))
+    _set(jid, status="done", stage="done", progress=1.0, painted=painted, image=str(jpg), clean=str(clean))
 
 
 def _loop() -> None:

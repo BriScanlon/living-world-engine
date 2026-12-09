@@ -673,6 +673,9 @@ export interface LocalBrief {
   existing: string | null;
   look: {
     lon: number; lat: number; on_land: boolean; nearest?: { name: string; km: number; direction: string };
+    /** a battle map can be rendered from the atlas here (a town plan on the globe, or a road or river through open
+     * country), its roads lined up with the globe's */
+    renderable?: boolean;
     /** A town, city or village under the spot: its plan is the local map, rather than a painting */
     settlement?: { id: string | null; name: string; kind: string; km: number; plan: TownPlan | null;
       /** its plan is laid on the globe: a battle map can be rendered from its streets */

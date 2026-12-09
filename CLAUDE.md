@@ -236,6 +236,13 @@ drawn (the table draws its own). Condition words live in `condition.WORDS`; `bui
 scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
 from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
 boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.
+`local._spot_plan`: the town's globe plan + `atlas_ways` (atlas roads by `group` -> `ROAD_WIDTH_M`, rivers
+`RIVER_WIDTH_M`, sea routes skipped, clipped to `REACH_DEG` and off `_built_up`), else `wild_plan` (open country:
+needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` tells the panel. The worker keeps a
+`clean` copy (before `furnish`), the VTT stores it as the asset's still (so the thumbnail too), and the globe draws
+`/api/atlas/footprint/{id}` (`atlas/footprint.py`: alpha feathered with seeded noise, cached per user under
+`<atlas_dir>/../footprints/`, bump `VERSION` when the look changes). Footprint layers are moved back under
+`footprint-line` on every redraw: a town plan redrawn after a save is inserted there too and hid them.
 
 ## Map Studio (VTT, epic #76; phases #77-#84)
 

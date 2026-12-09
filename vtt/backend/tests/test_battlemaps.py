@@ -31,6 +31,7 @@ class FakeWorker:
         self.painted = painted
         self.jobs: dict[str, dict] = {}
         self.polls = 0
+        self.clean_asked = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -47,6 +48,7 @@ class FakeWorker:
                                              "painted": self.painted, "condition": "worn", "px_per_square": 70,
                                              "squares": [40, 28]})
         if path == "/jobs/j1/image":
+            self.clean_asked = self.clean_asked or request.url.params.get("clean") == "true"
             buf = io.BytesIO()
             Image.new("RGB", (2800, 1960), (120, 110, 90)).save(buf, "JPEG")
             return httpx.Response(200, content=buf.getvalue(), headers={"content-type": "image/jpeg"})
@@ -98,6 +100,7 @@ def test_a_plan_becomes_a_map_at_true_scale(worker):
         assert sent["plan"] == PLAN and sent["at"] == "gate" and sent["description"] == "an old harbour"
         asset = client.get(f"/api/maps/{job['result_asset_id']}").json()
         assert asset["source"] == "battlemap"
+        assert worker.clean_asked and asset["still_path"].endswith("-clean.jpg")  # the atlas gets the clean one
         assert {"lwe-place:x", "lwe-battlemap", "condition:worn"} <= set(asset["tags"])
         view = client.get(f"/api/maps/{job['result_asset_id']}/view").json()
         assert view["pxPerSquare"] == 70 and view["metresPerPx"] == round(1.524 / 70, 6)
