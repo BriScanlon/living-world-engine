@@ -611,7 +611,16 @@ wooden shingle where it pours, and log houses under turf and shingle in the nort
 the regions fantasy maps draw on: southern cities of flat roofs with rooftop terraces (rugs, pots, striped awnings,
 stair huts), domes on the bigger houses and domed temples; the familiar temperate town of steep gables, chimneys and
 dormers; fen and jungle villages of very steep reed thatch with deep eaves and no chimneys; and northern halls, low
-under turf and shingle, with smoke holes for chimneys, boards crossed over the gables and stave temples. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+under turf and shingle, with smoke holes for chimneys, boards crossed over the gables and stave temples. Who builds
+changes it again: a description naming a people (dwarven, elven, high elf, halfling, orc, lizardfolk, gnomish, a
+necropolis, a wizards' city) brings that people's own materials and shapes whatever the climate (basalt halls stepped up
+under stone slabs with glowing forge chimneys; round houses of bark and living leaves; marble and glazed tile with
+slender turrets; burrows under grassy mounds with round doors; hide tents and scrap shacks; reed huts on stilts;
+verdigris copper, round towers and brass pipes; black mausoleums under lead; glowing crystal spires); the town's culture
+type (naval from a port, else highland, river, lake, nomadic or hunting from what the DM wrote) shifts the mix
+(weatherboard, stone slabs, reed and stilts, felt yurts, log cabins under bark); and the plan's district names make a
+quarter rich (dressed stone, tile, metal) or poor (straw, hide, scrap), with a hovel poorer and a mansion richer than its
+street. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 

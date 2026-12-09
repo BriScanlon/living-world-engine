@@ -14,6 +14,11 @@ TEXTURES = {
     "cobbles": "cobblestone_floor_04", "flagstone": "stone_tiles_02", "planks": "brown_planks_05",
     "dirt": "brown_mud_dry", "grass": "sparse_grass", "roof_clay": "clay_roof_tiles_02", "roof_slate": "grey_roof_tiles",
     "brick": "castle_brick_07", "stone_wall": "rustic_stone_wall", "thatch": "thatch_roof_angled", "sand": "coast_sand_01",
+    # regional and fantasy building materials (condition.MATERIALS)
+    "reed": "reed_roof_04", "stone_slates": "roof_slates_02", "bark": "pine_bark", "log_wall": "wood_trunk_wall",
+    "weatherboard": "weathered_plank_siding", "basalt": "volcanic_rock_tiles", "granite": "granite_wall",
+    "marble": "marble_tiles", "copper": "green_metal_rust", "leather": "brown_leather", "felt": "leather_white",
+    "sandstone": "large_sandstone_blocks", "scrap": "rusty_metal_sheet", "plaster_wall": "plastered_wall_02",
 }
 MODELS = ["wooden_crate_01", "wooden_crate_02", "wine_barrel_01", "wooden_barrels_01", "barrel_03", "wicker_basket_01",
           "wooden_bucket_01", "painted_wooden_bench", "wooden_stool_01", "wooden_lantern_01", "treasure_chest",

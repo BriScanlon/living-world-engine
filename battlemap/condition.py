@@ -12,6 +12,11 @@ What people build with follows the climate too: in hot dry country whitewashed h
 under flat roofs and domes; in warm Mediterranean lands whitewash under terracotta tiles; in temperate lands the familiar mix of thatch, slate and tile
 over plaster and stone; where it pours, timber houses under steep thatch and wooden shingle; in the cold north log
 houses under turf and shingle.
+
+Who builds changes it again: a ``people`` (dwarves, elves, halflings, orcs...: PEOPLES) brings its own materials and
+shapes, whatever the climate; a ``culture`` (the atlas's culture types: naval, highland, river, lake, nomadic, hunting:
+CULTURES) shifts the climate's mix towards what it lives by; and the ``district`` (rich, ordinary, poor: DISTRICTS)
+decides who can afford the best of it.
 """
 import re
 
@@ -90,6 +95,172 @@ BUILDINGS = {
              "say": "log longhouses, grass covered turf roofs, wooden shingle roofs, smoke holes, grey slate roofs"},
 }
 
+# every roof and wall kind there is, and which are the dear ones (dressed stone, tile, metal) and the cheap ones (straw,
+# earth, hide, scrap): a rich quarter builds with the first, a poor one with the second. Flat kinds are laid behind a
+# parapet.
+ROOF_KINDS = {"clay", "slate", "thatch", "shingle", "turf", "flat", "reed", "stoneslate", "bark", "leaf", "copper",
+              "glazed", "marble", "basalt", "lead", "hide", "felt", "scrap"}
+WALL_KINDS = {"plaster", "stone", "limewash", "mudbrick", "timber", "logs", "halftimber", "weatherboard", "granite",
+              "basalt", "marble", "sandstone", "bark", "hide", "felt", "scrap", "brick", "wattle"}
+FLAT_ROOFS = {"flat", "basalt"}
+DEAR = {"slate", "clay", "copper", "glazed", "marble", "stoneslate", "lead",
+        "stone", "limewash", "granite", "basalt", "sandstone", "halftimber", "brick"}
+CHEAP = {"thatch", "reed", "turf", "shingle", "flat", "bark", "leaf", "hide", "felt", "scrap",
+         "timber", "mudbrick", "logs", "weatherboard", "wattle"}
+SHAPES = {"house", "round", "tent", "mound", "tree"}
+# what a style has when it doesn't say: ``shapes`` (house: walls and a roof; round: a round house under a cone; tent:
+# a yurt or a ridge tent; mound: a burrow dug into a grassy bank, its round door and windows in a stone front, a
+# fenced garden and a path before it; tree: round huts on a platform round a great tree's trunk) by weight, and the
+# chances of ``stilts`` (the house
+# raised on posts over a deck), ``tiers`` (a second, smaller storey stepped up on a flat roof), a ``turret`` (a round
+# tower at a corner under a slender cone; ``crystal``: a glowing crystal spire), ``pipes`` (brass pipes and a tank on
+# the roof) and a ``forge`` (a broad stone chimney, embers glowing at its mouth); ``bones`` (bone spikes round a
+# tent or hut, trophies), ``compound`` (a low wall round a tomb, gravestones inside it); ``tent_sides`` (5: tents of
+# hides on five sides round a centre pole; 0: round); whether streets are ``paved`` (else earth lanes and yards, as a
+# village has) and with what (``paving``: cobbles, basalt slabs, marble); ``walkways`` (plank walks between stilt
+# decks and rope bridges between tree platforms); ``pools`` (a reflecting pool in each square); ``runes`` (a glowing
+# rune circle in each square)
+STYLE_DEFAULTS = {"shapes": {"house": 1}, "stilts": 0.0, "tiers": 0.0, "turret": 0.0, "crystal": False, "pipes": 0.0,
+                  "forge": 0.0, "bones": 0.0, "compound": 0.0, "tent_sides": 0, "paved": True, "paving": "cobbles",
+                  "walkways": False, "pools": False, "runes": False}
+_PLAIN = {"chimney": 0.0, "smoke_hole": 0.0, "dormers": 0.0, "crossed": 0.0, "dome": 0.0, "dome_m2": 0,
+          "terrace": 0.0}
+
+# fantasy peoples: their own roofs, walls, shapes and words, laid over the climate's (whose wear still applies)
+PEOPLES = {
+    "dwarf": {"town": {"basalt": 4, "stoneslate": 4, "copper": 1}, "village": {"stoneslate": 5, "turf": 3, "basalt": 2},
+              "walls": ["granite", "granite", "basalt"],
+              "style": {**_PLAIN, "pitch": (16, 24), "eaves": 0.2, "height": (3.0, 4.6), "chimney": 0.5, "tiers": 0.6,
+                        "forge": 0.35, "paving": "basalt",
+                        "temple": {"walls": "granite", "roof": "basalt", "crown": "tiers"}},
+              "say": "dwarven stronghold, massive dark granite and basalt block buildings, heavy stone slab roofs, "
+                     "stepped stone halls, geometric rune carvings, glowing forge chimneys, brass fittings",
+              "avoid": "thatch, timber houses, flowers"},
+    "wood_elf": {"town": {"bark": 4, "leaf": 3, "thatch": 1}, "village": {"leaf": 4, "bark": 4},
+                 "walls": ["timber", "bark"],
+                 "style": {**_PLAIN, "pitch": (48, 62), "eaves": 0.8, "height": (3.4, 5.0),
+                           "shapes": {"tree": 6, "round": 3, "house": 1}, "turret": 0.1, "paved": False,
+                           "walkways": True, "temple": {"walls": "bark", "roof": "leaf", "crown": "spire"}},
+                 "say": "elven forest village built among giant living trees, round houses on wooden platforms "
+                        "around the trunks, rope and vine bridges between the trees, bark shingle and leaf roofs, "
+                        "curving organic shapes, flowering vines, hanging lanterns, forest floor paths",
+                 "avoid": "stone castle, square blocks, slate"},
+    "high_elf": {"town": {"glazed": 4, "copper": 2, "marble": 2}, "village": {"glazed": 3, "copper": 2, "slate": 2},
+                 "walls": ["marble", "marble", "limewash"],
+                 "style": {**_PLAIN, "pitch": (52, 66), "eaves": 0.3, "height": (5.0, 8.0),
+                           "shapes": {"house": 6, "round": 4}, "turret": 0.45, "paving": "marble", "pools": True,
+                           "temple": {"walls": "marble", "roof": "copper", "crown": "dome"}},
+                 "say": "elegant high elven city, white stone marbled with silver, slender towers, blue-green glazed "
+                        "roof tiles, verdigris copper domes, reflecting pools and water channels, hanging gardens, "
+                        "pale marble paving",
+                 "avoid": "thatch, mud, shacks"},
+    "halfling": {"town": {"turf": 6, "thatch": 3, "clay": 1}, "village": {"turf": 8, "thatch": 2},
+                 "walls": ["plaster", "brick"],
+                 "style": {**_PLAIN, "pitch": (34, 44), "eaves": 0.4, "height": (2.4, 3.2), "chimney": 0.8,
+                           "shapes": {"mound": 8, "house": 2}, "paved": False,
+                           "temple": {"walls": "plaster", "roof": "thatch", "crown": "none"}},
+                 "say": "halfling village of burrows dug into grassy banks, round painted doors and round windows "
+                        "set in stone fronts, chimney pots poking out of the turf, fenced flower and vegetable "
+                        "gardens, gravel paths, earth lanes, a few long low thatched cottages",
+                 "avoid": "towers, castles, cobblestones, paved streets"},
+    "orc": {"town": {"hide": 4, "scrap": 3, "shingle": 2, "thatch": 1}, "village": {"hide": 6, "scrap": 2, "thatch": 2},
+            "walls": ["logs", "timber", "scrap"],
+            "style": {**_PLAIN, "pitch": (24, 38), "eaves": 0.3, "height": (2.6, 4.0), "smoke_hole": 0.6,
+                      "crossed": 0.4, "shapes": {"tent": 6, "house": 4}, "tent_sides": 5, "bones": 0.5,
+                      "paved": False,
+                      "temple": {"walls": "logs", "roof": "hide", "crown": "none"}},
+            "say": "crude orc war camp, five sided hide tents on centre poles, rough scrap timber shacks, rusted "
+                   "iron sheet roofs, bone trophies and sharpened stakes, spiked barricades, trampled mud",
+            "avoid": "neat, tidy, flowers, glass windows"},
+    "lizardfolk": {"town": {"reed": 7, "thatch": 2, "bark": 1}, "village": {"reed": 8, "thatch": 2},
+                   "walls": ["timber", "wattle"],
+                   "style": {**_PLAIN, "pitch": (50, 62), "eaves": 0.9, "height": (2.8, 4.0), "smoke_hole": 0.3,
+                             "shapes": {"round": 6, "house": 4}, "stilts": 0.9, "paved": False,
+                             "walkways": True,
+                             "temple": {"walls": "timber", "roof": "reed", "crown": "none"}},
+                   "say": "lizardfolk swamp village, round huts of woven reed and mud on stilts, mossy reed roofs, "
+                          "raised wooden walkways between the huts, bones and skulls, mangrove roots, murky water",
+                   "avoid": "stone buildings, slate, tiles"},
+    "gnome": {"town": {"copper": 4, "glazed": 3, "clay": 3}, "village": {"clay": 4, "copper": 3, "thatch": 2},
+              "walls": ["halftimber", "plaster", "brick"],
+              "style": {**_PLAIN, "pitch": (46, 60), "eaves": 0.4, "height": (3.4, 5.4), "chimney": 0.5,
+                        "dormers": 0.3, "shapes": {"house": 5, "round": 3, "mound": 2}, "turret": 0.3,
+                        "pipes": 0.5,
+                        "temple": {"walls": "brick", "roof": "copper", "crown": "dome"}},
+              "say": "whimsical gnomish town, verdigris copper roofs, colourful glazed tiles, little round tinker "
+                     "towers, burrows in grassy banks, brass pipes and clockwork, gears, bright painted shutters",
+              "avoid": "grim, ruins, thatch"},
+    "necropolis": {"town": {"lead": 5, "basalt": 4, "stoneslate": 1},
+                   "village": {"lead": 4, "basalt": 4, "stoneslate": 2},
+                   "walls": ["basalt", "granite"],
+                   "style": {**_PLAIN, "pitch": (30, 44), "eaves": 0.15, "height": (3.0, 5.0), "dome": 0.5,
+                             "dome_m2": 30, "tiers": 0.3, "compound": 0.7, "paved": False,
+                             "temple": {"walls": "basalt", "roof": "lead", "crown": "spire"}},
+                   "say": "grim necropolis, tombs inside walled family compounds, domed black basalt mausoleums, "
+                          "dull lead roofs, rows of gravestones, narrow dusty lanes, obelisks, dead grass",
+                   "avoid": "flowers, bright colours, gardens, market stalls"},
+    "arcane": {"town": {"glazed": 3, "slate": 3, "marble": 2}, "village": {"slate": 4, "glazed": 3},
+               "walls": ["marble", "limewash", "stone"],
+               "style": {**_PLAIN, "pitch": (50, 64), "eaves": 0.3, "height": (5.0, 8.0), "chimney": 0.2,
+                         "dormers": 0.2, "shapes": {"house": 6, "round": 4}, "turret": 0.6, "crystal": True,
+                         "paving": "marble", "runes": True,
+                         "temple": {"walls": "marble", "roof": "glazed", "crown": "dome"}},
+               "say": "arcane wizard city of pale stone, tall pointed towers, glowing blue crystal spires, glowing "
+                      "rune circles inlaid in the paving, luminous glyphs",
+               "avoid": "thatch, shacks, mud"},
+}
+
+# the atlas's culture types: what a people lives by shifts the climate's mix (``add`` roof weights, ``scale`` them,
+# more ``walls``, more of some ``shapes``, a ``style`` change) and adds its words
+CULTURES = {
+    "generic": {},
+    "naval": {"add": {"shingle": 2}, "walls": ["weatherboard", "weatherboard"],
+              "say": "harbour town, tarred weatherboard houses, net sheds, boathouses"},
+    "highland": {"add": {"stoneslate": 5}, "scale": {"thatch": 0.3, "clay": 0.5}, "walls": ["stone", "granite"],
+                 "style": {"height": (3.2, 5.0)}, "say": "highland stone houses under heavy stone slab roofs"},
+    "river": {"add": {"reed": 3}, "walls": ["timber", "wattle"], "style": {"stilts": 0.25},
+              "say": "riverside town, reed thatch, timber houses, some on stilts"},
+    "lake": {"add": {"reed": 4}, "walls": ["timber"], "style": {"stilts": 0.4},
+             "say": "lakeside town, reed thatched houses on stilts over the shallows, jetties"},
+    "nomadic": {"add": {"felt": 6, "hide": 3}, "shapes": {"tent": 8}, "walls": ["felt"], "style": {"paved": False},
+                "say": "nomad camp, round felt yurts and hide tents round a few mud brick buildings, horse lines"},
+    "hunting": {"add": {"bark": 3, "shingle": 2}, "scale": {"clay": 0.4, "slate": 0.4}, "walls": ["logs", "logs"],
+                "say": "hunters' settlement, log cabins under bark and shingle roofs, hides stretched to dry, "
+                       "antlers over doors"},
+}
+
+# who can afford what: how much likelier (or less) the dear and the cheap kinds are, and the painter's words
+DISTRICTS = {
+    "rich": {"dear": 3.0, "cheap": 0.25, "say": "wealthy quarter, fine dressed stone townhouses, large houses"},
+    "ordinary": {"dear": 1.0, "cheap": 1.0, "say": ""},
+    "poor": {"dear": 0.2, "cheap": 3.0, "say": "poor quarter, cramped shacks, patched roofs, mud"},
+}
+# district names (from the plan) that point to a rich or a poor quarter; the rest are ordinary
+DISTRICT_WORDS = {
+    "rich": r"castle|citadel|palace|noble|\bhigh|king|queen|crown|temple|cathedral|upper|garden|gold|merchant",
+    "poor": r"slum|shant|mire|marsh|\bmud|\brat|\blow|poor|beggar|tanner|warren|outer|ditch|\brag",
+}
+
+# words in a description that point to a people (the first that matches wins; none: the climate's own folk)
+PEOPLE_WORDS = {
+    "necropolis": r"necropol|city of the dead|tomb city|mausole|undead",
+    "arcane": r"arcane|wizard|mage|magus|sorcer|academy of magic",
+    "dwarf": r"dwar(f|v)",
+    "high_elf": r"high[- ]elf|high[- ]elv|sun[- ]elf|moon[- ]elf",
+    "wood_elf": r"wood[- ]elf|wood[- ]elv|sylvan|\belf|\belv",
+    "halfling": r"halfling|hobbit|burrow",
+    "gnome": r"gnom",
+    "orc": r"\borc|goblin|hobgoblin|\bogre|war ?camp",
+    "lizardfolk": r"lizard|bullywug|kobold|swamp folk",
+}
+
+
+def people_from(text: str | None) -> str | None:
+    """The people a place's description points to (None for none)."""
+    t = (text or "").lower()
+    return next((p for p, w in PEOPLE_WORDS.items() if re.search(w, t)), None)
+
+
 # words in a description that point to a level (first match from the ends inwards wins; "kept" when nothing matches)
 WORDS = {
     "overgrown": r"overgrown|abandon|ruin|forgotten|derelict|crumbl|\bivy\b|\bwild\b|neglect|deserted|decay|"
@@ -109,9 +280,48 @@ def from_text(text: str | None) -> str:
     return "kept"
 
 
-def buildings(climate: str | None) -> dict:
-    """What houses are built of in this climate (temperate when it isn't given or known)."""
-    return BUILDINGS.get(climate or "temperate", BUILDINGS["temperate"])
+def buildings(climate: str | None, people: str | None = None, culture: str | None = None) -> dict:
+    """What houses are built of in this climate (temperate when it isn't given or known), by this people (their own
+    materials and shapes, over the climate's) and culture type (shifting the mix)."""
+    base = BUILDINGS.get(climate or "temperate", BUILDINGS["temperate"])
+    pe, cu = PEOPLES.get(people or ""), CULTURES.get(culture or "")
+    if not pe and not cu:
+        return base
+    b = {**base, **({k: pe[k] for k in ("town", "village", "walls", "say", "avoid") if k in pe} if pe else {})}
+    b["style"] = {**STYLE_DEFAULTS, **base["style"], **(pe["style"] if pe else {})}
+    if cu:
+        for mix in ("town", "village"):
+            m = {k: w * cu.get("scale", {}).get(k, 1.0) for k, w in b[mix].items()}
+            for k, w in cu.get("add", {}).items():
+                m[k] = m.get(k, 0) + w
+            b[mix] = m
+        b["walls"] = b["walls"] + cu.get("walls", [])
+        shapes = dict(b["style"]["shapes"])
+        for k, w in cu.get("shapes", {}).items():
+            shapes[k] = shapes.get(k, 0) + w
+        b["style"] = {**b["style"], **cu.get("style", {}), "shapes": shapes}
+        b["say"] = ", ".join(t for t in (cu.get("say"), b.get("say")) if t)
+    return b
+
+
+def style(b: dict) -> dict:
+    """A buildings' style with every key there (STYLE_DEFAULTS for what it doesn't say)."""
+    return {**STYLE_DEFAULTS, **b["style"]}
+
+
+def district_of(name: str | None) -> str:
+    """The quarter a plan's district name points to: rich, poor, else ordinary."""
+    t = (name or "").lower()
+    for d in ("rich", "poor"):
+        if t and re.search(DISTRICT_WORDS[d], t):
+            return d
+    return "ordinary"
+
+
+def afford(weights: dict, district: str | None) -> dict:
+    """Roof or wall weights as a district can afford them: dear kinds likelier in a rich one, cheap in a poor one."""
+    d = DISTRICTS.get(district or "ordinary", DISTRICTS["ordinary"])
+    return {k: w * (d["dear"] if k in DEAR else d["cheap"] if k in CHEAP else 1.0) for k, w in weights.items()}
 
 
 def get(level: str | None, climate: str | None = None) -> dict:
