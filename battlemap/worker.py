@@ -59,7 +59,7 @@ class JobRequest(BaseModel):
     at: str = Field(default="market", max_length=80)
     size: str = Field(default="40x28", pattern=r"^\d{1,3}x\d{1,3}$")
     condition: str | None = None               # pristine | kept | worn | overgrown; None: from the description
-    climate: str | None = None                 # dry | temperate | wet (from the biome): what neglect looks like there
+    climate: str | None = None                 # dry | temperate | wet | cold (from the biome): wear and building materials
     description: str | None = Field(default=None, max_length=4000)
     title: str | None = Field(default=None, max_length=80)
     subtitle: str | None = Field(default=None, max_length=120)

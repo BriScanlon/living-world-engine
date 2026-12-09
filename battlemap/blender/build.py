@@ -158,13 +158,14 @@ def house_rect(ring, roof_mat, wall_mat, chimney_mat):
     return parts, (mx, my)
 
 
-def house(ring, roof_mat, wall_mat, chimney_mat):
-    if len(ring) == 4:
+def house(ring, roof_mat, wall_mat, chimney_mat, flat=False):
+    """Walls up the plan's footprint, then a hipped roof: the top inset towards the middle and lifted (a rectangle
+    gets a gabled one). ``flat``: a flat roof sunk behind a low parapet, as dry country builds."""
+    if len(ring) == 4 and not flat:
         return house_rect(ring, roof_mat, wall_mat, chimney_mat)
-    """Walls up the plan's footprint, then a hipped roof: the top inset towards the middle and lifted."""
     me = bpy.data.meshes.new("house")
     bm = bmesh.new()
-    height = rnd.uniform(4.8, 8.0)
+    height = rnd.uniform(3.6, 5.5) if flat else rnd.uniform(4.8, 8.0)
     vs = [bm.verts.new((x, y, 0)) for x, y in ring]
     face = bm.faces.new(vs)
     if face.normal.z < 0:
@@ -175,11 +176,16 @@ def house(ring, roof_mat, wall_mat, chimney_mat):
     top = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMFace)][0]
     xs, ys = [v.co.x for v in top.verts], [v.co.y for v in top.verts]
     span = min(max(xs) - min(xs), max(ys) - min(ys))
-    ins = bmesh.ops.inset_region(bm, faces=[top], thickness=max(0.5, span * 0.42), use_even_offset=True)
-    inner = top
-    rise = max(1.2, span * 0.42 * math.tan(math.radians(rnd.uniform(33, 42))))
-    bmesh.ops.translate(bm, vec=(0, 0, rise), verts=list(inner.verts))
-    roof_faces = {inner} | set(ins["faces"])
+    if flat:  # the parapet is wall, the roof inside it sunk a little
+        bmesh.ops.inset_region(bm, faces=[top], thickness=0.35, use_even_offset=True)
+        bmesh.ops.translate(bm, vec=(0, 0, -0.3), verts=list(top.verts))
+        roof_faces, rise = {top}, 0.0
+    else:
+        ins = bmesh.ops.inset_region(bm, faces=[top], thickness=max(0.5, span * 0.42), use_even_offset=True)
+        inner = top
+        rise = max(1.2, span * 0.42 * math.tan(math.radians(rnd.uniform(33, 42))))
+        bmesh.ops.translate(bm, vec=(0, 0, rise), verts=list(inner.verts))
+        roof_faces = {inner} | set(ins["faces"])
     bm.to_mesh(me)
     o = bpy.data.objects.new("house", me)
     bpy.context.scene.collection.objects.link(o)
@@ -191,7 +197,7 @@ def house(ring, roof_mat, wall_mat, chimney_mat):
     bm.free()
     parts = [o]
     cx, cy = sum(x for x, _ in ring) / len(ring), sum(y for _, y in ring) / len(ring)
-    if rnd.random() < 0.7:
+    if not flat and rnd.random() < 0.7:
         parts.append(box(0.55, 0.55, rise + 1.4, (cx + rnd.uniform(-1, 1), cy + rnd.uniform(-1, 1), height + (rise + 1.4) / 2), chimney_mat))
     return parts, (cx, cy)
 
@@ -912,14 +918,30 @@ def build_plan():
         "thatch": [pbr(f"thatch{i}", "thatch", 0, mult=2.5, tint=bleached(t), gain=g * (1 - 0.3 * COND["dust"]),
                        grime=gr) for i, (t, g, gr) in enumerate(
             [((0.95, 0.8, 0.55), 1.9, 0.45), ((0.86, 0.76, 0.58), 1.7, 0.6), ((1.0, 0.86, 0.62), 2.1, 0.35)])],
+        # wooden shingles: weathered grey-brown boards
+        "shingle": [pbr(f"shingle{i}", "planks", 0, mult=3.0, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
+            [((0.55, 0.47, 0.4), 1.0, 0.5), ((0.62, 0.56, 0.5), 1.05, 0.4), ((0.48, 0.4, 0.33), 0.95, 0.6)])],
+        "turf": [grass_material(f"turf{i}", c) for i, c in enumerate([(0.16, 0.2, 0.09), (0.19, 0.22, 0.1)])],
+        # packed earth on beams, behind a parapet
+        "flat": [pbr(f"roof_flat{i}", "dirt", 0, mult=1.4, tint=t, gain=g, grime=0.3) for i, (t, g) in enumerate(
+            [((1.0, 0.92, 0.8), 1.25), ((0.95, 0.85, 0.72), 1.15), ((1.05, 0.98, 0.88), 1.35)])],
     }
 
     class Pick:  # a roof kind, chosen by weight, then one of its variants at random
         def __init__(self, kind):
             self.kind = kind
 
-    roofs = [Pick("clay"), Pick("slate"), Pick("thatch")]
-    walls = [colour("plaster", (0.62, 0.55, 0.45), 0.9), pbr("stone", "stone_wall", 0)]
+    built = condition.buildings(WINDOW.get("climate"))  # what houses are built of here
+    mix = built["village" if WINDOW.get("kind") == "village" else "town"]
+    roofs, wts = [Pick(k) for k in mix], list(mix.values())
+    wall_kinds = {"plaster": lambda: colour("plaster", (0.62, 0.55, 0.45), 0.9),
+                  "stone": lambda: pbr("stone", "stone_wall", 0, tint=bleached((1.0, 1.0, 1.0))),
+                  "limewash": lambda: colour("limewash", (0.8, 0.76, 0.68), 0.9),
+                  "mudbrick": lambda: pbr("mudbrick", "brick", 0, tint=(0.95, 0.75, 0.55), gain=0.9),
+                  "timber": lambda: pbr("timber", "planks", 0, mult=2.0, tint=(0.5, 0.38, 0.27)),
+                  "logs": lambda: pbr("logs", "planks", 0, mult=1.2, tint=(0.45, 0.34, 0.25), gain=0.9)}
+    made = {}
+    walls = [made.setdefault(k, wall_kinds[k]()) for k in built["walls"]]
     fronts = []
     church_stone = pbr("church_stone", "stone_wall", 0, mult=0.8, tint=(0.92, 0.9, 0.85), gain=1.1, grime=0.4)
     barn_wood = pbr("barn_wood", "planks", 0, mult=2.0, tint=(0.55, 0.42, 0.3))
@@ -949,12 +971,13 @@ def build_plan():
                     bpy.data.objects.remove(q)  # a church has no chimney
                 parts = parts[:2]
             churches.append(centre)
-        elif bk == "barn":
-            parts, centre = house(r[0], rnd.choice(variants["thatch"] + variants["slate"]), barn_wood, chimney)
+        elif bk == "barn":  # a barn's roof is never flat
+            kind = rnd.choices([p for p in roofs if p.kind != "flat"] or [Pick("clay")],
+                               weights=[w for p, w in zip(roofs, wts) if p.kind != "flat"] or [1])[0].kind
+            parts, centre = house(r[0], rnd.choice(variants[kind]), barn_wood, chimney)
         else:
-            wts = [2, 1, 7] if WINDOW.get("kind") == "village" else [5, 3, 2]  # villages are mostly thatch
             kind = rnd.choices(roofs, weights=wts)[0].kind
-            parts, centre = house(r[0], rnd.choice(variants[kind]), rnd.choice(walls), chimney)
+            parts, centre = house(r[0], rnd.choice(variants[kind]), rnd.choice(walls), chimney, flat=kind == "flat")
         ridge_cap(r[0], parts)
         ivy(r[0], 3.0, COND["ivy"] * (1.0 if bk in ("church", "chapel", "tower") else 0.5), seed=len(churches) +
             int(r[0][0][0] * 13), spill=False)

@@ -78,4 +78,5 @@ def test_the_climate_comes_from_the_biome():
     assert climate_of({"biome": {"index": 4, "name": "Grassland"}}) == "dry"
     assert climate_of({"biome": {"index": 8, "name": "Temperate rainforest"}}) == "wet"
     assert climate_of({"biome": {"index": 6, "name": "Temperate deciduous forest"}}) == "temperate"
+    assert climate_of({"biome": {"index": 9, "name": "Taiga"}}) == climate_of({"biome": {"index": 10}}) == "cold"
     assert climate_of({}) == "temperate"  # out at sea, or no biome known

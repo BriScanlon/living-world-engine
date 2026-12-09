@@ -153,3 +153,24 @@ def test_the_worker_key_is_checked(monkeypatch):
         assert client.get("/jobs/x").status_code == 401
         assert client.get("/jobs/x", headers={"X-Battlemap-Key": "s3cret"}).status_code == 404
         assert client.get("/health").status_code == 200
+
+
+ROOFS = {"clay", "slate", "thatch", "shingle", "turf", "flat"}
+WALLS = {"plaster", "stone", "limewash", "mudbrick", "timber", "logs"}
+
+
+@pytest.mark.parametrize("climate", list(condition.CLIMATES))
+def test_every_climate_says_what_its_houses_are_built_of(climate):
+    b = condition.buildings(climate)
+    assert set(b["town"]) <= ROOFS and set(b["village"]) <= ROOFS and set(b["walls"]) <= WALLS
+    assert all(w > 0 for w in [*b["town"].values(), *b["village"].values()]) and b["walls"]
+    assert condition.buildings(None) == condition.buildings("nonsense") == condition.BUILDINGS["temperate"]
+
+
+def test_houses_follow_the_climate():
+    dry, wet, cold = (condition.buildings(c) for c in ("dry", "wet", "cold"))
+    assert "flat" in dry["town"] and not dry["town"].get("thatch")          # little straw in dry country
+    assert "flat" not in wet["town"] and wet["village"]["thatch"] > 0       # steep thatch where it pours
+    assert "turf" in cold["village"] and "logs" in cold["walls"]
+    for level in condition.LEVELS:  # no ivy in the north: not in the words either
+        assert "ivy" not in condition.get(level, "cold")["say"] and condition.get(level, "cold")["ivy"] == 0

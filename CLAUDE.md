@@ -62,7 +62,7 @@ vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table s
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
             frontend/src/{table/TablePage.tsx, dm/*.tsx panels, components/*Layer|Canvas, lib/sync.ts (WS state)}
 battlemap/  the battle-map worker (own service, not in compose: needs Blender + ComfyUI on a GPU PC): worker.py (FastAPI
-            job queue), prep.py (plan -> window JSON), condition.py (pristine/kept/worn/overgrown from words; dry/temperate/wet climates),
+            job queue), prep.py (plan -> window JSON), condition.py (pristine/kept/worn/overgrown from words; dry/temperate/wet/cold climates; BUILDINGS),
             blender/build.py (exec-chains scene3.py -> scene.py -> render.py), paint.py (ComfyUI tile painter),
             grade.py, furnish.py, scripts/ (fetch_assets.py, setup_comfyui.ps1/.sh), workflows/paint_tile_api.json
 scripts/    seed_demo_world.py, import_azgaar.py, build_srd_catalogue.py, llm_smoke.py (each LLM call once),
@@ -236,7 +236,10 @@ drawn (the table draws its own). Condition words live in `condition.WORDS`, read
 town's description, a non-spot place's, the request's: a spot's generated brief says "these wilds");
 `local.climate_of` maps the biome to `climate` (`CLIMATE_OF_BIOME`) and `condition.get(level, climate)` scales
 moss/ivy/weeds and adds `dust` (build.py `parched()` fades grass, tufts and bushes to straw, `bleached()` greys the
-thatch, grime goes to `DUST`; `prep.drifts` lays sand at house/wall feet and over paving when dry and worn or worse); `build.py` wraps `render.py`'s `pbr` to
+thatch, grime goes to `DUST`; `prep.drifts` lays sand at house/wall feet and over paving when dry and worn or worse); `condition.buildings(climate)`
+gives the roof mix (town/village weights over clay, slate, thatch, shingle, turf, flat), wall kinds and painter words:
+build.py makes those materials (`flat` = `house(..., flat=True)`, earth roof sunk behind a parapet, no chimney; barns
+never flat) and paint.py adds the words; `build.py` wraps `render.py`'s `pbr` to
 scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
 from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
 boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.

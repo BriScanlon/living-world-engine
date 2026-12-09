@@ -297,13 +297,14 @@ RIVER_WIDTH_M = 10.0
 # ground the renderer can't draw yet (it lays grass), so their spots are painted from words instead
 TREES_PER_HA = {3: 12, 4: 5, 5: 120, 6: 220, 7: 300, 8: 260, 9: 220, 12: 18}
 REACH_DEG = 0.004  # how far round the spot atlas roads and rivers are taken (~400 m: well past a map's edge)
-# what neglect looks like by Azgaar biome: no moss or ivy where it hardly rains (deserts, steppe, savanna, the frozen
-# wastes), more of it in rainforests and fens; anything else is temperate
-CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "dry", 10: "dry", 11: "dry", 7: "wet", 8: "wet", 12: "wet"}
+# the battle map's climate by Azgaar biome: what neglect looks like and what houses are built of (dry: deserts, steppe,
+# savanna; wet: rainforests and fens; cold: taiga, tundra, glacier); anything else is temperate
+CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "dry", 7: "wet", 8: "wet", 12: "wet", 9: "cold", 10: "cold",
+                    11: "cold"}
 
 
 def climate_of(look_: dict[str, Any]) -> str:
-    """The battle map's climate (dry, temperate or wet) from the biome underfoot."""
+    """The battle map's climate (dry, temperate, wet or cold) from the biome underfoot."""
     return CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
 
 
