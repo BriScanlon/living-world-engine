@@ -155,9 +155,11 @@ def run(a) -> None:
             nots.append("ivy on roof, moss covered roof, green roof")
         if wj.get("fields"):
             bits.append("ploughed fields, hedgerows")
-        built = condition.buildings(wj.get("climate"))["say"]  # what the houses are built of here
-        if built:
-            bits.append(built)
+        built = condition.buildings(wj.get("climate"))  # what the houses are built of here
+        if built["say"]:
+            bits.append(built["say"])
+        if built.get("avoid"):
+            nots.append(built["avoid"])
         cond = condition.get(wj.get("condition"), wj.get("climate"))  # how well kept, and what neglect looks like there
         if cond["say"]:
             bits.append(cond["say"])

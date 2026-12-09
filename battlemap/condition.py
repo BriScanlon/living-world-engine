@@ -46,19 +46,39 @@ CLIMATES = {
 
 # what houses are built of, by climate: roof kinds by weight (a town's and a village's), wall kinds (picked evenly)
 # and what the painter is told. Roof kinds: clay (tiles), slate, thatch, shingle (wood), turf, flat (earth behind a
-# parapet); wall kinds: plaster, stone, limewash, mudbrick, timber, logs
+# parapet); wall kinds: plaster, stone, limewash, mudbrick, timber, logs. ``style``: how they are shaped, after the
+# regions fantasy maps draw from (southern desert cities, the familiar temperate town, fen and jungle villages, the
+# Norse-like north): roof ``pitch`` (degrees), ``eaves`` (m), wall ``height`` (m), chances of a ``chimney``, a
+# ``smoke_hole`` (a dark hole at the ridge where there is no chimney), ``dormers``, ``crossed`` gable boards, a
+# ``dome`` on a big flat-roofed house (over ``dome_m2``), a ``terrace`` (rugs, pots, an awning, a stair hut on a flat
+# roof), and the ``temple``: its walls, roof and ``crown`` (dome, spire or none); ``avoid``: what the painter must not
+# make of them
 BUILDINGS = {
     "dry": {"town": {"clay": 6, "flat": 5}, "village": {"flat": 6, "clay": 2, "thatch": 1},
             "walls": ["limewash", "limewash", "mudbrick", "stone"],
-            "say": "whitewashed and mud brick houses, flat earthen roofs, terracotta clay tile roofs"},
+            "style": {"pitch": (18, 26), "eaves": 0.25, "height": (3.6, 6.0), "chimney": 0.1, "smoke_hole": 0.0,
+                      "dormers": 0.0, "crossed": 0.0, "dome": 0.4, "dome_m2": 60, "terrace": 0.7,
+                      "temple": {"walls": "limewash", "roof": "flat", "crown": "dome"}},
+            "say": "whitewashed and mud brick houses, flat earthen roofs, terracotta clay tile roofs, domed roofs, rooftop terraces with rugs and striped awnings"},
     "temperate": {"town": {"clay": 5, "slate": 3, "thatch": 2}, "village": {"clay": 2, "slate": 1, "thatch": 7},
-                  "walls": ["plaster", "stone"], "say": ""},
+                  "walls": ["plaster", "stone"],
+                  "style": {"pitch": (33, 42), "eaves": 0.4, "height": (4.8, 7.5), "chimney": 0.7, "smoke_hole": 0.0,
+                            "dormers": 0.3, "crossed": 0.0, "dome": 0.0, "dome_m2": 0, "terrace": 0.0,
+                            "temple": {"walls": "stone", "roof": "slate", "crown": "spire"}},
+                  "say": ""},
     "wet": {"town": {"thatch": 4, "shingle": 4, "clay": 2}, "village": {"thatch": 7, "shingle": 3},
             "walls": ["timber", "timber", "plaster"],
-            "say": "timber houses, steep thatched roofs, wooden shingle roofs"},
+            "style": {"pitch": (48, 58), "eaves": 1.0, "height": (4.0, 6.0), "chimney": 0.0, "smoke_hole": 0.0,
+                      "dormers": 0.0, "crossed": 0.0, "dome": 0.0, "dome_m2": 0, "terrace": 0.0,
+                      "temple": {"walls": "timber", "roof": "thatch", "crown": "none"}},
+            "say": "timber houses, steep dark brown reed thatched roofs with deep overhanging eaves, wooden shingle roofs",
+            "avoid": "grass on roofs, grass covered roofs, green roofs, meadow on roofs"},
     "cold": {"town": {"slate": 4, "shingle": 4, "turf": 2}, "village": {"turf": 5, "shingle": 4, "slate": 1},
              "walls": ["logs", "logs", "stone"],
-             "say": "log houses, grass covered turf roofs, wooden shingle roofs, grey slate roofs"},
+             "style": {"pitch": (38, 50), "eaves": 0.5, "height": (3.2, 4.6), "chimney": 0.15, "smoke_hole": 0.8,
+                       "dormers": 0.0, "crossed": 0.6, "dome": 0.0, "dome_m2": 0, "terrace": 0.0,
+                       "temple": {"walls": "logs", "roof": "shingle", "crown": "spire"}},
+             "say": "log longhouses, grass covered turf roofs, wooden shingle roofs, smoke holes, grey slate roofs"},
 }
 
 # words in a description that point to a level (first match from the ends inwards wins; "kept" when nothing matches)
