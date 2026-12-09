@@ -75,8 +75,11 @@ def test_the_globe_picture_fades_out_raggedly_at_its_edges():
 def test_the_climate_comes_from_the_biome():
     from atlas.local import climate_of
     assert climate_of({"biome": {"index": 2, "name": "Cold desert"}}) == "dry"
-    assert climate_of({"biome": {"index": 4, "name": "Grassland"}}) == "dry"
+    assert climate_of({"biome": {"index": 1, "name": "Hot desert"}}) == "dry"
+    assert climate_of({"biome": {"index": 4, "name": "Grassland"}}) == "warm"
     assert climate_of({"biome": {"index": 8, "name": "Temperate rainforest"}}) == "wet"
-    assert climate_of({"biome": {"index": 6, "name": "Temperate deciduous forest"}}) == "temperate"
+    assert climate_of({"biome": {"index": 6, "name": "Temperate deciduous forest"}, "lat": 52.0}) == "temperate"
+    assert climate_of({"biome": {"index": 6}, "lat": -30.0}) == climate_of({"biome": {"index": 6}, "lat": 0.0}) == "warm"
+    assert climate_of({"biome": {"index": 6}}) == "temperate"  # no latitude known
     assert climate_of({"biome": {"index": 9, "name": "Taiga"}}) == climate_of({"biome": {"index": 10}}) == "cold"
     assert climate_of({}) == "temperate"  # out at sea, or no biome known

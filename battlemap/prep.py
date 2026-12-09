@@ -2,7 +2,7 @@
 
     python -m battlemap.prep <plan.json> <out.json> [--at market|docks|gate|centre|X,Y|lonlat:LON,LAT]
         [--size 40x28] [--land land.geojson] [--condition pristine|kept|worn|overgrown] [--describe "..."]
-        [--climate dry|temperate|wet]
+        [--climate dry|warm|temperate|wet|cold]
 
 A plan is a Watabou City Generator export (features keyed by ``id``: earth, water, fields, greens, squares,
 buildings, roads, walls, planks, districts; metres, x east, y north), our own city or village generator's output

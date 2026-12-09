@@ -1017,9 +1017,10 @@ def build_plan():
         "shingle": [pbr(f"shingle{i}", "planks", 0, mult=3.0, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
             [((0.55, 0.47, 0.4), 1.0, 0.5), ((0.62, 0.56, 0.5), 1.05, 0.4), ((0.48, 0.4, 0.33), 0.95, 0.6)])],
         "turf": [grass_material(f"turf{i}", c) for i, c in enumerate([(0.16, 0.2, 0.09), (0.19, 0.22, 0.1)])],
-        # packed earth on beams, behind a parapet
-        "flat": [pbr(f"roof_flat{i}", "dirt", 0, mult=1.4, tint=t, gain=g, grime=0.3) for i, (t, g) in enumerate(
-            [((1.15, 1.08, 0.95), 1.5), ((1.1, 1.02, 0.9), 1.4), ((1.2, 1.14, 1.02), 1.6)])],
+        # behind a parapet: mostly whitewashed over the earth (white throws back the sun), some bare packed earth
+        "flat": [colour("roof_white0", (0.9, 0.88, 0.83), 0.9), colour("roof_white1", (0.86, 0.83, 0.77), 0.9),
+                 *[pbr(f"roof_flat{i}", "dirt", 0, mult=1.4, tint=t, gain=g, grime=0.3) for i, (t, g) in enumerate(
+                     [((1.15, 1.08, 0.95), 1.5)])]],
     }
 
     class Pick:  # a roof kind, chosen by weight, then one of its variants at random
@@ -1031,7 +1032,7 @@ def build_plan():
     roofs, wts = [Pick(k) for k in mix], list(mix.values())
     wall_kinds = {"plaster": lambda: colour("plaster", (0.62, 0.55, 0.45), 0.9),
                   "stone": lambda: pbr("stone", "stone_wall", 0, tint=bleached((1.0, 1.0, 1.0))),
-                  "limewash": lambda: colour("limewash", (0.8, 0.76, 0.68), 0.9),
+                  "limewash": lambda: colour("limewash", (0.9, 0.88, 0.83), 0.9),
                   "mudbrick": lambda: pbr("mudbrick", "brick", 0, tint=(0.95, 0.75, 0.55), gain=0.9),
                   "timber": lambda: pbr("timber", "planks", 0, mult=2.0, tint=(0.5, 0.38, 0.27)),
                   "logs": lambda: pbr("logs", "planks", 0, mult=1.2, tint=(0.45, 0.34, 0.25), gain=0.9)}
