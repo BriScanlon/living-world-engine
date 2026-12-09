@@ -58,7 +58,8 @@ def maps_for(store: GraphStore, place_id: str, branch: str = "main", day: int | 
 
 
 def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str = "main", day: int = 0,
-             kind: str = "battle", rotation_deg: float = 0.0, replace: bool = True) -> dict[str, Any]:
+             kind: str = "battle", rotation_deg: float = 0.0, replace: bool = True,
+             anchor: tuple[float, float] | None = None) -> dict[str, Any]:
     """Attach a VTT map to a place from ``day``. With ``replace`` the place's current map of the same kind (a battle
     map, a town plan) ends that day. Only battle maps get the AI painting's scale when the VTT doesn't know one: a
     town plan's scale is its own, so it gets no footprint on the globe unless the VTT has been told it."""
@@ -75,7 +76,7 @@ def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str =
         mpp = None
     if not mpp and asset.get("width") and kind == "battle":
         mpp = AI_MAP_FEET_ACROSS * 0.3048 / asset["width"]
-    xy = _coords(w, place_id) or (None, None)
+    xy = anchor or _coords(w, place_id) or (None, None)  # where the map's centre is: given, or the place's
     docs = []
     if replace:
         for m in w.of_type("Map"):

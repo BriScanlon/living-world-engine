@@ -22,7 +22,8 @@ from graph.store import GraphStore
 from graph.world import WorldView
 from srd import catalogue as srd
 
-NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 0.5, "outskirts": 2.0,
+NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 0.5, "same_map": 0.03,
+           "outskirts": 2.0,
            "village": 0.4, "hamlet": 0.25}
 SETTLEMENTS = ("capital", "city", "town", "village", "hamlet")
 
@@ -193,14 +194,16 @@ def _atlas_dir(w: WorldView) -> Path:
     return atlas_path(max(atlases, key=lambda d: d.get("imported_at") or "")["uid"])
 
 
-def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: int | None = None) -> dict[str, Any]:
+def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: int | None = None,
+          same_km: float = NEAR_KM["same_spot"]) -> dict[str, Any]:
+    """The spot described from the world round it; ``existing``: a local-map place within ``same_km``."""
     from srd import homebrew
     docs = store.all_documents(branch)
     w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
     with srd.homebrew(homebrew.overlay_entries(store)):  # the DM's own fauna for the biome too
         seen = look(w, _atlas_dir(w), lon, lat)
     name, text = describe(seen)
-    existing = _existing_spot(w, lon, lat)
+    existing = _existing_spot(w, lon, lat, same_km)
     if seen.get("settlement"):  # a town or village here: its plan, rather than a painting
         seen["settlement"]["plan"] = settlement_plan(w, seen["settlement"])
         # a battle map can be rendered from its streets once the plan is on the globe
@@ -244,10 +247,10 @@ def plan_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main"
     return {"place": place_id, "name": s["name"], **save_town_plan(store, place_id, branch, info["day"], push=push)}
 
 
-def _existing_spot(w: WorldView, lon: float, lat: float) -> dict[str, Any] | None:
+def _existing_spot(w: WorldView, lon: float, lat: float, km: float = NEAR_KM["same_spot"]) -> dict[str, Any] | None:
     for l in w.of_type("Location"):
         if "local-map" in (l.get("tags") or []) and l.get("lon") is not None \
-                and haversine_km((lon, lat), (l["lon"], l["lat"])) <= NEAR_KM["same_spot"]:
+                and haversine_km((lon, lat), (l["lon"], l["lat"])) <= km:
             return l
     return None
 
@@ -403,7 +406,8 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     How worn the place looks comes from ``condition``, else from the descriptions. ValueError: nothing to build."""
     from vtt_link import client
     from vtt_link.session import map_brief
-    info = brief(store, lon, lat, branch, day)
+    # street-level maps are ~60 m across: one a street away is another place, not this one again
+    info = brief(store, lon, lat, branch, day, same_km=NEAR_KM["same_map"])
     s = info["look"].get("settlement")
     w = WorldView(store.all_documents(branch), info["day"])
     folder = _atlas_dir(w)
@@ -418,5 +422,6 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     sub = s["name"] if s else (info["look"].get("province") or {}).get("name")
     job = client.render_battlemap(
         plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
-        title=name or info["name"], subtitle=sub, tags=mb["tags"], size=size, push=push)
+        title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
+        push=push)
     return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}
