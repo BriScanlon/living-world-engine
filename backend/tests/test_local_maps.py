@@ -177,3 +177,13 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert f"lwe:{out['place']}" in sent["tags"]
     linked = collect(world, out["job"])["linked"]
     assert linked["place"] == out["place"]
+
+    # the map lies on the globe exactly where it was rendered (not on its place's point)
+    from graph.world import WorldView
+    m = next(d for d in WorldView(world.all_documents("main"), 10).of_type("Map") if d["vtt_map_id"] == "map-bm")
+    assert (m["anchor_lon"], m["anchor_lat"]) == pytest.approx(spot)
+    # a street or two away (~200 m) is another place, so the first map isn't replaced
+    other = render_here(world, spot[0], spot[1] + 0.0018, day=10)
+    assert other["place"] != out["place"]
+    again = render_here(world, spot[0] + 0.0001, spot[1], day=10)  # ~8 m off: the same spot again
+    assert again["place"] == out["place"]

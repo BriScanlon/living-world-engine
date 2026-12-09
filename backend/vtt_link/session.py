@@ -112,7 +112,13 @@ def _collect(store: GraphStore, job_id: str) -> dict[str, Any]:
         out["linked"] = {"map": existing["@id"], "place": place_id, "day": existing.get("in_world_start")}
         return out
     kind = _tag(tags, "lwe-kind:") or "battle"
-    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day, kind=kind)
+    at = _tag(tags, "lwe-at:")  # a map rendered from the atlas: centred exactly here, not on its place's point
+    try:
+        anchor = tuple(float(v) for v in at.split(",")) if at else None
+    except ValueError:
+        anchor = None
+    linked = link_map(store, place_id, job["result_asset_id"], branch=branch, day=day, kind=kind,
+                      anchor=anchor if anchor and len(anchor) == 2 else None)
     out["linked"] = {**linked, "day": day}
     if kind == "town":
         out["globe"] = plan_on_globe(store, place_id, branch)
