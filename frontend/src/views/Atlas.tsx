@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
@@ -1388,6 +1388,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
   const [status, setStatus] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cond, setCond] = useState<Condition | "">("");
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -1429,13 +1430,15 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
     finally { setBusy(false); }
   };
 
-  const paint = async () => {
+  // `fromPlan`: rendered from the town's own streets (Blender + the painter) rather than painted from the words
+  const paint = async (fromPlan = false) => {
     if (!brief || !confirmWrite("Painting the map")) return;
     setErr(null); setBusy(true);
     try {
       const r = await api.paintLocal({ lon: brief.look.lon, lat: brief.look.lat, branch, day,
-        name: name !== brief.name ? name : undefined, description: text !== brief.description ? text : undefined });
-      setBrief(null); setStatus("Queued on the tabletop…");
+        name: name !== brief.name ? name : undefined, description: text !== brief.description ? text : undefined,
+        renderer: fromPlan ? "plan" : "paint", condition: fromPlan && cond ? cond : null });
+      setBrief(null); setStatus(fromPlan ? "Queued: rendering from the town plan…" : "Queued on the tabletop…");
       for (;;) {
         await new Promise((res) => setTimeout(res, 2000));
         if (!alive.current) return;
@@ -1490,6 +1493,28 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
               <Button variant="secondary" disabled={busy} onClick={() => savePlan(false)}>Save to library</Button>
               <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
             </div>
+            {brief.look.settlement.on_globe && (
+              <div className="mt-1 space-y-1 border-t border-ink-800 pt-1.5">
+                <p className="text-xs text-ink-300">
+                  Or a battle map of this spot, built from the plan's own streets and houses and painted (a few minutes).
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant="primary" disabled={busy} onClick={() => paint(true)}
+                    title="Rendered in 3D from the town plan, then painted in the illustrated style">
+                    {busy ? <Spinner /> : "✦"} Battle map here
+                  </Button>
+                  <select className={cx(inputCls, "w-auto py-1 text-xs")} value={cond}
+                    onChange={(e) => setCond(e.target.value as Condition | "")}
+                    title="How well kept it looks: from the town's description unless you choose">
+                    <option value="">Condition: from its description</option>
+                    <option value="pristine">Pristine: clean dressed stone</option>
+                    <option value="kept">Kept: lived in</option>
+                    <option value="worn">Worn: grime and moss</option>
+                    <option value="overgrown">Overgrown: ivy and weeds</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -1497,7 +1522,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
             <textarea className={cx(inputCls, "h-24 resize-y text-xs leading-snug")} maxLength={600} value={text}
               onChange={(e) => setText(e.target.value)} />
             <div className="flex items-center gap-1.5">
-              <Button variant="primary" disabled={busy || text.trim().length < 3} onClick={paint}>
+              <Button variant="primary" disabled={busy || text.trim().length < 3} onClick={() => paint()}>
                 {brief.existing ? "Repaint" : "Paint"} on day {brief.day}
               </Button>
               <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>

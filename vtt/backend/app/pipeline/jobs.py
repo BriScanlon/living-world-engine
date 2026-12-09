@@ -23,6 +23,7 @@ STAGE_LABELS = {
     "painting": "Painting Asset Pack",
     "starting": "Opening the Generator",  # town plans (pipeline/plans.py)
     "drawing": "Drawing the Plan",
+    "battlemap": "Rendering Battle Map",  # pipeline/battlemaps.py
     "saving": "Saving",
     "done": "Done",
     "error": "Failed",
@@ -122,6 +123,9 @@ class JobManager:
             from . import plans
             asset = await plans.save_plan(self.db, url=p["url"], title=p.get("title") or "Town plan",
                                           tags=p.get("tags") or None, report=report, legend=p.get("legend"))
+        elif job["kind"] == "battlemap":  # rendered from a town plan by the battle-map worker
+            from . import battlemaps
+            asset = await battlemaps.render(self.db, p, report)
         elif job["kind"] == "animate":
             asset = await flows.animate_image(
                 self.db, image_path=Path(p["path"]), report=report, source=p.get("source", "inbox"),

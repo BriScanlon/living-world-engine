@@ -57,6 +57,9 @@ class Settings:
     # Map Studio asset packs (#78): painted on the GPU (ComfyUI + Flux) unless mocked; follows `mock` when unset
     studio_mock: bool
     flux_checkpoint: str
+    # the battle-map worker (repo root battlemap/: Blender + ComfyUI), e.g. http://gpu-pc:8095; empty = none
+    battlemap_url: str
+    battlemap_key: str
 
     # --- derived folders (all under DATA_DIR) ---
     @property
@@ -121,6 +124,8 @@ def load_settings() -> Settings:
         default_hex_px=_float("DEFAULT_HEX_PX", 91.8),
         studio_mock=_bool("STUDIO_MOCK", _bool("MOCK_AI_PIPELINE", True)),
         flux_checkpoint=os.environ.get("FLUX_CHECKPOINT", "flux1-dev-fp8.safetensors"),
+        battlemap_url=os.environ.get("BATTLEMAP_URL", "").rstrip("/"),
+        battlemap_key=os.environ.get("BATTLEMAP_KEY", ""),
     )
 
 

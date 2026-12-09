@@ -1,0 +1,133 @@
+"""The battle-map worker's pure-Python parts: condition from words, the window cut from a plan, the job API (with the
+Blender and painting stages stubbed: they need Blender and ComfyUI)."""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from battlemap import condition, prep  # noqa: E402
+
+
+def town() -> dict:
+    """An invented little walled town: a square with houses round it, two roads, a wall with a gate gap."""
+    houses = []
+    for i in range(-3, 4):
+        for side in (-1, 1):
+            x, y = i * 9, side * 22
+            houses.append([[[x - 4, y - 4], [x + 4, y - 4], [x + 4, y + 4], [x - 4, y + 4], [x - 4, y - 4]]])
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": "values", "roadWidth": 8, "generator": "test"},
+        {"type": "Polygon", "id": "earth", "coordinates": [[[-400, -400], [400, -400], [400, 400], [-400, 400],
+                                                            [-400, -400]]]},
+        {"type": "GeometryCollection", "id": "roads", "geometries": [
+            {"type": "LineString", "width": 6, "coordinates": [[-200, 0], [200, 0]]},
+            {"type": "LineString", "width": 6, "coordinates": [[0, -200], [0, 200]]}]},
+        {"type": "GeometryCollection", "id": "walls", "geometries": [
+            {"type": "Polygon", "width": 4, "coordinates": [[[-60, -60], [60, -60], [60, 60], [-60, 60], [-60, -60]]]}]},
+        {"type": "MultiPolygon", "id": "buildings", "coordinates": houses},
+        {"type": "MultiPolygon", "id": "squares", "coordinates": [[[[-12, -12], [12, -12], [12, 12], [-12, 12],
+                                                                    [-12, -12]]]]},
+    ]}
+
+
+@pytest.mark.parametrize("text,level", [
+    ("A royal palace, its courtyards gleaming", "pristine"),
+    ("An old fishing harbour, damp and tired", "worn"),
+    ("The abandoned keep of a forgotten lord, crumbling", "overgrown"),
+    ("A market town on the river", "kept"),
+    (None, "kept"),
+])
+def test_condition_comes_from_the_words(text, level):
+    assert condition.from_text(text) == level
+
+
+def test_every_level_is_complete_and_wear_grows():
+    levels = list(condition.LEVELS)
+    assert levels == ["pristine", "kept", "worn", "overgrown"]
+    for k in ("grime", "moss", "ivy", "weeds"):
+        vals = [condition.LEVELS[lv][k] for lv in levels]
+        assert vals == sorted(vals), k
+    assert condition.get("nonsense") == condition.LEVELS["kept"]
+
+
+def test_a_window_is_cut_round_the_square(tmp_path):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(town()))
+    out = prep.prepare(str(plan), str(tmp_path / "w.json"), at="market", size="40x28", condition="worn")
+    assert out["squares_wh"] == [40, 28] and out["size"] == pytest.approx([40 * 1.524, 28 * 1.524])
+    assert out["condition"] == "worn" and out["kind"] == "village"  # under 150 houses: a village's look
+    assert out["houses"] and out["squares"]
+    assert Path(out["shore_png"]).exists()
+    again = json.loads((tmp_path / "w.json").read_text())
+    assert again["condition"] == "worn"
+
+
+def test_condition_from_the_description_and_weeds_with_it(tmp_path):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(town()))
+    kept = prep.prepare(str(plan), str(tmp_path / "a.json"), at="market", describe="a busy market town")
+    wild = prep.prepare(str(plan), str(tmp_path / "b.json"), at="market", describe="long abandoned, overgrown")
+    assert kept["condition"] == "kept" and wild["condition"] == "overgrown"
+    assert len(wild["tufts"]) > len(kept["tufts"])
+
+
+def test_a_plan_on_the_globe_is_centred_by_lon_lat(tmp_path):
+    lon0, lat0 = 10.0, 45.0
+    k = 111320 * math.cos(math.radians(lat0))
+    sq = [[(x / k + lon0, y / 110574 + lat0) for x, y in ring] for ring in
+          [[(88, 88), (112, 88), (112, 112), (88, 112), (88, 88)]]]
+    plan = {"type": "FeatureCollection", "properties": {"anchor": [lon0, lat0]}, "features": [
+        {"type": "Feature", "properties": {"layer": "squares"}, "geometry": {"type": "Polygon", "coordinates": sq}}]}
+    p = tmp_path / "globe.json"
+    p.write_text(json.dumps(plan))
+    out = prep.prepare(str(p), str(tmp_path / "w.json"), at=f"lonlat:{lon0 + 100 / k},{lat0 + 100 / 110574}",
+                       size="20x20")
+    assert out["centre"] == pytest.approx([100, 100], abs=0.01)
+    assert out["squares"]  # the square is right under the window's centre
+
+
+def test_the_worker_runs_a_job_through_its_stages(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from battlemap import worker
+    monkeypatch.setattr(worker, "WORK", tmp_path)
+
+    def fake_blender(cmd, **kw):  # writes the render Blender would have made
+        Image.new("RGB", (280, 196), (120, 110, 90)).save(cmd[cmd.index("--") + 2])
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr(worker.subprocess, "run", fake_blender)
+    monkeypatch.setattr(worker.paint, "reachable", lambda url=None: False)  # no painter: the render is used as is
+    with TestClient(worker.app) as client:
+        assert client.post("/jobs", json={"plan": {"nope": 1}}).status_code == 400
+        assert client.post("/jobs", json={"plan": town(), "condition": "shiny"}).status_code == 400
+        jid = client.post("/jobs", json={"plan": town(), "at": "market", "description": "crumbling and abandoned",
+                                         "title": "Test Square"}).json()["id"]
+        for _ in range(200):
+            job = client.get(f"/jobs/{jid}").json()
+            if job["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+        assert job["status"] == "done", job
+        assert job["condition"] == "overgrown" and job["painted"] is False and job["px_per_square"] == 70
+        r = client.get(f"/jobs/{jid}/image")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+
+
+def test_the_worker_key_is_checked(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from battlemap import worker
+    monkeypatch.setattr(worker, "KEY", "s3cret")
+    with TestClient(worker.app) as client:
+        assert client.get("/jobs/x").status_code == 401
+        assert client.get("/jobs/x", headers={"X-Battlemap-Key": "s3cret"}).status_code == 404
+        assert client.get("/health").status_code == 200

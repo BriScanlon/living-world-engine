@@ -593,6 +593,18 @@ province's wilds (or the SRD's fauna for the biome) and recent public events nea
 the spot becomes a `wilderness` place (painting the same spot again repaints it), the VTT paints it, and the map is
 linked at true scale, so its footprint appears on the globe exactly where you zoomed in.
 
+**Battle maps from a town's own plan.** Inside a town whose plan is on the globe, the same panel offers **✦ Battle
+map here**: the VTT's battle-map worker ([battlemap/](battlemap/README.md)) cuts a 40 x 28 square window of the plan
+round the crosshair, builds it as a 3D scene in Blender (houses, roofs, walls with towers and gates, market stalls,
+piers and boats, trees, hedges and clutter, all where the plan has them), renders it straight down and has ComfyUI
+repaint it in an illustrated style, then adds a title, compass and scale. No grid is drawn: the map is linked at
+true scale (70 px a square) so the table's own grid lines up. How well kept the place looks (**pristine**, **kept**,
+**worn**, **overgrown**: clean dressed stone, then grime and moss, then ivy and weeds) comes from the town's and
+the spot's descriptions ("abandoned", "crumbling" -> overgrown; "royal", "gleaming" -> pristine; "old", "poor" ->
+worn), or the DM picks it. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
+on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
+
 ### 11. Virtual tabletop (`vtt/`)
 
 The tabletop half of the project: a FastAPI + SQLite service with a DM screen and a player table synced over
@@ -666,7 +678,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/atlas/parchment/{slug}/{z}/{x}/{y}.webp?style=` | a parchment raster tile (`colour` or `ink`) |
 | GET · POST | `/api/party/map.webp?branch=&day=&style=` · `/api/party/map-to-table` | the party's overland map (`style`: `colour` or `ink`) · show it on the table |
 | GET | `/api/travel?a=&b=&branch=&day=` | route and days between two things: on foot, horseback, an army, news |
-| GET · POST | `/api/atlas/local-brief?lon=&lat=` · `/api/atlas/local-map` | describe a spot on the globe · paint it (poll `/api/vtt/jobs/{job}/collect`) |
+| GET · POST | `/api/atlas/local-brief?lon=&lat=` · `/api/atlas/local-map` | describe a spot on the globe · paint it, or render it from the town's plan (`renderer` auto/plan/paint, `condition`; poll `/api/vtt/jobs/{job}/collect`) |
 | GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` and `outer.geojson` are made on first ask) |
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |

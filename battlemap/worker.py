@@ -1,0 +1,204 @@
+"""The battle-map worker: a small HTTP service that turns a settlement plan into an illustrated battle map.
+
+    BLENDER=/path/to/blender BATTLEMAP_ASSETS=/path/to/assets COMFY_URL=http://gpu-pc:8188 \\
+        uvicorn battlemap.worker:app --host 0.0.0.0 --port 8095
+
+Runs where Blender (and a GPU for Cycles) is; the painted finish runs on ComfyUI, which may be another machine. One
+job at a time, in order:
+
+1. ``prep``: the window of the plan (``at``: a feature such as ``market`` or ``gate``, a point in plan metres
+   ``X,Y``, or ``lonlat:LON,LAT`` for a plan laid on the globe), its condition from ``condition`` or the place's
+   ``description`` (:mod:`battlemap.condition`).
+2. ``render``: Blender builds the window as a 3D scene and renders it straight down (``blender/build.py``).
+3. ``paint``: ComfyUI repaints it in the illustrated style (:mod:`battlemap.paint`). When ComfyUI can't be reached
+   the render is used as it is and the job says ``painted: false``.
+4. ``furnish``: title cartouche, compass and "1 square = 5 feet" (when a ``title`` is given).
+
+Jobs live in memory (and their files under ``BATTLEMAP_WORK``) for a day. ``BATTLEMAP_KEY``, when set, must come
+as the ``X-Battlemap-Key`` header on every call but ``/health``.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from . import condition, paint, prep
+from .furnish import furnish
+from .grade import grade
+
+HERE = Path(__file__).parent
+BLENDER = os.environ.get("BLENDER", "blender")
+ASSETS = Path(os.environ.get("BATTLEMAP_ASSETS") or HERE / "assets")
+WORK = Path(os.environ.get("BATTLEMAP_WORK") or Path(tempfile.gettempdir()) / "battlemap")
+COMFY_URL = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
+KEY = os.environ.get("BATTLEMAP_KEY", "")
+SCALE = float(os.environ.get("BATTLEMAP_SCALE", "0.5"))  # of 140 px a square: 0.5 = 70 px a square
+RENDER_TIMEOUT_S = int(os.environ.get("BATTLEMAP_RENDER_TIMEOUT_S", "1800"))
+KEEP_S = 24 * 3600
+PX_PER_SQUARE = round(140 * SCALE)
+
+
+class JobRequest(BaseModel):
+    plan: dict[str, Any]                       # GeoJSON FeatureCollection: a generator's export or a plan on the globe
+    land: dict[str, Any] | None = None         # GeoJSON Feature (or geometry) of the land, for a plan on the globe
+    at: str = Field(default="market", max_length=80)
+    size: str = Field(default="40x28", pattern=r"^\d{1,3}x\d{1,3}$")
+    condition: str | None = None               # pristine | kept | worn | overgrown; None: from the description
+    description: str | None = Field(default=None, max_length=4000)
+    title: str | None = Field(default=None, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=120)
+    mode: str = Field(default="day", pattern="^(day|evening)$")
+    paint: bool = True
+    seed: int = 5
+
+
+JOBS: dict[str, dict[str, Any]] = {}
+_queue: "queue.Queue[str]" = queue.Queue()
+_lock = threading.Lock()
+
+
+def _check_key(x_battlemap_key: str | None = Header(default=None)) -> None:
+    if KEY and x_battlemap_key != KEY:
+        raise HTTPException(401, "Wrong or missing X-Battlemap-Key")
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app):
+    WORK.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=_loop, name="battlemap-jobs", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Battle-map worker", lifespan=_lifespan)
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    blender = shutil.which(BLENDER) or (BLENDER if Path(BLENDER).exists() else None)
+    return {"ok": bool(blender) and (ASSETS / "textures").is_dir(), "blender": blender,
+            "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize(),
+            "px_per_square": PX_PER_SQUARE, "conditions": list(condition.LEVELS)}
+
+
+@app.post("/jobs", dependencies=[Depends(_check_key)])
+def submit(req: JobRequest) -> dict[str, Any]:
+    if req.condition and req.condition not in condition.LEVELS:
+        raise HTTPException(400, f"condition is one of {', '.join(condition.LEVELS)}")
+    if not isinstance(req.plan.get("features"), list):
+        raise HTTPException(400, "plan must be a GeoJSON FeatureCollection")
+    jid = uuid.uuid4().hex[:16]
+    with _lock:
+        _sweep()
+        JOBS[jid] = {"id": jid, "status": "queued", "stage": "queued", "progress": None, "error": None,
+                     "painted": None, "condition": None, "px_per_square": PX_PER_SQUARE, "created": time.time(),
+                     "req": req.model_dump()}
+    _queue.put(jid)
+    return _public(JOBS[jid])
+
+
+@app.get("/jobs/{jid}", dependencies=[Depends(_check_key)])
+def status(jid: str) -> dict[str, Any]:
+    job = JOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "No such job")
+    return _public(job)
+
+
+@app.get("/jobs/{jid}/image", dependencies=[Depends(_check_key)])
+def image(jid: str) -> FileResponse:
+    job = JOBS.get(jid)
+    if not job or job["status"] != "done":
+        raise HTTPException(404, "No finished map for that job")
+    return FileResponse(job["image"], media_type="image/jpeg", filename=f"battlemap-{jid}.jpg")
+
+
+def _public(job: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in job.items() if k not in ("req", "image")}
+
+
+def _sweep() -> None:
+    now = time.time()
+    for jid in [j for j, job in JOBS.items() if job["status"] in ("done", "error") and now - job["created"] > KEEP_S]:
+        shutil.rmtree(WORK / jid, ignore_errors=True)
+        JOBS.pop(jid, None)
+
+
+def _set(jid: str, **kw) -> None:
+    with _lock:
+        JOBS[jid].update(kw)
+
+
+def run_job(jid: str) -> None:
+    """Every stage of one job, in its own folder under WORK."""
+    job = JOBS[jid]
+    req = JobRequest(**job["req"])
+    d = WORK / jid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "plan.json").write_text(json.dumps(req.plan), "utf-8")
+    land = None
+    if req.land:
+        land = d / "land.json"
+        feat = req.land if req.land.get("type") == "Feature" else {"type": "Feature", "geometry": req.land}
+        land.write_text(json.dumps(feat), "utf-8")
+    _set(jid, status="running", stage="prep", progress=0.02)
+    window = prep.prepare(str(d / "plan.json"), str(d / "window.json"), at=req.at, size=req.size,
+                          land=str(land) if land else None, seed=req.seed, condition=req.condition,
+                          describe=req.description)
+    _set(jid, condition=window["condition"], kind=window["kind"], squares=window["squares_wh"], stage="render",
+         progress=0.05)
+
+    png = d / "render.png"
+    env = {**os.environ, "BATTLEMAP_ASSETS": str(ASSETS)}
+    cmd = [BLENDER, "-b", "-P", str(HERE / "blender" / "build.py"), "--", str(HERE / "blender"), str(png), str(SCALE),
+           req.mode, "render", str(d / "window.json")]
+    with open(d / "blender.log", "w", encoding="utf-8", errors="replace") as log:
+        rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=RENDER_TIMEOUT_S).returncode
+    if rc != 0 or not png.exists():
+        tail = (d / "blender.log").read_text("utf-8", errors="replace")[-1500:]
+        raise RuntimeError(f"Blender failed (exit {rc}): {tail}")
+    graded = d / "graded.png"
+    grade(str(png), str(graded), req.mode)
+
+    final = graded
+    painted = False
+    if req.paint and paint.reachable(COMFY_URL):
+        _set(jid, stage="paint", progress=0.3)
+        out = d / "painted.png"
+        paint.paint(str(graded), str(out), window=str(d / "window.json"), comfy_url=COMFY_URL,
+                    progress=lambda done, total: _set(jid, progress=round(0.3 + 0.65 * done / total, 3)))
+        final, painted = out, True
+    if req.title:
+        _set(jid, stage="furnish", progress=0.97)
+        furnished = d / "furnished.png"
+        furnish(str(final), str(furnished), title=req.title, sub=req.subtitle or "", px_per_square=PX_PER_SQUARE)
+        final = furnished
+    jpg = d / "map.jpg"
+    from PIL import Image
+    Image.open(final).convert("RGB").save(jpg, quality=92)
+    _set(jid, status="done", stage="done", progress=1.0, painted=painted, image=str(jpg))
+
+
+def _loop() -> None:
+    while True:
+        jid = _queue.get()
+        try:
+            run_job(jid)
+        except Exception as e:  # noqa: BLE001 - a failed job is reported, the worker carries on
+            traceback.print_exc()
+            _set(jid, status="error", stage="error", error=str(e)[:2000])
+

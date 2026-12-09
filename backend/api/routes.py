@@ -414,6 +414,10 @@ class LocalMapBody(BaseModel):
     description: str | None = None
     style: str = ""
     animate: bool = False
+    # "auto": rendered from the town's plan when the spot is in a town whose plan is on the globe (and the VTT has a
+    # battle-map worker), else painted from the description; "plan" / "paint" force one
+    renderer: str = Field(default="auto", pattern="^(auto|plan|paint)$")
+    condition: str | None = Field(default=None, pattern="^(pristine|kept|worn|overgrown)$")  # None: from descriptions
 
 
 class LocalPlanBody(BaseModel):
@@ -457,15 +461,21 @@ def atlas_village_plan(name: str, kind: str, lon: float, lat: float) -> dict[str
 @router.post("/atlas/local-map")
 def atlas_local_map(body: LocalMapBody) -> dict[str, Any]:
     """Paint a battle map of a spot on the globe; poll /vtt/jobs/{job}/collect to link it where it belongs."""
-    from atlas.local import paint_here
+    from atlas.local import paint_here, plan_renderable, render_here
     from vtt_link import client
     if not (-180 <= body.lon <= 180 and -90 <= body.lat <= 90):
         raise HTTPException(400, "lon/lat out of range")
     try:
+        if body.renderer == "plan" or (body.renderer == "auto"
+                                       and plan_renderable(_store(), body.lon, body.lat, body.branch)):
+            r = render_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, name=body.name,
+                            description=body.description, condition=body.condition)
+            _track_vtt("paint", f"Battle map of {r['name']}", r["place"], body.branch, r["job"])
+            return r
         r = paint_here(_store(), body.lon, body.lat, branch=body.branch, day=body.day, name=body.name,
                        description=body.description, style=body.style, animate=body.animate)
         _track_vtt("paint", f"Painting {r['name']}", r["place"], body.branch, r["job"])
-        return r
+        return {**r, "renderer": "paint"}
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError as e:

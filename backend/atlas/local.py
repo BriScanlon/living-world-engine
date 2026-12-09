@@ -203,6 +203,8 @@ def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: 
     existing = _existing_spot(w, lon, lat)
     if seen.get("settlement"):  # a town or village here: its plan, rather than a painting
         seen["settlement"]["plan"] = settlement_plan(w, seen["settlement"])
+        # a battle map can be rendered from its streets once the plan is on the globe
+        seen["settlement"]["on_globe"] = globe_plan(_atlas_dir(w), seen["settlement"]) is not None
     return {"name": existing["name"] if existing else name, "description": text, "day": w.day, "look": seen,
             "existing": existing["@id"] if existing else None}
 
@@ -254,15 +256,77 @@ def paint_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main
     """Make (or reuse) a place at this spot and have the VTT paint it; poll the job with ``vtt_link.session.collect``."""
     from vtt_link.session import paint_map
     info = brief(store, lon, lat, branch, day)
-    place_id = info["existing"]
-    if not place_id:
-        seen = info["look"]
-        uid = stable_uid("spot", round(lon, 4), round(lat, 4))
-        doc = b.entity("Location", (name or info["name"]).strip()[:80], uid=uid, start=info["day"], session=f"dm/{branch}",
-                       location_type="wilderness", lon=round(lon, 6), lat=round(lat, 6),
-                       province=(seen.get("province") or {}).get("id"), tags=["local-map"],
-                       description=(description or info["description"]).strip()[:600])
-        store.upsert([doc], branch, f"[atlas] mark '{doc['name']}' for a local map from day {info['day']}")
-        place_id = doc["@id"]
+    place_id = _spot_place(store, info, lon, lat, branch, name, description)
     out = paint_map(store, place_id, branch, info["day"], style=style, animate=animate)
     return {"place": place_id, "name": name or info["name"], **out}
+
+
+def _spot_place(store: GraphStore, info: dict[str, Any], lon: float, lat: float, branch: str, name: str | None,
+                description: str | None) -> str:
+    """The place a local map of this spot is linked to: the one already there, or a new one."""
+    if info["existing"]:
+        return info["existing"]
+    seen = info["look"]
+    uid = stable_uid("spot", round(lon, 4), round(lat, 4))
+    doc = b.entity("Location", (name or info["name"]).strip()[:80], uid=uid, start=info["day"], session=f"dm/{branch}",
+                   location_type="wilderness", lon=round(lon, 6), lat=round(lat, 6),
+                   province=(seen.get("province") or {}).get("id"), tags=["local-map"],
+                   description=(description or info["description"]).strip()[:600])
+    store.upsert([doc], branch, f"[atlas] mark '{doc['name']}' for a local map from day {info['day']}")
+    return doc["@id"]
+
+
+def globe_plan(atlas_dir: Path, settlement: dict[str, Any] | None) -> Path | None:
+    """The town's plan as laid on the globe (``towns/<uid>.geojson``), if it has been saved there."""
+    from atlas.townmap import town_dir
+    if not settlement or not settlement.get("id"):
+        return None
+    p = town_dir(atlas_dir) / f"{settlement['id'].split('/', 1)[1]}.geojson"
+    return p if p.exists() else None
+
+
+def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "main") -> bool:
+    """Can a battle map of this spot be rendered from a town plan: one on the globe here, and a worker that's up?"""
+    from vtt_link import client
+    w = WorldView(store.all_documents(branch))
+    folder = _atlas_dir(w)
+    if not globe_plan(folder, settlement_at(w, folder, lon, lat)):
+        return False
+    try:
+        return bool(client.battlemap_health().get("ok"))
+    except client.VTTError:
+        return False
+
+
+def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main", day: int | None = None,
+                name: str | None = None, description: str | None = None, condition: str | None = None,
+                size: str = "40x28", push: bool = False) -> dict[str, Any]:
+    """A battle map of this spot rendered from the town's own plan (streets, houses, walls where they are on the
+    globe) by the VTT's battle-map worker; poll the job with ``vtt_link.session.collect``. How worn the place looks
+    comes from ``condition``, else from the town's and the spot's descriptions. ValueError: no plan here."""
+    from shapely.geometry import box, mapping
+
+    from atlas.travel import land
+    from vtt_link import client
+    from vtt_link.session import map_brief
+    info = brief(store, lon, lat, branch, day)
+    s = info["look"].get("settlement")
+    w = WorldView(store.all_documents(branch))
+    folder = _atlas_dir(w)
+    path = globe_plan(folder, s)
+    if not path:
+        raise ValueError("No town plan on the globe here: save the town's plan first")
+    place_id = _spot_place(store, info, lon, lat, branch, name, description)
+    mb = map_brief(store, place_id, branch, info["day"])
+    town = w.get(s["id"]) or {}
+    words = " ".join(t for t in (town.get("description"), mb["description"]) if t)
+    ground = land(folder)
+    near = None
+    if ground is not None:  # the coast round the spot, so the sea is sea
+        near = ground.intersection(box(lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015))
+    job = client.render_battlemap(
+        json.loads(path.read_text("utf-8")), at=f"lonlat:{lon},{lat}",
+        land=None if near is None or near.is_empty else {"type": "Feature", "geometry": mapping(near)},
+        description=words, condition=condition, title=name or info["name"], subtitle=s["name"],
+        tags=mb["tags"], size=size, push=push)
+    return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}

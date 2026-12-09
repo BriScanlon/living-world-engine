@@ -1,0 +1,1080 @@
+"""Battle maps from any settlement plan: bm/prep.py's window built as one 3D scene in Blender, rendered top-down.
+
+    blender -b -P blender/build.py -- <this folder> <out png> <scale> <day|evening> <render|drawn> <window.json>
+
+(textures and models from $BATTLEMAP_ASSETS; ``battlemap.worker`` runs it.)
+
+Grown from the docks prototype (planscene.py) into the generic builder: any of a village, town or city window.
+
+Land is paved in the town (puddled cobbles) and grassy outside it, with a stone quay wall down to the sea; every
+house in the plan stands where the plan has it, with walls and a hipped roof of clay, slate or thatch; piers are
+planked decks on posts; rowing boats lie along them; crates, barrels, sacks and baskets gather at the piers' roots and
+along the house fronts; lamps at the pier ends.
+"""
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+
+_a = sys.argv[sys.argv.index("--") + 1:]
+WINDOW = json.loads(Path(_a[5]).read_text())
+_src = (Path(_a[0]) / "scene3.py").read_text(encoding="utf-8").replace("\nbuild3()\n", "\n")
+exec(compile(_src, "scene3.py", "exec"))  # scene3's helpers, lights and props (and scene.py's, render.py's)
+rnd = random.Random(31)
+sys.path.insert(0, str(Path(_a[0]).parent))  # battlemap/condition.py
+import condition  # noqa: E402
+
+COND = condition.get(WINDOW.get("condition"))
+_pbr = pbr
+MOSS = (0.1, 0.17, 0.04)
+
+
+def pbr(name, folder, disp=0.0, **kw):  # noqa: F811
+    """render.py's pbr, worn to the place's condition: more grime the less kept, and greener (moss) with it."""
+    gc = kw.get("grime_colour", (0.09, 0.07, 0.05))
+    kw["grime"] = min(0.95, kw.get("grime", 0.0) * COND["grime"] + 0.15 * COND["moss"])
+    kw["grime_colour"] = tuple(c + (m - c) * COND["moss"] for c, m in zip(gc, MOSS))
+    return _pbr(name, folder, disp, **kw)
+
+
+IVY = []
+
+
+def ivy(ring, top, amount, seed=0, spill=True):
+    """Ivy up the outside of a ring of walls: clumps of leaves every metre or so, by ``amount`` (0 none, 1 all over),
+    each a column of blobs from the ground towards ``top``, and (``spill``) a lip spilling over the top that shows
+    from above."""
+    if amount <= 0:
+        return
+    if not IVY:
+        IVY.extend(leaves(f"ivy{k}", c) for k, c in enumerate([(0.07, 0.16, 0.04), (0.1, 0.2, 0.05), (0.13, 0.2, 0.06)]))
+    r_ = random.Random(seed)
+    area2 = sum(ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1] for i in range(len(ring)))
+    side = -1 if area2 > 0 else 1  # outward normal
+    for i in range(len(ring)):
+        (ax, ay), (bx, by) = ring[i - 1][:2], ring[i][:2]
+        L_ = math.dist((ax, ay), (bx, by))
+        if L_ < 0.5:
+            continue
+        ux, uy = (bx - ax) / L_, (by - ay) / L_
+        nx, ny = -uy * side, ux * side
+        d = r_.uniform(0, 1.5)
+        while d < L_:
+            run = r_.uniform(1.0, 3.5)  # ivy grows in patches: a run of clumps, then a gap
+            if r_.random() < amount:
+                e = d
+                while e < min(L_, d + run):
+                    x, y = ax + ux * e, ay + uy * e
+                    h = top * r_.uniform(0.4, 1.0)
+                    for z in [h * f for f in (0.15, 0.45, 0.75)]:
+                        blob(r_.uniform(0.35, 0.55), (x + nx * 0.2, y + ny * 0.2, z), r_.choice(IVY), 0.6, 8)
+                    if spill and h > top * 0.85:
+                        blob(r_.uniform(0.5, 0.8), (x - nx * 0.2, y - ny * 0.2, top + 0.05), r_.choice(IVY), 0.35, 8)
+                    e += r_.uniform(0.6, 1.0)
+            d += run + r_.uniform(0.5, 3.0) / max(amount, 0.1)
+
+
+WM, HM = WINDOW["size"]
+SW, SH = WINDOW["squares_wh"]
+
+
+def poly_mesh(rings, z, mat, name="poly", depth=0.0, side_mat=None):
+    """A flat polygon (with holes) at height z; with ``depth``, walls down to z - depth (a quay, a house)."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    edges = []
+    for ring in rings:
+        vs = [bm.verts.new((x, y, z)) for x, y in ring]
+        edges += [bm.edges.new((vs[i], vs[(i + 1) % len(vs)])) for i in range(len(vs))]
+    bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=edges)
+    if depth:
+        top = list(bm.faces)
+        ret = bmesh.ops.extrude_face_region(bm, geom=top)
+        moved = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMVert)]
+        bmesh.ops.translate(bm, vec=(0, 0, -depth), verts=moved)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    o.data.materials.append(mat)
+    if side_mat:
+        o.data.materials.append(side_mat)
+        for f in o.data.polygons:
+            if abs(f.normal.z) < 0.5:
+                f.material_index = 1
+    return o
+
+
+def house_rect(ring, roof_mat, wall_mat, chimney_mat):
+    """A rectangular plot: walls, then a gabled roof with 0.4 m eaves, its ridge along the longer side."""
+    (ax, ay), (bx, by), (cx_, cy_) = ring[0], ring[1], ring[2]
+    if math.dist((ax, ay), (bx, by)) < math.dist((bx, by), (cx_, cy_)):
+        ring = ring[1:] + ring[:1]
+        (ax, ay), (bx, by), (cx_, cy_) = ring[0], ring[1], ring[2]
+    length, span = math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx_, cy_))
+    ang = math.atan2(by - ay, bx - ax)
+    mx, my = sum(x for x, _ in ring[:4]) / 4, sum(y for _, y in ring[:4]) / 4
+    height = rnd.uniform(4.8, 7.5)
+    rise = span / 2 * math.tan(math.radians(rnd.uniform(33, 42)))
+    o, hl, hs = 0.4, length / 2, span / 2
+    walls = box(length, span, height, (0, 0, height / 2), wall_mat)
+    me = bpy.data.meshes.new("roof")
+    bm = bmesh.new()
+    p = [(-hl - o, -hs - o, height), (hl + o, -hs - o, height), (hl + o, hs + o, height), (-hl - o, hs + o, height),
+         (-hl - o, 0, height + rise), (hl + o, 0, height + rise)]
+    vs = [bm.verts.new(v) for v in p]
+    for f in [(0, 1, 5, 4), (3, 4, 5, 2), (0, 4, 3), (1, 2, 5)]:
+        bm.faces.new([vs[i] for i in f])
+    bm.to_mesh(me)
+    roof = bpy.data.objects.new("roof", me)
+    bpy.context.scene.collection.objects.link(roof)
+    roof.data.materials.append(roof_mat)
+    roof.modifiers.new("thick", "SOLIDIFY").thickness = 0.15
+    parts = [walls, roof]
+    if rnd.random() < 0.7:
+        parts.append(box(0.55, 0.55, rise + 1.4, (rnd.uniform(-hl + 1, hl - 1), rnd.uniform(-0.8, 0.8), height + (rise + 1.4) / 2), chimney_mat))
+    for q in parts:
+        q.location = (q.location.x * math.cos(ang) - q.location.y * math.sin(ang) + mx,
+                      q.location.x * math.sin(ang) + q.location.y * math.cos(ang) + my, q.location.z)
+        q.rotation_euler = (0, 0, ang)
+    return parts, (mx, my)
+
+
+def house(ring, roof_mat, wall_mat, chimney_mat):
+    if len(ring) == 4:
+        return house_rect(ring, roof_mat, wall_mat, chimney_mat)
+    """Walls up the plan's footprint, then a hipped roof: the top inset towards the middle and lifted."""
+    me = bpy.data.meshes.new("house")
+    bm = bmesh.new()
+    height = rnd.uniform(4.8, 8.0)
+    vs = [bm.verts.new((x, y, 0)) for x, y in ring]
+    face = bm.faces.new(vs)
+    if face.normal.z < 0:
+        face.normal_flip()
+    ret = bmesh.ops.extrude_face_region(bm, geom=[face])
+    top_verts = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, vec=(0, 0, height), verts=top_verts)
+    top = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMFace)][0]
+    xs, ys = [v.co.x for v in top.verts], [v.co.y for v in top.verts]
+    span = min(max(xs) - min(xs), max(ys) - min(ys))
+    ins = bmesh.ops.inset_region(bm, faces=[top], thickness=max(0.5, span * 0.42), use_even_offset=True)
+    inner = top
+    rise = max(1.2, span * 0.42 * math.tan(math.radians(rnd.uniform(33, 42))))
+    bmesh.ops.translate(bm, vec=(0, 0, rise), verts=list(inner.verts))
+    roof_faces = {inner} | set(ins["faces"])
+    bm.to_mesh(me)
+    o = bpy.data.objects.new("house", me)
+    bpy.context.scene.collection.objects.link(o)
+    o.data.materials.append(wall_mat)
+    o.data.materials.append(roof_mat)
+    roof_ids = {f.index for f in roof_faces}
+    for f in o.data.polygons:
+        f.material_index = 1 if f.index in roof_ids else 0
+    bm.free()
+    parts = [o]
+    cx, cy = sum(x for x, _ in ring) / len(ring), sum(y for _, y in ring) / len(ring)
+    if rnd.random() < 0.7:
+        parts.append(box(0.55, 0.55, rise + 1.4, (cx + rnd.uniform(-1, 1), cy + rnd.uniform(-1, 1), height + (rise + 1.4) / 2), chimney_mat))
+    return parts, (cx, cy)
+
+
+def verge_material():
+    """Trodden earth and grime in patches: noise decides where it shows, so the band frays into the ground under it."""
+    m = bpy.data.materials.new("verge")
+    m.use_nodes = True
+    N, L = m.node_tree.nodes, m.node_tree.links
+    b, out = N["Principled BSDF"], N["Material Output"]
+    b.inputs["Roughness"].default_value = 0.95
+    tc = N.new("ShaderNodeTexCoord")
+    tone = N.new("ShaderNodeTexNoise")
+    tone.inputs["Scale"].default_value = 1.4
+    tone.inputs["Detail"].default_value = 8
+    L.new(tc.outputs["Object"], tone.inputs["Vector"])
+    ramp = N.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.2, 0.15, 0.1, 1)
+    ramp.color_ramp.elements[1].color = (0.42, 0.34, 0.24, 1)
+    L.new(tone.outputs["Fac"], ramp.inputs["Fac"])
+    L.new(ramp.outputs["Color"], b.inputs["Base Color"])
+    patch = N.new("ShaderNodeTexNoise")
+    patch.inputs["Scale"].default_value = 0.7
+    patch.inputs["Detail"].default_value = 10
+    patch.inputs["Roughness"].default_value = 0.65
+    L.new(tc.outputs["Object"], patch.inputs["Vector"])
+    mr = N.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.42, 0.6
+    mr.inputs["To Max"].default_value = 0.85
+    L.new(patch.outputs["Fac"], mr.inputs["Value"])
+    clear = N.new("ShaderNodeBsdfTransparent")
+    mix = N.new("ShaderNodeMixShader")
+    L.new(mr.outputs["Result"], mix.inputs[0])
+    L.new(clear.outputs[0], mix.inputs[1])
+    L.new(b.outputs[0], mix.inputs[2])
+    L.new(mix.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def grass_material(name, rgb):
+    """Grass without a scan (so nothing repeats): broad patches of lusher and drier green, clumps of darker tufts and
+    a little yellow, with fine bump; it reads like the painted grass of drawn maps."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    N, L = m.node_tree.nodes, m.node_tree.links
+    b = N["Principled BSDF"]
+    b.inputs["Roughness"].default_value = 0.9
+    tc = N.new("ShaderNodeTexCoord")
+    col = None
+    for scale, lo, hi, tint in ((0.08, 0.3, 0.7, (1.15, 1.08, 0.8)), (0.5, 0.4, 0.65, (0.88, 0.92, 0.85)),
+                                (5.0, 0.45, 0.75, (0.92, 0.95, 0.88))):
+        nz = N.new("ShaderNodeTexNoise")
+        nz.inputs["Scale"].default_value = scale
+        nz.inputs["Detail"].default_value = 6
+        L.new(tc.outputs["Object"], nz.inputs["Vector"])
+        mr = N.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = lo, hi
+        L.new(nz.outputs["Fac"], mr.inputs["Value"])
+        mx = N.new("ShaderNodeMix")
+        mx.data_type = "RGBA"
+        L.new(mr.outputs["Result"], mx.inputs[0])
+        if col is None:
+            mx.inputs[6].default_value = (*rgb, 1)
+        else:
+            L.new(col, mx.inputs[6])
+        mx.inputs[7].default_value = (rgb[0] * tint[0], rgb[1] * tint[1], rgb[2] * tint[2], 1)
+        col = mx.outputs[2]
+    L.new(col, b.inputs["Base Color"])
+    fine = N.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value = 18
+    L.new(tc.outputs["Object"], fine.inputs["Vector"])
+    bump = N.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    L.new(fine.outputs["Fac"], bump.inputs["Height"])
+    L.new(bump.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def canopy(seed):
+    """A tree as the references paint one: many leafy lobes in three greens, lit tops and darker undersides, the
+    outline ragged; lumpy, not three smooth balls."""
+    r_ = random.Random(seed)
+    greens = [leaves(f"leafA{seed}", (0.13, 0.24, 0.07)), leaves(f"leafB{seed}", (0.2, 0.32, 0.09)),
+              leaves(f"leafC{seed}", (0.1, 0.19, 0.06))]
+    objs = [cyl(0.25, 3.0, (0, 0, 1.5), colour("bark", (0.22, 0.15, 0.09), 0.9), 8)]
+    for i in range(26):
+        a, d = r_.uniform(0, 2 * math.pi), 2.3 * math.sqrt(r_.random())
+        rad = r_.uniform(0.55, 1.05) * (1.15 - d / 4)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rad,
+                                              location=(d * math.cos(a), d * math.sin(a), 3.3 + r_.uniform(-0.2, 0.9) - d * 0.25))
+        o = bpy.context.active_object
+        o.scale = (1, 1, 0.75)
+        o.data.materials.append(greens[0] if d > 1.6 else r_.choice(greens))
+        disp = o.modifiers.new("lumps", "DISPLACE")
+        tex = bpy.data.textures.new(f"lump{seed}_{i}", "CLOUDS")
+        tex.noise_scale = 0.35
+        disp.texture, disp.strength = tex, 0.25
+        objs.append(o)
+    return objs
+
+
+def field_material():
+    """Ploughed strips: furrows (waves) over the dirt scan, each field turned its own way by the object's noise."""
+    m = pbr("field", "dirt", 0, mult=1.0, tint=(0.75, 0.62, 0.42), grime=0.3)
+    N, L = m.node_tree.nodes, m.node_tree.links
+    b = N["Principled BSDF"]
+    tc = N.new("ShaderNodeTexCoord")
+    wave = N.new("ShaderNodeTexWave")
+    wave.inputs["Scale"].default_value = 1.4
+    wave.inputs["Distortion"].default_value = 0.6
+    L.new(tc.outputs["Object"], wave.inputs["Vector"])
+    bump = N.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.5
+    L.new(wave.outputs["Fac"], bump.inputs["Height"])
+    L.new(bump.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def merlons(ring, z, mat, inset=0.3, pitch=1.15, skip=3.5):
+    """Crenellations: a merlon every ``pitch`` along each long edge of a ring, set ``inset`` in from the face."""
+    area2 = sum(ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1] for i in range(len(ring)))
+    side = 1 if area2 > 0 else -1  # inward normal on the left of a counter-clockwise ring
+    for i in range(len(ring)):
+        (ax, ay), (bx, by) = ring[i - 1], ring[i]
+        L_ = math.dist((ax, ay), (bx, by))
+        if L_ < skip:
+            continue
+        ux, uy = (bx - ax) / L_, (by - ay) / L_
+        nx, ny = -uy * side, ux * side
+        n = int(L_ / pitch)
+        for k in range(n):
+            t = (k + 0.5) * L_ / n
+            box(0.6, 0.42, 0.75, (ax + ux * t + nx * inset, ay + uy * t + ny * inset, z + 0.37), mat,
+                rot=math.atan2(uy, ux))
+
+
+def build_tufts(tufts):
+    """Grass tufts, flower clumps and low bushes scattered over open grass (a few templates, instanced)."""
+    if not tufts:
+        return
+    g1, g2, g3 = (colour("tuft_a", (0.12, 0.2, 0.05), 0.9), colour("tuft_b", (0.24, 0.3, 0.08), 0.9),
+                  colour("tuft_c", (0.3, 0.3, 0.1), 0.9))
+    petals = [colour(f"petal{k}", c, 0.7) for k, c in
+              enumerate([(0.85, 0.82, 0.7), (0.85, 0.7, 0.15), (0.45, 0.25, 0.6), (0.7, 0.15, 0.12)])]
+    kit = {"tuft": [], "flowers": [], "bush": []}
+    for k in range(4):
+        r_ = random.Random(70 + k)
+        kit["tuft"].append(template([blob(r_.uniform(0.1, 0.2), (r_.uniform(-0.3, 0.3), r_.uniform(-0.3, 0.3), 0.04),
+                                         r_.choice((g1, g2, g3)), 0.5, 8) for _ in range(6)], f"tuft{k}"))
+        fl = [blob(0.3, (0, 0, 0.05), g1, 0.4, 10)]
+        pc = petals[k]
+        fl += [blob(0.06, (r_.uniform(-0.28, 0.28), r_.uniform(-0.28, 0.28), 0.16), pc, 0.8, 6) for _ in range(9)]
+        kit["flowers"].append(template(fl, f"flowers{k}"))
+        kit["bush"].append(template([blob(r_.uniform(0.4, 0.6), (r_.uniform(-0.35, 0.35), r_.uniform(-0.3, 0.3),
+                                                                 0.3), leaves(f"bush{k}{j}", (0.1 + 0.03 * j, 0.22, 0.07)),
+                                         0.7, 10) for j in range(3)], f"bush{k}"))
+    for x, y, kind in tufts:
+        place_m(rnd.choice(kit[kind]), x, y, rot=rnd.uniform(0, 360), z=0.03)
+
+
+def build_hedges(lines):
+    """Hedgerows: lumpy chunks of dark leaves strung along a line, each chunk a few blobs, no two alike."""
+    if not lines:
+        return
+    greens = [leaves(f"hedge{k}", c) for k, c in enumerate([(0.1, 0.2, 0.06), (0.14, 0.25, 0.07), (0.12, 0.22, 0.09)])]
+    chunks = []
+    for k in range(4):
+        r_ = random.Random(40 + k)
+        objs = [blob(r_.uniform(0.55, 0.8), (r_.uniform(-0.4, 0.4), r_.uniform(-0.25, 0.25), r_.uniform(0.6, 0.9)),
+                     greens[(k + j) % 3], 0.75, 10) for j in range(3)]
+        chunks.append(template(objs, f"hedge_chunk{k}"))
+    for line in lines:
+        for i in range(1, len(line)):
+            (ax, ay), (bx, by) = line[i - 1][:2], line[i][:2]
+            L_ = math.dist((ax, ay), (bx, by))
+            n = max(1, int(L_ / 0.9))
+            for k in range(n):
+                t = (k + rnd.uniform(0.3, 0.7)) / n
+                place_m(rnd.choice(chunks), ax + (bx - ax) * t, ay + (by - ay) * t, rot=rnd.uniform(0, 360), z=0.02)
+
+
+def build_walls(walls, towers, gates):
+    """Town walls: the wall's footprint raised 6 m in dressed stone, a flagged wall walk along its top between two
+    rows of merlons; round towers at its corners, some crenellated, some under a slate cone; at each gate an arch
+    across the gap between its two towers, the road running on beneath."""
+    if not (walls or towers):
+        return
+    stone = pbr("wallstone", "stone_wall", 0, mult=0.8, tint=(0.9, 0.86, 0.8), grime=0.4)
+    walk = pbr("wallwalk", "flagstone", 0, mult=2.2, tint=(0.95, 0.9, 0.82), gain=1.2, grime=0.5)  # flags that read
+    cap = pbr("merlon", "flagstone", 0, mult=4.0, tint=(0.8, 0.82, 0.86), gain=1.5, grime=0.1)  # pale grey, not crate-brown
+    slate = pbr("tower_slate", "roof_slate", 0, tint=(0.85, 0.9, 1.05), gain=1.1, grime=0.3,
+                grime_colour=(0.1, 0.1, 0.11))
+    for r in walls:
+        poly_mesh(r, 6.0, walk, "wall", depth=6.0, side_mat=stone)
+        merlons(r[0], 6.0, cap)
+        ivy(r[0], 6.0, COND["ivy"], seed=len(r[0]))
+    rnd_ = random.Random(5)
+    for x, y, rad in towers:
+        cyl(rad, 8.0, (x, y, 4.0), stone, 32)
+        ivy([(x + rad * math.cos(a), y + rad * math.sin(a)) for a in (2 * math.pi * k / 16 for k in range(16))], 8.0,
+            COND["ivy"], seed=int(x * 7 + y), spill=False)
+        if rnd_.random() < 0.5:  # a slate cone
+            bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=rad + 0.35, depth=4.2, location=(x, y, 10.1))
+            bpy.context.active_object.data.materials.append(slate)
+        else:  # an open top: a flagged floor inside a ring of merlons
+            cyl(rad - 0.05, 0.1, (x, y, 8.05), walk, 32)
+            n = max(8, int(2 * math.pi * rad / 1.15))
+            for k in range(n):
+                a = 2 * math.pi * k / n
+                box(0.6, 0.45, 0.75, (x + (rad - 0.3) * math.cos(a), y + (rad - 0.3) * math.sin(a), 8.45), cap,
+                    rot=a + math.pi / 2)
+    for g in gates:  # the gate's arch: a stone span at wall height between its towers, crenellated both sides
+        x, y, w = g[:3]
+        ang = g[3] if len(g) > 3 else 0.0
+        span = g[4] if len(g) > 4 else 8.0
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = [(x + ca * dx - sa * dy, y + sa * dx + ca * dy) for dx, dy in
+               ((-span / 2, -w / 2 - 0.3), (span / 2, -w / 2 - 0.3), (span / 2, w / 2 + 0.3), (-span / 2, w / 2 + 0.3))]
+        poly_mesh([pts], 6.4, walk, "gate", depth=2.4, side_mat=stone)
+        merlons(pts, 6.4, cap)
+
+
+def build_bridges(bridges):
+    deck = pbr("bridge", "flagstone", 0, mult=0.8, tint=(0.8, 0.77, 0.72))
+    for r in bridges:
+        poly_mesh(r, 0.3, deck, "bridge", depth=1.2)
+    return
+
+
+def ridge_cap(ring, parts):
+    """A dark ridge line along a gabled roof's top, so each roof reads as two slopes."""
+    if len(ring) != 4 or not parts:
+        return
+    roof = next((q for q in parts if q.name.startswith("roof")), None)
+    if roof is None:
+        return
+    bpy.context.view_layer.update()
+    top = max(v.co.z for v in roof.data.vertices)
+    ends = [roof.matrix_world @ v.co for v in roof.data.vertices if abs(v.co.z - top) < 1e-4]
+    if len(ends) == 2:
+        (ax, ay, _), (bx, by, _) = ends
+        L_ = math.dist((ax, ay), (bx, by))
+        box(L_, 0.3, 0.2, ((ax + bx) / 2, (ay + by) / 2, top + 0.08), RIDGE, rot=math.atan2(by - ay, bx - ax))
+
+
+def dress_squares(squares):
+    """A market on every square big enough: stalls turned this way and that with goods heaped round them, a well."""
+    if not squares:
+        return
+    stalls = [template(stall(v), f"stall_{v}") for v in STRIPES] +         [template(pavilion(v), f"tent_{v}") for v in STRIPES] + [template(rug(k), f"rug_{k}") for k in range(3)]
+    for t in stalls:
+        t.scale = (STALL,) * 3
+    goods = {k: gltf(v) for k, v in {"crate": "wooden_crate_01", "crate2": "wooden_crate_02", "barrel": "wine_barrel_01",
+                                     "barrel2": "barrel_03", "basket": "wicker_basket_01"}.items()}
+    for t in goods.values():
+        t.scale = (PROP,) * 3
+    w = template(well(), "well")
+    for r in squares:
+        ring = r[0]
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        area = abs(sum(xs[i] * ys[i - 1] - xs[i - 1] * ys[i] for i in range(len(xs)))) / 2
+        if area < 120:
+            continue
+        cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+        place_m(w, cx, cy, z=0.04)
+        # rows of stalls along the square's long axis, aisles between them, kept off the edge and the well
+        i = max(range(len(ring)), key=lambda j: math.dist(ring[j], ring[(j + 1) % len(ring)]))
+        ang = math.atan2(ring[(i + 1) % len(ring)][1] - ring[i][1], ring[(i + 1) % len(ring)][0] - ring[i][0])
+        ca, sa = math.cos(ang), math.sin(ang)
+
+        def inside(x, y, margin):
+            hit = False
+            for k in range(len(ring)):
+                (ax, ay), (bx, by) = ring[k], ring[(k + 1) % len(ring)]
+                if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+                    hit = not hit
+                if margin and math.dist((x, y), (ax + (bx - ax) * 0.5, ay + (by - ay) * 0.5)) < 0:
+                    pass
+            if not hit:
+                return False
+            for k in range(len(ring)):  # distance to each edge
+                (ax, ay), (bx, by) = ring[k], ring[(k + 1) % len(ring)]
+                dx, dy = bx - ax, by - ay
+                t = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+                if math.dist((x, y), (ax + dx * t, ay + dy * t)) < margin:
+                    return False
+            return True
+
+        half = math.sqrt(area) * 0.75
+        v = -half
+        row = 0
+        while v <= half:
+            u = -half + rnd.uniform(0, 2)
+            while u <= half:
+                x, y = cx + u * ca - v * sa, cy + u * sa + v * ca
+                edge_ = not inside(x, y, 11.0)  # the references crowd stalls along a square's edges
+                if inside(x, y, 4.0) and math.dist((x, y), (cx, cy)) > 6 and rnd.random() < (0.95 if edge_ else 0.6):
+                    face = 0 if row % 2 == 0 else 180  # pairs of rows face each other across an aisle
+                    jx, jy = rnd.uniform(-0.5, 0.5), rnd.uniform(-0.4, 0.4)
+                    place_m(rnd.choice(stalls), x + jx, y + jy, rot=math.degrees(ang) + face + rnd.uniform(-7, 7), z=0.04)
+                    bx_, by_ = -math.sin(ang + math.radians(face)) * 2.0, math.cos(ang + math.radians(face)) * 2.0
+                    for _ in range(rnd.randint(2, 4)):  # goods heaped behind the stall
+                        place_m(goods[rnd.choice(list(goods))], x - bx_ + rnd.uniform(-1.2, 1.2),
+                                y - by_ + rnd.uniform(-0.6, 0.6), rot=rnd.uniform(0, 360), z=0.04)
+                u += rnd.uniform(4.0, 5.2)
+            v += 4.4 if row % 2 == 0 else 6.5  # stall backs close, then a wide aisle
+            row += 1
+
+
+def clutter_kit(kinds, baskets, sk):
+    """What stands against a house, by name: (place(x, y, wall angle), weight, village factor, town factor)."""
+    wood = pbr("logs", "planks", 0, mult=1.0, tint=(0.6, 0.45, 0.3))
+    bark = colour("log_end", (0.5, 0.36, 0.22), 0.9)
+    hay = colour("hay", (0.78, 0.65, 0.32), 0.95)
+    water = colour("trough_water", (0.05, 0.12, 0.14), 0.1)
+    cloth = [colour(f"linen{i}", c, 0.9) for i, c in enumerate([(0.85, 0.82, 0.74), (0.6, 0.2, 0.15), (0.3, 0.4, 0.6)])]
+    soil = colour("pot_soil", (0.12, 0.08, 0.05), 1.0)
+    pot = colour("pot", (0.55, 0.28, 0.16), 0.7)
+    flowers = [colour(f"flower{i}", c, 0.6) for i, c in enumerate([(0.8, 0.15, 0.2), (0.9, 0.75, 0.2), (0.6, 0.3, 0.75)])]
+    bench_t = gltf("painted_wooden_bench")
+    bench_t.scale = (PROP,) * 3
+    cart_t = template(cart(), "cart_k")
+
+    def at_wall(objs, x, y, ang):
+        for o in objs:
+            o.rotation_euler = (0, 0, math.radians(ang))
+        return objs
+
+    def heap(x, y, ang):
+        for _ in range(rnd.randint(2, 5)):
+            k = rnd.choice(["barrel", "barrel2", "crate", "crate", "crate2", "bucket"])
+            o = place_m(kinds[k], x + rnd.uniform(-0.9, 0.9), y + rnd.uniform(-0.9, 0.9), rot=rnd.uniform(0, 360), z=0.02)
+            if k.startswith("crate") and rnd.random() < 0.3:
+                place_m(kinds["crate2"], o.location.x, o.location.y, rot=rnd.uniform(0, 360), z=0.02 + 0.55 * PROP)
+        if rnd.random() < 0.5:
+            place_m(sk, x, y, rot=rnd.uniform(0, 360), z=0.02)
+
+    def woodpile(x, y, ang):
+        a = math.radians(ang)
+        for row in range(3):
+            for k in range(6 - row):
+                off = (k - (5 - row) / 2) * 0.24
+                cyl(0.11, 1.1, (x + math.cos(a) * off, y + math.sin(a) * off, 0.12 + row * 0.2), bark, 8,
+                    (0, math.radians(90), a + math.radians(90)))
+
+    def haybale(x, y, ang):
+        for _ in range(rnd.randint(1, 3)):
+            cyl(0.6, 1.0, (x + rnd.uniform(-1, 1), y + rnd.uniform(-1, 1), 0.6), hay, 16,
+                (math.radians(90), 0, math.radians(rnd.uniform(0, 180))))
+
+    def trough(x, y, ang):
+        box(1.8, 0.6, 0.5, (x, y, 0.25), wood, rot=math.radians(ang))
+        box(1.6, 0.42, 0.05, (x, y, 0.48), water, rot=math.radians(ang))
+
+    def washing(x, y, ang):
+        a = math.radians(ang)
+        for s_ in (-1.6, 1.6):
+            cyl(0.05, 1.8, (x + math.cos(a) * s_, y + math.sin(a) * s_, 0.9), wood, 6)
+        for k in range(4):
+            off = -1.1 + k * 0.7
+            box(0.5, 0.04, 0.6, (x + math.cos(a) * off, y + math.sin(a) * off, 1.4), rnd.choice(cloth), rot=a)
+
+    def tubs(x, y, ang):
+        for _ in range(rnd.randint(1, 3)):
+            px, py = x + rnd.uniform(-0.8, 0.8), y + rnd.uniform(-0.4, 0.4)
+            cyl(0.28, 0.4, (px, py, 0.2), pot, 12)
+            cyl(0.25, 0.05, (px, py, 0.4), soil, 12)
+            for _ in range(5):
+                blob(0.09, (px + rnd.uniform(-0.15, 0.15), py + rnd.uniform(-0.15, 0.15), 0.48), rnd.choice(flowers), 0.8, 8)
+
+    def bench(x, y, ang):
+        place_m(bench_t, x, y, rot=ang, z=0.02)
+
+    def a_cart(x, y, ang):
+        place_m(cart_t, x, y, rot=ang + rnd.uniform(-20, 20), z=0.02)
+
+    def basket(x, y, ang):
+        for _ in range(rnd.randint(1, 3)):
+            place_m(rnd.choice(baskets), x + rnd.uniform(-0.6, 0.6), y + rnd.uniform(-0.4, 0.4), rot=rnd.uniform(0, 360), z=0.02)
+
+    return {"heap": (heap, 5, 0.6, 1.4), "woodpile": (woodpile, 3, 1.6, 0.5), "hay": (haybale, 2, 1.6, 0.1),
+            "trough": (trough, 1.5, 1.4, 0.6), "washing": (washing, 1.5, 1.5, 0.5), "tubs": (tubs, 2, 1.0, 1.0),
+            "bench": (bench, 2, 1.0, 1.0), "cart": (a_cart, 1, 1.3, 0.8), "basket": (basket, 2, 1.0, 1.0)}
+
+
+def pavilion(variant):
+    """A square market tent: a striped four-sided canopy peaked on a centre pole, valances round its edge."""
+    canvas = stripes(f"tent_{variant}", *STRIPES[variant], width=0.35)
+    wood = pbr("tent_wood", "planks", 0)
+    bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=2.9, depth=1.3, location=(0, 0, 2.75),
+                                    rotation=(0, 0, math.radians(45)))
+    top = bpy.context.active_object
+    top.data.materials.append(canvas)
+    objs = [top]
+    for x in (-1.5, 1.5):
+        for y in (-1.5, 1.5):
+            objs.append(box(0.08, 0.08, 2.1, (x, y, 1.05), wood))
+    for (x, y, sx, sy) in ((0, -1.62, 3.25, 0.03), (0, 1.62, 3.25, 0.03), (-1.62, 0, 0.03, 3.25), (1.62, 0, 0.03, 3.25)):
+        objs.append(box(sx, sy, 0.3, (x, y, 2.0), canvas))
+    objs.append(box(2.2, 0.8, 0.08, (0, 0, 0.85), wood))  # a trestle table under it
+    return objs
+
+
+def rug(k):
+    """Goods laid out on a rug on the ground: the cheapest pitch in the market."""
+    cloth = colour(f"rug{k}", [(0.5, 0.12, 0.1), (0.15, 0.22, 0.45), (0.45, 0.35, 0.12)][k], 0.95)
+    objs = [box(2.4, 1.6, 0.03, (0, 0, 0.015), cloth)]
+    for i in range(8):
+        c = colour(f"ware{k}{i}", [(0.75, 0.6, 0.3), (0.6, 0.3, 0.15), (0.35, 0.45, 0.2), (0.8, 0.75, 0.6)][i % 4], 0.6)
+        objs.append(blob(0.16, (-0.9 + (i % 4) * 0.6, -0.35 + (i // 4) * 0.7, 0.1), c, 0.5, 10))
+    return objs
+
+
+ROOFS = []
+DECK_Z = 0.08  # a pier's deck: level with the quay
+
+
+def build_pier(line, width, woods, wet, post):
+    """A timber pier as drawn maps show one: boards laid across it (each its own grain and shade, a hair apart, ends
+    a little ragged, now and then one missing), a stringer beam along each side, pilings standing proud of the deck
+    every 2.4 m, the outer quarter darker with damp, a ladder down to the water at the end and rope on a few pilings.
+    Built along +y from the shore end, then turned into place; level with the quay so the two meet flush."""
+    (x0, y0), (x1, y1) = line[0], line[-1]  # out at sea first, the shore end last
+    length = math.dist((x0, y0), (x1, y1))
+    ux, uy = (x0 - x1) / length, (y0 - y1) / length
+    hw = width / 2
+    pitch = 2.5 / 9  # one board of the plank scan at this scale, so each board is one row of the texture
+    parts = []
+    n = int(length / pitch)
+    for i in range(n):
+        y = (i + 0.5) * pitch
+        if y > 3 and rnd.random() < 0.03:
+            continue  # a missing board
+        mat = wet if y > length * 0.75 and rnd.random() < 0.8 else rnd.choice(woods)
+        jit = rnd.uniform(-0.05, 0.05)
+        b = box(width + rnd.uniform(-0.04, 0.1), pitch - 0.025, 0.06, (jit * 0.5, y, DECK_Z - 0.03), mat)
+        b.rotation_euler = (0, rnd.uniform(-0.006, 0.006), rnd.uniform(-0.004, 0.004))
+        parts.append(b)
+    for side in (-1, 1):  # stringers, a little below the boards, and pilings standing proud
+        parts.append(box(0.22, length, 0.3, (side * (hw + 0.12), length / 2, DECK_Z - 0.17), post))
+        t = 1.2
+        while t < length:
+            parts.append(cyl(0.16, 2.6, (side * (hw + 0.14), t, DECK_Z + 0.42 - 1.3), post, 10))
+            if rnd.random() < 0.25:  # rope round a piling top
+                bpy.ops.mesh.primitive_torus_add(major_radius=0.2, minor_radius=0.045, location=(side * (hw + 0.14), t, DECK_Z + 0.3))
+                r = bpy.context.active_object
+                r.data.materials.append(ROPE)
+                parts.append(r)
+            t += 2.4
+    for dy in (-0.22, 0.22):  # a ladder down to the water at the end
+        parts.append(box(0.06, 0.06, 1.9, (hw + 0.3, length - 1.5 + dy, DECK_Z - 0.9), post))
+    for z in range(5):
+        parts.append(box(0.05, 0.5, 0.05, (hw + 0.3, length - 1.5, DECK_Z - 0.2 - z * 0.35), post))
+    if rnd.random() < 0.7:  # a coil of rope on the deck
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.35, minor_radius=0.07, location=(-hw * 0.5, length * rnd.uniform(0.3, 0.8), DECK_Z + 0.06))
+        r = bpy.context.active_object
+        r.data.materials.append(ROPE)
+        parts.append(r)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    o = bpy.context.active_object
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)  # local coordinates = texture space
+    o.location = (x1, y1, 0)
+    o.rotation_euler = (0, 0, math.atan2(-ux, uy))
+    return o
+
+
+def ship():
+    """A small two-masted trader, sails furled on their yards: a plank deck inside a gunwale, hatches, a bowsprit."""
+    hull_m = colour("ship_hull", (0.2, 0.12, 0.07), 0.7)
+    deck_m = pbr("ship_deck", "planks", 0, mult=1.2, tint=(0.85, 0.65, 0.42), gain=1.2)
+    canvas = colour("sail", (0.6, 0.55, 0.44), 0.95)  # sun-bleached, not glaring white
+    spar = colour("spar", (0.25, 0.16, 0.08), 0.7)
+    L_, B_ = 17.0, 5.2
+    outline = []
+    for i in range(13):  # the bow: a curve to a point at +x
+        a = math.radians(-90 + 180 * i / 12)
+        outline.append((L_ * 0.18 + L_ * 0.32 * math.cos(a) ** 0.8 * (1 if math.cos(a) >= 0 else -1), B_ / 2 * math.sin(a)))
+    outline = [(x, y) for x, y in outline]
+    outline += [(-L_ / 2 + 0.6, B_ / 2 * 0.92), (-L_ / 2, B_ / 2 * 0.7), (-L_ / 2, -B_ / 2 * 0.7), (-L_ / 2 + 0.6, -B_ / 2 * 0.92)]
+    outline = outline[6:] + outline[:6]  # start anywhere: a closed ring
+    ring = sorted(outline, key=lambda q: math.atan2(q[1], q[0] - 1.0))
+    hull = poly_mesh([ring], 2.4, hull_m, "hull", depth=2.6)
+    inner = [(1.0 + (x - 1.0) * 0.86, y * 0.82) for x, y in ring]
+    deck = poly_mesh([inner], 2.42, deck_m, "deck")
+    objs = [hull, deck]
+    for x, w in ((-1.5, 1.6), (3.2, 1.3)):
+        objs.append(box(w, 1.4, 0.35, (x, 0, 2.6), deck_m))  # hatches
+    objs.append(box(3.2, B_ * 0.62, 0.5, (-L_ / 2 + 2.2, 0, 2.7), deck_m))  # a raised stern deck
+    for y in (-B_ * 0.31, B_ * 0.31):  # its rails
+        objs.append(box(3.2, 0.1, 0.25, (-L_ / 2 + 2.2, y, 3.05), spar))
+    for x, yard in ((-0.5, B_ * 1.5), (4.8, B_ * 1.3)):
+        objs.append(cyl(0.2, 12, (x, 0, 8.4), spar, 10))
+        objs.append(cyl(0.32, yard, (x, 0, 10.0), canvas, 12, (math.radians(90), 0, 0)))  # furled sail on its yard
+        for k in range(-3, 4):  # ties round the furled sail
+            objs.append(cyl(0.36, 0.12, (x, k * yard / 8, 10.0), spar, 12, (math.radians(90), 0, 0)))
+        objs.append(cyl(0.09, yard + 0.6, (x, 0, 10.0), spar, 8, (math.radians(90), 0, 0)))
+    objs.append(cyl(0.15, 5.0, (L_ / 2 + 1.6, 0, 3.0), spar, 8, (0, math.radians(75), 0)))  # bowsprit
+    return objs
+
+
+def rowboat(colour_rgb):
+    hull_m = colour("hull", colour_rgb, 0.7)
+    inside = pbr("boat_wood", "planks", 0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=24, ring_count=12, location=(0, 0, 0))
+    hull = bpy.context.active_object
+    hull.scale = (2.3, 0.75, 0.45)
+    hull.data.materials.append(hull_m)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=24, ring_count=12, location=(0, 0, 0.12))
+    deck = bpy.context.active_object
+    deck.scale = (2.1, 0.62, 0.32)
+    deck.data.materials.append(inside)
+    objs = [hull, deck]
+    for x in (-0.7, 0.4):  # thwarts
+        objs.append(box(0.18, 1.2, 0.05, (x, 0, 0.42), inside))
+    return objs
+
+
+def shore_sea_material():
+    """The sea shaded by its distance from the shore (prep.py's map): pale in the shallows, deepening smoothly out to
+    sea, broken foam right against the wall, and ripple lines that follow the shore."""
+    m = sea_material()
+    N, L = m.node_tree.nodes, m.node_tree.links
+    b = N["Principled BSDF"]
+    tc = N.new("ShaderNodeTexCoord")
+    img = N.new("ShaderNodeTexImage")
+    img.image = bpy.data.images.load(str(Path(_a[5]).parent / Path(WINDOW["shore_png"]).name))
+    img.image.colorspace_settings.name = "Non-Color"
+    img.interpolation = "Cubic"
+    L.new(tc.outputs["UV"], img.inputs[0])
+    d = img.outputs["Color"]  # 0..1 = 0..25 m from the shore
+    ramp = N.new("ShaderNodeValToRGB")
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.0, (0.1, 0.24, 0.2, 1)
+    els[1].position, els[1].color = 0.8, (0.018, 0.068, 0.085, 1)
+    for pos, c in ((0.12, (0.065, 0.17, 0.155, 1)), (0.4, (0.03, 0.1, 0.11, 1))):
+        e = els.new(pos)
+        e.color = c
+    L.new(d, ramp.inputs[0])
+
+    def op(kind, a, bv=None):
+        n = N.new("ShaderNodeMath")
+        n.operation = kind
+        for i, v in enumerate((a, bv)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    wobble = N.new("ShaderNodeTexNoise")
+    wobble.inputs["Scale"].default_value = 0.35
+    L.new(tc.outputs["Object"], wobble.inputs["Vector"])
+    metres = op("ADD", op("MULTIPLY", d, 25.0), op("MULTIPLY", wobble.outputs["Fac"], 2.5))
+    ripple = op("SINE", op("MULTIPLY", metres, 2 * math.pi / 2.2))  # a ripple every 2.2 m, running along the shore
+    near = op("SUBTRACT", 1.0, op("MINIMUM", op("DIVIDE", d, 0.32), 1.0))  # 1 at the shore, 0 by 8 m out
+    crest = op("MULTIPLY", op("MAXIMUM", op("SUBTRACT", ripple, 0.75), 0.0), op("MULTIPLY", near, 2.4))
+    lit = N.new("ShaderNodeMix")
+    lit.data_type, lit.blend_type = "RGBA", "SCREEN"
+    L.new(crest, lit.inputs[0])
+    L.new(ramp.outputs[0], lit.inputs[6])
+    lit.inputs[7].default_value = (0.25, 0.4, 0.38, 1)
+    foam_n = N.new("ShaderNodeTexNoise")
+    foam_n.inputs["Scale"].default_value = 1.8
+    foam_n.inputs["Detail"].default_value = 10
+    L.new(tc.outputs["Object"], foam_n.inputs["Vector"])
+    edge = op("SUBTRACT", 1.0, op("MINIMUM", op("DIVIDE", d, 0.04), 1.0))  # the first metre
+    foam = op("MULTIPLY", edge, op("MINIMUM", op("MULTIPLY", op("MAXIMUM", op("SUBTRACT", foam_n.outputs["Fac"], 0.42), 0.0), 6.0), 1.0))
+    fm = N.new("ShaderNodeMix")
+    fm.data_type = "RGBA"
+    L.new(foam, fm.inputs[0])
+    L.new(lit.outputs[2], fm.inputs[6])
+    fm.inputs[7].default_value = (0.7, 0.75, 0.72, 1)
+    L.new(fm.outputs[2], b.inputs["Base Color"])
+    return m
+
+
+def foam_material():
+    """Foam against the quay: pale, broken up by noise so it laps rather than lines."""
+    m = sea_material((0.06, 0.16, 0.15))
+    N, L = m.node_tree.nodes, m.node_tree.links
+    nz = N.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 2.2
+    nz.inputs["Detail"].default_value = 10
+    ramp = N.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.52, 0.6
+    ramp.color_ramp.elements[0].color = (0.075, 0.19, 0.165, 1)
+    ramp.color_ramp.elements[1].color = (0.62, 0.68, 0.66, 1)
+    L.new(nz.outputs["Fac"], ramp.inputs[0])
+    L.new(ramp.outputs[0], N["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
+def sea_material(rgb=(0.02, 0.075, 0.09)):
+    """Open water: dark, a soft chop, no glints in lines."""
+    m = bpy.data.materials.new("sea")
+    m.use_nodes = True
+    N, L = m.node_tree.nodes, m.node_tree.links
+    b = N["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Roughness"].default_value = 0.18
+    nz = N.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 3.5
+    nz.inputs["Detail"].default_value = 8
+    bump = N.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.25
+    L.new(nz.outputs["Fac"], bump.inputs["Height"])
+    L.new(bump.outputs[0], b.inputs["Normal"])
+    return m
+
+
+def place_m(t, x, y, rot=0.0, z=0.0):
+    o = t.copy()
+    bpy.context.scene.collection.objects.link(o)
+    o.location = (x, y, z)
+    o.rotation_euler = (0, 0, math.radians(rot))
+    o.hide_render = False
+    return o
+
+
+def light_m(x, y, z, kind):
+    if MODE != "evening":
+        return
+    if kind == "lamp":
+        x += 0.3  # beside the post, under the head: inside either, its light is trapped
+    d = bpy.data.lights.new(kind, "AREA" if kind == "door" else "POINT")
+    if kind == "door":
+        d.energy, d.size = 240, 1.3
+    else:
+        d.energy, d.shadow_soft_size = 420, 0.15
+    d.color = (1.0, 0.62, 0.3)
+    o = bpy.data.objects.new(kind, d)
+    o.location = (x, y, z)
+    o.visible_camera = False  # the lamp is the light: don't draw the light itself as a white square
+    bpy.context.scene.collection.objects.link(o)
+
+
+def build_plan():
+    global CHIMNEY
+    sc = reset(transparent=False)
+    sc.cycles.samples = 96 if MODE == "evening" else 64
+    sc.cycles.use_auto_tile, sc.cycles.tile_size = True, 1024  # smaller tiles: less memory at full size
+    sc.cycles.denoiser, sc.cycles.denoising_use_gpu = "OPTIX", True  # denoise on the card, not in RAM
+    light_and_sky(sc)
+    chimney = pbr("chimney", "brick", 0)
+    flat = []
+    # the sea under everything, then the land with a quay wall down to it
+    sea = plane(WM + 20, HM + 20, shore_sea_material() if "shore_png" in WINDOW else sea_material(), 0, (0, 0, -1.1))
+    flat.append(sea)
+    grass = grass_material("grass", (0.15, 0.2, 0.085))
+    quay = pbr("quay", "stone_wall", 0)
+    for r in WINDOW["land"]:
+        flat.append(poly_mesh(r, 0, grass, "land", depth=1.6, side_mat=quay))
+    cob = pbr("cobbles", "cobbles", 0, mult=0.75, grime=0.28, grime_colour=(0.16, 0.13, 0.1), puddles=0.35)
+    for r in WINDOW["town"]:
+        flat.append(poly_mesh(r, 0.02, cob, "town"))
+    coping = pbr("coping", "flagstone", 0, mult=0.8, tint=(0.82, 0.8, 0.76), gain=1.15, grime=0.3)
+    for r in WINDOW.get("coping", []):  # dressed stones along the quay's edge
+        flat.append(poly_mesh(r, 0.06, coping, "coping"))
+    pave = pbr("pavement", "flagstone", 0, mult=1.1, tint=(0.9, 0.86, 0.8), gain=1.1, grime=0.35)
+    for r in WINDOW.get("pavements", []):  # flagstones along the house fronts: the streets read between them
+        flat.append(poly_mesh(r, 0.05, pave, "pavement"))
+    flag = pbr("flagstone", "flagstone", 0, mult=3.0, grime=0.6)
+    for r in WINDOW["squares"]:
+        flat.append(poly_mesh(r, 0.04, flag, "paving"))
+    earth = pbr("lane", "dirt", 0, mult=1.2, grime=0.3)
+    for r in WINDOW.get("roads", []):  # earth roads and lanes outside the paved town (all of a village's)
+        flat.append(poly_mesh(r, 0.015, earth, "path"))
+    meadow = grass_material("green", (0.17, 0.24, 0.09))
+    yard = pbr("yard", "dirt", 0, mult=1.0, tint=(0.85, 0.75, 0.6), grime=0.3)
+    for r in WINDOW.get("yards", []):  # trodden earth round village houses
+        flat.append(poly_mesh(r, 0.012, yard, "yard"))
+    for r in WINDOW.get("greens", []):
+        flat.append(poly_mesh(r, 0.03, meadow, "green"))
+    for r in WINDOW.get("fields", []):
+        flat.append(poly_mesh(r, 0.01, field_material(), "field"))
+    vm = verge_material()
+    for r in WINDOW.get("verges", []):
+        flat.append(poly_mesh(r, 0.035, vm, "verge"))
+    build_walls(WINDOW.get("walls", []), WINDOW.get("towers", []), WINDOW.get("gates", []))
+    build_bridges(WINDOW.get("bridges", []))
+    build_hedges(WINDOW.get("hedges", []))
+    build_tufts(WINDOW.get("tufts", []))
+    trees_t = [template(canopy(k), f"tree{k}") for k in range(4)]
+    for x, y, r in WINDOW.get("trees", []):
+        place_m(rnd.choice(trees_t), x, y, rot=rnd.uniform(0, 360), z=0.02).scale = (r / 2.8,) * 3
+    dress_squares(WINDOW["squares"])
+    wl = template(well(), "well_mark")
+    for mk in WINDOW.get("landmarks", []):  # the plan's landmarks that aren't buildings
+        if mk.get("kind") == "well":
+            place_m(wl, mk["x"], mk["y"], z=0.03).scale = (1.6,) * 3  # reads at map scale, as drawn wells do
+        elif mk.get("kind") == "shrine":
+            st = colour("shrine", (0.55, 0.52, 0.47), 0.8)
+            box(0.5, 0.5, 2.2, (mk["x"], mk["y"], 1.1), st)
+            box(1.3, 0.3, 0.3, (mk["x"], mk["y"], 1.7), st)
+    # houses where the plan has them
+    global RIDGE
+    RIDGE = colour("ridge", (0.1, 0.07, 0.05), 0.8)
+    # each roof kind in several tints and states of wear, so no two neighbours match (as on the references)
+    variants = {
+        "clay": [pbr(f"roof_clay{i}", "roof_clay", 0, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
+            [((1.0, 1.0, 1.0), 1.0, 0.35), ((1.0, 0.82, 0.7), 1.05, 0.5), ((0.9, 0.72, 0.62), 0.95, 0.6),
+             ((1.05, 0.9, 0.75), 1.15, 0.25)])],
+        "slate": [pbr(f"roof_slate{i}", "roof_slate", 0, tint=t, gain=g, grime=gr, grime_colour=(0.12, 0.16, 0.06))
+                  for i, (t, g, gr) in enumerate([((1.0, 1.0, 1.0), 1.0, 0.7), ((0.85, 0.9, 1.05), 1.1, 0.4),
+                                                  ((0.95, 0.88, 0.8), 0.9, 0.8)])],
+        "thatch": [pbr(f"thatch{i}", "thatch", 0, mult=2.5, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
+            [((1.0, 0.8, 0.48), 2.3, 0.4), ((0.9, 0.75, 0.5), 2.0, 0.55), ((1.05, 0.86, 0.55), 2.5, 0.3)])],
+    }
+
+    class Pick:  # a roof kind, chosen by weight, then one of its variants at random
+        def __init__(self, kind):
+            self.kind = kind
+
+    roofs = [Pick("clay"), Pick("slate"), Pick("thatch")]
+    walls = [colour("plaster", (0.62, 0.55, 0.45), 0.9), pbr("stone", "stone_wall", 0)]
+    fronts = []
+    church_stone = pbr("church_stone", "stone_wall", 0, mult=0.8, tint=(0.92, 0.9, 0.85), gain=1.1, grime=0.4)
+    barn_wood = pbr("barn_wood", "planks", 0, mult=2.0, tint=(0.55, 0.42, 0.3))
+    # the church's slate kept clean and blue-grey: green moss grime reads as ivy once painted
+    church_roof = pbr("church_slate", "roof_slate", 0, tint=(0.85, 0.9, 1.05), gain=1.1, grime=0.25,
+                      grime_colour=(0.1, 0.1, 0.11))
+    hk = WINDOW.get("house_kinds") or ["house"] * len(WINDOW["houses"])
+    churches = []
+    for r, bk in zip(WINDOW["houses"], hk):
+        if bk in ("church", "chapel", "tower"):  # stone and slate, the tower tall with a pyramid roof
+            ring = r[0]
+            xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+            w_, h_ = max(xs) - min(xs), max(ys) - min(ys)
+            area = abs(sum(xs[i] * ys[i - 1] - xs[i - 1] * ys[i] for i in range(len(xs)))) / 2
+            if bk == "tower":
+                cx_, cy_ = sum(xs) / len(xs), sum(ys) / len(ys)
+                me = poly_mesh([ring], 15.0, church_stone, "tower", depth=15.0)
+                e0, e1 = math.dist(ring[0], ring[1]), math.dist(ring[1], ring[2])
+                tilt = math.atan2(ring[1][1] - ring[0][1], ring[1][0] - ring[0][0])  # square to the tower
+                bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=max(e0, e1) * 0.75, depth=5.0,
+                                                location=(cx_, cy_, 17.5), rotation=(0, 0, tilt + math.radians(45)))
+                bpy.context.active_object.data.materials.append(church_roof)
+                parts, centre = [me], (cx_, cy_)
+            else:
+                parts, centre = house(ring, church_roof, church_stone, chimney)
+                for q in parts[2:]:
+                    bpy.data.objects.remove(q)  # a church has no chimney
+                parts = parts[:2]
+            churches.append(centre)
+        elif bk == "barn":
+            parts, centre = house(r[0], rnd.choice(variants["thatch"] + variants["slate"]), barn_wood, chimney)
+        else:
+            wts = [2, 1, 7] if WINDOW.get("kind") == "village" else [5, 3, 2]  # villages are mostly thatch
+            kind = rnd.choices(roofs, weights=wts)[0].kind
+            parts, centre = house(r[0], rnd.choice(variants[kind]), rnd.choice(walls), chimney)
+        ridge_cap(r[0], parts)
+        ivy(r[0], 3.0, COND["ivy"] * (1.0 if bk in ("church", "chapel", "tower") else 0.5), seed=len(churches) +
+            int(r[0][0][0] * 13), spill=False)
+        if bk not in ("church", "chapel", "tower"):  # no woodpiles or carts against a church
+            fronts.append((r[0], centre))
+    # piers: planked decks on posts, a lamp at the end, boats alongside, goods at the root
+    woods = [pbr(f"deck{i}", "planks", 0, mult=2.5, tint=t, gain=1.2) for i, t in
+             enumerate([(0.82, 0.6, 0.38), (0.72, 0.52, 0.34), (0.86, 0.68, 0.46)])]
+    wet = pbr("deck_wet", "planks", 0, mult=2.5, tint=(0.5, 0.4, 0.3), gain=1.0, grime=0.5, grime_colour=(0.08, 0.1, 0.06))
+    post = pbr("piling", "planks", 0, mult=2.5, tint=(0.4, 0.3, 0.22), gain=1.0, grime=0.6, grime_colour=(0.06, 0.08, 0.05))
+    kinds = {k: gltf(v) for k, v in {"crate": "wooden_crate_01", "crate2": "wooden_crate_02", "barrel": "wine_barrel_01",
+                                     "barrel2": "barrel_03", "bucket": "wooden_bucket_01"}.items()}
+    baskets = [template(produce_basket(k), f"basket{k}") for k in range(3)]
+    sk = template(sacks(), "sacks")
+    lp = template(lamp_post(), "lamp")
+    boats = [template(rowboat(c), f"boat{i}") for i, c in enumerate([(0.35, 0.12, 0.08), (0.12, 0.22, 0.3), (0.3, 0.28, 0.2)])]
+    land_rings = WINDOW["land"]
+    global ROPE
+    ROPE = colour("rope", (0.55, 0.45, 0.3), 0.95)
+    def on_a_pier(x, y, margin):
+        """Whether a point is on (or within ``margin`` of) any pier: its distance to the pier's centre line."""
+        for p in WINDOW["piers"]:
+            (ax, ay), (bx, by) = p["line"][0], p["line"][-1]
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+            if math.dist((x, y), (ax + dx * t, ay + dy * t)) < p["width"] / 2 + margin:
+                return True
+        return False
+
+    ship_t = template(ship(), "ship")
+    longest = max(WINDOW["piers"], key=lambda p: math.dist(p["line"][0], p["line"][-1]), default=None)
+    seen = set()
+    for p in WINDOW["piers"]:
+        key = tuple(map(tuple, p["line"]))
+        if key in seen:  # one pier the frame cut in two: build and dress it once
+            continue
+        seen.add(key)
+        build_pier(p["line"], p["width"], woods, wet, post)
+        (x0, y0), (x1, y1) = p["line"][0], p["line"][-1]  # out at sea first, the shore end last
+        length = math.dist((x0, y0), (x1, y1))
+        ux, uy = (x0 - x1) / length, (y0 - y1) / length  # from the shore out to sea
+        ang = math.degrees(math.atan2(uy, ux))
+        half = p["width"] / 2
+        place_m(lp, x0 - ux * 1.2, y0 - uy * 1.2, z=DECK_Z)
+        light_m(x0 - ux * 1.2, y0 - uy * 1.2, 3.2, "lamp")
+        for t in range(10, int(length) - 4, 12):  # lamps along it, by alternate edges
+            sd = half - 0.5 if (t // 12) % 2 else -half + 0.5
+            place_m(lp, x1 + ux * t - uy * sd, y1 + uy * t + ux * sd, z=DECK_Z)
+            light_m(x1 + ux * t - uy * sd, y1 + uy * t + ux * sd, 3.2, "lamp")
+        if p is longest:  # a ship tied up along the longest pier
+            sx, sy = x1 + ux * length * 0.5 + uy * (half + 3.3), y1 + uy * length * 0.5 - ux * (half + 3.3)
+            place_m(ship_t, sx, sy, rot=ang, z=-1.1)
+            boat_sides = (1,)
+        else:
+            boat_sides = (-1, 1)
+        for side in boat_sides:
+            if rnd.random() < 0.85:
+                t = rnd.uniform(0.3, 0.75) * length
+                bx, by = x1 + ux * t - uy * side * (half + 1.3), y1 + uy * t + ux * side * (half + 1.3)
+                if not on_a_pier(bx, by, 1.0):
+                    place_m(rnd.choice(boats), bx, by, rot=ang + rnd.uniform(-8, 8), z=-0.95)
+        for _ in range(rnd.randint(3, 5)):  # cargo along the deck, in heaps
+            t = rnd.uniform(3, max(4, length * 0.8))
+            hx, hy = x1 + ux * t, y1 + uy * t
+            sd = rnd.uniform(-half + 0.8, half - 0.8)
+            for _ in range(rnd.randint(2, 4)):
+                k = rnd.choice(["crate", "crate", "crate2", "barrel", "barrel2", "bucket"])
+                place_m(kinds[k], hx - uy * sd + rnd.uniform(-0.7, 0.7), hy + ux * sd + rnd.uniform(-0.7, 0.7),
+                        rot=rnd.uniform(0, 360), z=DECK_Z)
+            if rnd.random() < 0.5:
+                place_m(sk, hx - uy * sd, hy + ux * sd, rot=rnd.uniform(0, 360), z=DECK_Z)
+    # the quay: bollards along its edge, goods piled here and there, a few lamps
+    bollard = template([cyl(0.18, 0.7, (0, 0, 0.35), colour("iron", (0.06, 0.06, 0.06), 0.4), 10)], "bollard")
+    for r in WINDOW["land"]:
+        ring = r[0]
+        edge = [(ring[i], ring[(i + 1) % len(ring)]) for i in range(len(ring))]
+        for (ax, ay), (bx, by) in edge:
+            L_ = math.dist((ax, ay), (bx, by))
+            ux, uy = ((bx - ax) / L_, (by - ay) / L_) if L_ else (0, 0)
+            nx, ny = uy, -ux  # inwards if the ring is anticlockwise
+            if sum((ring[(j + 1) % len(ring)][0] - ring[j][0]) * (ring[(j + 1) % len(ring)][1] + ring[j][1]) for j in range(len(ring))) > 0:
+                nx, ny = -nx, -ny
+            for t in [x * 6.0 for x in range(int(L_ // 6) + 1)]:
+                x, y = ax + ux * t, ay + uy * t
+                if not (-WM / 2 < x < WM / 2 and -HM / 2 < y < HM / 2):
+                    continue
+                if any(math.dist((x, y), q) < 4.5 for p in WINDOW["piers"] for q in (p["line"][0], p["line"][-1])):
+                    continue
+                place_m(bollard, x - nx * 0.6, y - ny * 0.6, z=0.02)
+                if rnd.random() < 0.45:  # goods waiting on the quay
+                    gx, gy = x - nx * rnd.uniform(2.5, 6), y - ny * rnd.uniform(2.5, 6)
+                    for _ in range(rnd.randint(2, 5)):
+                        k = rnd.choice(["crate", "crate", "crate2", "barrel", "barrel2"])
+                        place_m(kinds[k], gx + rnd.uniform(-1.2, 1.2), gy + rnd.uniform(-1.2, 1.2), rot=rnd.uniform(0, 360), z=0.02)
+                    if rnd.random() < 0.5:
+                        place_m(sk, gx + 1.5, gy - 1.0, rot=rnd.uniform(0, 360), z=0.02)
+                if int(t / 6.0) % 2 == 0:  # a lamp every 12 m along the quay edge
+                    place_m(lp, x - nx * 1.4, y - ny * 1.4, z=0.02)
+                    light_m(x - nx * 1.4, y - ny * 1.4, 2.9, "lamp")
+    # a churchyard round each church: rows of weathered headstones
+    if churches:
+        grave = colour("headstone", (0.5, 0.49, 0.46), 0.85)
+        house_boxes = [(min(p[0] for p in r[0]) - 1, min(p[1] for p in r[0]) - 1, max(p[0] for p in r[0]) + 1,
+                        max(p[1] for p in r[0]) + 1) for r in WINDOW["houses"]]
+        cx_ = sum(c[0] for c in churches) / len(churches)
+        cy_ = sum(c[1] for c in churches) / len(churches)
+        for _ in range(40):
+            a_, d_ = rnd.uniform(0, 2 * math.pi), rnd.uniform(9, 20)
+            gx, gy = cx_ + d_ * math.cos(a_), cy_ + d_ * math.sin(a_)
+            if any(x0 < gx < x1 and y0 < gy < y1 for x0, y0, x1, y1 in house_boxes):
+                continue
+            box(0.7, 0.18, 0.9, (gx, gy, 0.45), grave, rot=rnd.uniform(-0.15, 0.15))
+    # house fronts and yards, dressed by context as the references heap them: against walls, in clusters
+    kit = clutter_kit(kinds, baskets, sk)
+    village = WINDOW.get("kind") == "village"
+    for ring, (cx, cy) in fronts:
+        if not (-WM / 2 - 3 < cx < WM / 2 + 3 and -HM / 2 - 3 < cy < HM / 2 + 3):
+            continue
+        sides = sorted(range(len(ring)), key=lambda j: -math.dist(ring[j], ring[(j + 1) % len(ring)]))[:2]
+        for n_side, i in enumerate(sides):
+            (ax, ay), (bx, by) = ring[i], ring[(i + 1) % len(ring)]
+            L_ = math.dist((ax, ay), (bx, by)) or 1
+            ux, uy = (bx - ax) / L_, (by - ay) / L_
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            ox, oy = (mx - cx), (my - cy)
+            d = math.hypot(ox, oy) or 1
+            ox, oy = ox / d, oy / d  # outwards from the house
+            if n_side == 0:
+                light_m(mx + ox * 0.8, my + oy * 0.8, 2.2, "door")
+            for _ in range(rnd.randint(1, 3) if n_side == 0 else rnd.randint(0, 2)):
+                t = rnd.uniform(-0.4, 0.4) * L_
+                gx, gy = mx + ux * t + ox * 0.9, my + uy * t + oy * 0.9
+                pick = rnd.choices(list(kit), weights=[kit[k][1] * (kit[k][2] if village else kit[k][3]) for k in kit])[0]
+                kit[pick][0](gx, gy, math.degrees(math.atan2(uy, ux)))
+    if STYLE == "drawn":
+        ink(sc, flat)
+    else:
+        draw_ground(flat, ink=False)
+    frame(sc, WM, HM)
+    sc.render.resolution_x, sc.render.resolution_y = round(SW * PX * SCALE), round(SH * PX * SCALE)
+    render(sc, OUT_PNG)
+
+
+build_plan()

@@ -61,6 +61,10 @@ frontend/src/ App.tsx (header, world menu, Play/World/Library), route.ts (hash r
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
             frontend/src/{table/TablePage.tsx, dm/*.tsx panels, components/*Layer|Canvas, lib/sync.ts (WS state)}
+battlemap/  the battle-map worker (own service, not in compose: needs Blender + ComfyUI on a GPU PC): worker.py (FastAPI
+            job queue), prep.py (plan -> window JSON), condition.py (pristine/kept/worn/overgrown from words),
+            blender/build.py (exec-chains scene3.py -> scene.py -> render.py), paint.py (ComfyUI tile painter),
+            grade.py, furnish.py, scripts/ (fetch_assets.py, setup_comfyui.ps1/.sh), workflows/paint_tile_api.json
 scripts/    seed_demo_world.py, import_azgaar.py, build_srd_catalogue.py, llm_smoke.py (each LLM call once),
             forecast_check.py (a whole forecast on the real model, timed per step and per call type),
             move_demo_to_region.py (move an existing demo off the old planet map)
@@ -217,6 +221,22 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   as is (clipped + thinned to the pixel) and only smooths old cell coasts. Layers are ~5 MB each for a medium region;
   tiles ~1.2 MB.
 
+## Battle maps from town plans (`battlemap/`)
+
+Atlas *✦ Battle map here* (inside a town whose plan is on the globe: `atlas.local.globe_plan` finds
+`<atlas>/towns/<uid>.geojson`) -> `POST /api/atlas/local-map` with `renderer` auto|plan|paint (`plan_renderable`:
+a plan there and `client.battlemap_health()["ok"]`) -> `local.render_here` (the spot's place via `_spot_place`,
+`map_brief` tags/words, land clipped to ~2 km round the spot) -> `client.render_battlemap` -> VTT
+`POST /api/battlemaps` (plan written to `uploads/*.battlemap.json`, not the job row) -> job kind `battlemap`
+(`pipeline/battlemaps.py`: POST/poll/GET the worker at `BATTLEMAP_URL`, `register_asset(source="battlemap")`,
+`db.set_view` scale at the worker's `px_per_square`, 70) -> `session.collect` links it like a painting. The worker
+runs one job at a time: `prep.prepare` (`at` = feature, `X,Y` m, or `lonlat:`), Blender subprocess, `grade`,
+`paint.paint` only if `paint.reachable(COMFY_URL)` (else `painted: false`), `furnish` if titled. No grid is ever
+drawn (the table draws its own). Condition words live in `condition.WORDS`; `build.py` wraps `render.py`'s `pbr` to
+scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
+from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
+boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of
@@ -333,6 +353,7 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 docker compose up --build                       # everything, mock mode, Greywater + the demo region on first start
 cd backend && python -m pytest -q               # 113 tests; needs TerminusDB on :6363 (integration ones skip otherwise)
 cd vtt/backend && python -m pytest -q           # 34 tests, self-contained (temp DATA_DIR, mock pipeline)
+python -m pytest -q battlemap/tests             # battle-map worker: prep, condition, job API (Blender/ComfyUI stubbed)
 cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; `npm run build` for the VTT dist
 ```
 
