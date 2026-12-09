@@ -31,6 +31,13 @@ import condition  # noqa: E402
 COND = condition.get(WINDOW.get("condition"), WINDOW.get("climate"))
 BUILT = condition.buildings(WINDOW.get("climate"), WINDOW.get("people"), WINDOW.get("culture"))  # what with, by whom
 STYLE = condition.style(BUILT)  # how houses are shaped here
+CX, CY = WINDOW.get("centre") or (0.0, 0.0)  # the window's centre on its plan: where "here" is, for the seeds
+
+
+def at(x, y, salt=""):
+    """Seed the dice by where a thing stands on the plan (not by what this window built before it): a house, a
+    tree, a heap of crates comes out the same in every map that has it, so neighbouring maps agree."""
+    rnd.seed(f"{salt}:{x + CX:.1f},{y + CY:.1f}")
 _pbr = pbr
 MOSS = (0.1, 0.17, 0.04)
 DUST = (0.25, 0.22, 0.17)   # grime in dry country: pale grit, not dark moss
@@ -433,6 +440,7 @@ def beside_spot(ring, depth):
 def yard_things(beside, quarter, trees_t, wall_of):
     """Beside the houses, what the people living there keep: fishers' net racks and upturned boats, hunters' hides
     stretched on drying racks, the poor's lean-to sheds and muddy puddles, the rich's walled gardens."""
+    rnd.seed("yard")
     post = pbr("yard_post", "planks", 0, mult=2.0, tint=(0.4, 0.3, 0.22))
     net = colour("net", (0.16, 0.15, 0.12), 0.95)
     hide = [pbr(f"rack_hide{i}", "leather", 0, mult=4.0, tint=t) for i, t in enumerate([(1.0, 0.85, 0.7), (0.8, 0.65, 0.5)])]
@@ -441,11 +449,12 @@ def yard_things(beside, quarter, trees_t, wall_of):
     mud = pbr("mud", "dirt", 0, mult=1.0, tint=(0.45, 0.36, 0.28), gain=0.7, grime=0.4, puddles=0.8)
     shed = pbr("lean_to", "planks", 0, mult=2.0, tint=(0.5, 0.42, 0.34), grime=0.6)
     lawn = grass_material("garden_lawn", (0.16, 0.26, 0.09))
-    for ring, area in beside:
+    for ring, area, quarter in beside:
+        at(*extent(ring)[0], "yard")
         if STYLE["nets"] and rnd.random() < STYLE["nets"]:
-            at = beside_spot(ring, 2.5)
-            if at:
-                x, y, ang, _, span = at
+            spot = beside_spot(ring, 2.5)
+            if spot:
+                x, y, ang, _, span = spot
                 w = min(span * 0.7, 5.0)
                 c, s_ = math.cos(ang), math.sin(ang)
                 for side in (-1, 1):  # two posts, a pole between, the net hanging off it in a sag
@@ -457,9 +466,9 @@ def yard_things(beside, quarter, trees_t, wall_of):
                                  z=0.4)
                     b_.rotation_euler.x = math.pi
         if STYLE["racks"] and rnd.random() < STYLE["racks"]:
-            at = beside_spot(ring, 2.0)
-            if at:
-                x, y, ang, _, span = at
+            spot = beside_spot(ring, 2.0)
+            if spot:
+                x, y, ang, _, span = spot
                 w = min(span * 0.6, 4.5)
                 c, s_ = math.cos(ang), math.sin(ang)
                 for side in (-1, 1):
@@ -469,26 +478,26 @@ def yard_things(beside, quarter, trees_t, wall_of):
                     u = (k - 1) * w / 3
                     box(w / 3 - 0.2, 0.05, 1.5, (x + c * u, y + s_ * u, 1.3), rnd.choice(hide), rot=ang)
         if quarter == "poor" and area < 120 and rnd.random() < 0.45:
-            at = beside_spot(ring, 2.2)
-            if at:  # a lean-to shed against the wall, its roof sloping away
-                x, y, ang, (dx, dy), span = at
+            spot = beside_spot(ring, 2.2)
+            if spot:  # a lean-to shed against the wall, its roof sloping away
+                x, y, ang, (dx, dy), span = spot
                 w = min(span * 0.5, 4.0)
                 box(w, 2.0, 1.6, (x - dx * 0.3, y - dy * 0.3, 0.8), shed, rot=ang)
                 box(w + 0.3, 2.4, 0.08, (x - dx * 0.3, y - dy * 0.3, 1.75), shed, rot=ang).rotation_euler.x = \
                     math.radians(-14)
         if quarter == "poor" and rnd.random() < 0.35:
-            at = beside_spot(ring, 3.0)
-            if at:  # a muddy puddle trodden out in the street
-                x, y, ang, _, _ = at
+            spot = beside_spot(ring, 3.0)
+            if spot:  # a muddy puddle trodden out in the street
+                x, y, ang, _, _ = spot
                 bpy.ops.mesh.primitive_cylinder_add(radius=1, depth=0.02, vertices=16, location=(x, y, 0.06))
                 pud = bpy.context.active_object
                 pud.scale = (rnd.uniform(1.2, 2.6), rnd.uniform(0.8, 1.6), 1)
                 pud.rotation_euler.z = ang
                 pud.data.materials.append(mud)
         if quarter == "rich" and area > 80 and rnd.random() < 0.6:
-            at = beside_spot(ring, 5.0)
-            if at:  # a walled garden: a lawn, a clipped hedge round it, a tree
-                x, y, ang, _, span = at
+            spot = beside_spot(ring, 5.0)
+            if spot:  # a walled garden: a lawn, a clipped hedge round it, a tree
+                x, y, ang, _, span = spot
                 w = min(span * 0.9, 9.0)
                 box(w, 4.6, 0.06, (x, y, 0.04), lawn, rot=ang)
                 c, s_ = math.cos(ang), math.sin(ang)
@@ -890,6 +899,7 @@ def build_tufts(tufts):
                                                                  0.3), leaves(f"bush{k}{j}", parched((0.1 + 0.03 * j, 0.22, 0.07), 0.85)),
                                          0.7, 10) for j in range(3)], f"bush{k}"))
     for x, y, kind in tufts:
+        at(x, y, "tuft")
         place_m(rnd.choice(kit[kind]), x, y, rot=rnd.uniform(0, 360), z=0.03)
 
 
@@ -905,6 +915,7 @@ def build_hedges(lines):
                      greens[(k + j) % 3], 0.75, 10) for j in range(3)]
         chunks.append(template(objs, f"hedge_chunk{k}"))
     for line in lines:
+        at(*line[0][:2], "hedge")
         for i in range(1, len(line)):
             (ax, ay), (bx, by) = line[i - 1][:2], line[i][:2]
             L_ = math.dist((ax, ay), (bx, by))
@@ -983,6 +994,7 @@ def dress_squares(squares):
     """A market on every square big enough: stalls turned this way and that with goods heaped round them, a well."""
     if not squares:
         return
+    rnd.seed("stalls")
     stalls = [template(stall(v), f"stall_{v}") for v in STRIPES] +         [template(pavilion(v), f"tent_{v}") for v in STRIPES] + [template(rug(k), f"rug_{k}") for k in range(3)]
     for t in stalls:
         t.scale = (STALL,) * 3
@@ -998,6 +1010,7 @@ def dress_squares(squares):
         if area < 120:
             continue
         cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+        at(cx, cy, "square")
         place_m(w, cx, cy, z=0.04)
         # rows of stalls along the square's long axis, aisles between them, kept off the edge and the well
         i = max(range(len(ring)), key=lambda j: math.dist(ring[j], ring[(j + 1) % len(ring)]))
@@ -1431,6 +1444,7 @@ def build_plan():
     build_tufts(WINDOW.get("tufts", []))
     trees_t = [template(canopy(k), f"tree{k}") for k in range(4)]
     for x, y, r in WINDOW.get("trees", []):
+        at(x, y, "tree")
         place_m(rnd.choice(trees_t), x, y, rot=rnd.uniform(0, 360), z=0.02).scale = (r / 2.8,) * 3
     dress_squares(WINDOW["squares"])
     if STYLE["runes"] or STYLE["pools"]:
@@ -1567,11 +1581,17 @@ def build_plan():
     t_roof = church_roof if temple["roof"] == "slate" else variants[temple["roof"]][0]
     glaze = [colour("dome_glaze", (0.16, 0.36, 0.42), 0.35), colour("dome_gilt", (0.62, 0.48, 0.2), 0.4)]
     dome_mats = [wall_of("limewash"), colour("dome_clay", (0.62, 0.4, 0.26), 0.8)]
+    rnd.seed("terrace")
     kit = terrace_kit(wall_of("limewash")) if STYLE["terrace"] else None
     hk = WINDOW.get("house_kinds") or ["house"] * len(WINDOW["houses"])
     churches = []
-    for r, bk in zip(WINDOW["houses"], hk):
+    house_quarters = WINDOW.get("house_districts") or []
+    for hi, (r, bk) in enumerate(zip(WINDOW["houses"], hk)):
         shape = "house"
+        hx, hy = sum(p[0] for p in r[0]) / len(r[0]), sum(p[1] for p in r[0]) / len(r[0])
+        at(hx, hy, "house")  # every choice for this house, from where it stands
+        if hi < len(house_quarters):
+            quarter = house_quarters[hi]  # the quarter this house stands in, not the window's
         if bk in ("church", "chapel", "tower"):  # the tower tall with a spire (or a dome)
             ring = r[0]
             xs, ys = [p[0] for p in ring], [p[1] for p in ring]
@@ -1655,12 +1675,12 @@ def build_plan():
             parts += on_stilts(parts, r[0], deck, stilt)
             (sx_, sy_), sa, sb, _ = extent(r[0])
             decks.append((sx_, sy_, min(sa, sb) / 2 + 1.2, 1.8))
-        ivy(r[0], 3.0, COND["ivy"] * (1.0 if bk in ("church", "chapel", "tower") else 0.5), seed=len(churches) +
-            int(r[0][0][0] * 13), spill=False)
+        ivy(r[0], 3.0, COND["ivy"] * (1.0 if bk in ("church", "chapel", "tower") else 0.5), seed=int(abs(hx + CX) * 13 +
+            abs(hy + CY) * 7), spill=False)
         if bk not in ("church", "chapel", "tower"):  # no woodpiles or carts against a church
             fronts.append((r[0], centre))
             if shape == "house" and bk != "barn":  # (a barn's area isn't worked out)
-                beside.append((r[0], area))
+                beside.append((r[0], area, quarter))
     yard_things(beside, quarter, trees_t, wall_of)
     if STYLE["walkways"]:  # plank walks between the stilt decks, rope bridges between the tree platforms
         link_decks(decks, deck)
@@ -1672,6 +1692,7 @@ def build_plan():
     post = pbr("piling", "planks", 0, mult=2.5, tint=(0.4, 0.3, 0.22), gain=1.0, grime=0.6, grime_colour=(0.06, 0.08, 0.05))
     kinds = {k: gltf(v) for k, v in {"crate": "wooden_crate_01", "crate2": "wooden_crate_02", "barrel": "wine_barrel_01",
                                      "barrel2": "barrel_03", "bucket": "wooden_bucket_01"}.items()}
+    rnd.seed("kit")
     baskets = [template(produce_basket(k), f"basket{k}") for k in range(3)]
     sk = template(sacks(), "sacks")
     lp = template(lamp_post(), "lamp")
@@ -1697,6 +1718,7 @@ def build_plan():
         if key in seen:  # one pier the frame cut in two: build and dress it once
             continue
         seen.add(key)
+        at(*p["line"][0][:2], "pier")
         build_pier(p["line"], p["width"], woods, wet, post)
         (x0, y0), (x1, y1) = p["line"][0], p["line"][-1]  # out at sea first, the shore end last
         length = math.dist((x0, y0), (x1, y1))
@@ -1744,6 +1766,7 @@ def build_plan():
                 nx, ny = -nx, -ny
             for t in [x * 6.0 for x in range(int(L_ // 6) + 1)]:
                 x, y = ax + ux * t, ay + uy * t
+                at(x, y, "quay")
                 if not (-WM / 2 < x < WM / 2 and -HM / 2 < y < HM / 2):
                     continue
                 if any(math.dist((x, y), q) < 4.5 for p in WINDOW["piers"] for q in (p["line"][0], p["line"][-1])):
@@ -1766,6 +1789,7 @@ def build_plan():
                         max(p[1] for p in r[0]) + 1) for r in WINDOW["houses"]]
         cx_ = sum(c[0] for c in churches) / len(churches)
         cy_ = sum(c[1] for c in churches) / len(churches)
+        at(cx_, cy_, "graves")
         for _ in range(40):
             a_, d_ = rnd.uniform(0, 2 * math.pi), rnd.uniform(9, 20)
             gx, gy = cx_ + d_ * math.cos(a_), cy_ + d_ * math.sin(a_)
@@ -1776,6 +1800,7 @@ def build_plan():
     kit = clutter_kit(kinds, baskets, sk)
     village = WINDOW.get("kind") == "village"
     for ring, (cx, cy) in fronts:
+        at(cx, cy, "front")
         if not (-WM / 2 - 3 < cx < WM / 2 + 3 and -HM / 2 - 3 < cy < HM / 2 + 3):
             continue
         sides = sorted(range(len(ring)), key=lambda j: -math.dist(ring[j], ring[(j + 1) % len(ring)]))[:2]

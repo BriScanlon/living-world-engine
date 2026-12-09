@@ -275,7 +275,7 @@ The world engine drives the VTT over its REST API (server to server; the VTT nev
 | GET | `/api/jobs/{id}` | one job's progress and result |
 | GET · POST · DELETE | `/api/session-log` (`DELETE /api/session-log/{id}` for one entry) | the session log |
 | POST | `/api/upload` | also takes `tags` (comma-separated); maps tagged `lwe-overland:…` open fitted to the screen with no battle grid |
-| GET · POST | `/api/battlemaps/health` · `/api/battlemaps` | the battle-map worker's state · render a map from a town plan `{plan_id \| plan (+land), at, size, condition, climate (dry/warm/temperate/wet/cold), people, culture, district, description, title, subtitle, paint, tags, push}`: a job; the map is added at true scale (`source: "battlemap"`, tags `lwe-battlemap`, `condition:<level>`) |
+| GET · POST | `/api/battlemaps/health` · `/api/battlemaps` | the battle-map worker's state · render a map from a town plan `{plan_id \| plan (+land), at, size, condition, climate (dry/warm/temperate/wet/cold), people, culture, district, margin, context (maps next door: `{map_id, dx, dy}`; their padded pictures, kept as `<id>-padded.jpg`, are sent to the worker to paint up to), description, title, subtitle, paint, tags, push}`: a job; the map is added at true scale (`source: "battlemap"`, tags `lwe-battlemap`, `condition:<level>`) |
 | GET · POST · DELETE | `/api/table/tokens` | tokens on the current map: list (hidden ones too), place `{asset_id?, name?, x?, y?, size?, hidden?}`, clear |
 
 The **Session Log** panel on `/dm` records every map pushed and scene opened automatically; type notes as play goes.

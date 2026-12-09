@@ -69,6 +69,11 @@ class JobRequest(BaseModel):
     mode: str = Field(default="day", pattern="^(day|evening)$")
     paint: bool = True
     seed: int = 5
+    # one tile of a map made over time: ``margin`` squares rendered round it and painted to match ``context``, the
+    # maps already made next door ({"image": base64 JPEG, "dx", "dy": its centre, metres east and north of this
+    # one's}); the padded picture is kept (``/jobs/{id}/image?padded=true``) for the maps made after it
+    margin: int = Field(default=0, ge=0, le=8)
+    context: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
 
 
 JOBS: dict[str, dict[str, Any]] = {}
@@ -133,18 +138,21 @@ def status(jid: str) -> dict[str, Any]:
 
 
 @app.get("/jobs/{jid}/image", dependencies=[Depends(_check_key)])
-def image(jid: str, clean: bool = False) -> FileResponse:
+def image(jid: str, clean: bool = False, padded: bool = False) -> FileResponse:
     """The finished map; ``clean``: without the title, compass and scale (for the atlas, where it lies on the
-    globe)."""
+    globe); ``padded``: the painted picture with its margin (a tile's, for the maps made next to it)."""
     job = JOBS.get(jid)
     if not job or job["status"] != "done":
         raise HTTPException(404, "No finished map for that job")
-    path = job["clean"] if clean else job["image"]
-    return FileResponse(path, media_type="image/jpeg", filename=f"battlemap-{jid}{'-clean' if clean else ''}.jpg")
+    if padded and not job.get("padded"):
+        raise HTTPException(404, "That map has no padded picture")
+    path = job["padded"] if padded else job["clean"] if clean else job["image"]
+    return FileResponse(path, media_type="image/jpeg",
+                        filename=f"battlemap-{jid}{'-padded' if padded else '-clean' if clean else ''}.jpg")
 
 
 def _public(job: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in job.items() if k not in ("req", "image", "clean")}
+    return {k: v for k, v in job.items() if k not in ("req", "image", "clean", "padded")}
 
 
 def _sweep() -> None:
@@ -172,13 +180,15 @@ def run_job(jid: str) -> None:
         feat = req.land if req.land.get("type") == "Feature" else {"type": "Feature", "geometry": req.land}
         land.write_text(json.dumps(feat), "utf-8")
     _set(jid, status="running", stage="prep", progress=0.02)
-    window = prep.prepare(str(d / "plan.json"), str(d / "window.json"), at=req.at, size=req.size,
+    sw, sh = map(int, req.size.lower().split("x"))
+    m = req.margin
+    window = prep.prepare(str(d / "plan.json"), str(d / "window.json"), at=req.at, size=f"{sw + 2 * m}x{sh + 2 * m}",
                           land=str(land) if land else None, seed=req.seed, condition=req.condition,
                           describe=req.description, climate=req.climate, people=req.people, culture=req.culture,
                           district=req.district)
     _set(jid, condition=window["condition"], climate=window["climate"], people=window["people"],
-         culture=window["culture"], district=window["district"], kind=window["kind"], squares=window["squares_wh"], stage="render",
-         progress=0.05)
+         culture=window["culture"], district=window["district"], kind=window["kind"], squares=[sw, sh], margin=m,
+         stage="render", progress=0.05)
 
     png = d / "render.png"
     env = {**os.environ, "BATTLEMAP_ASSETS": str(ASSETS)}
@@ -198,9 +208,19 @@ def run_job(jid: str) -> None:
         _set(jid, stage="paint", progress=0.3)
         out = d / "painted.png"
         paint.paint(str(graded), str(out), window=str(d / "window.json"), comfy_url=COMFY_URL,
-                    progress=lambda done, total: _set(jid, progress=round(0.3 + 0.65 * done / total, 3)))
+                    progress=lambda done, total: _set(jid, progress=round(0.3 + 0.65 * done / total, 3)),
+                    context=_context(req.context, graded, d) if req.context else None)
         final, painted = out, True
     from PIL import Image
+    padded = None
+    if m:  # the tile itself is the middle; the painted margin is kept for the maps next door
+        full = Image.open(final).convert("RGB")
+        if painted:
+            padded = d / "padded.jpg"
+            full.save(padded, quality=92)
+        px = m * PX_PER_SQUARE
+        final = d / "core.png"
+        full.crop((px, px, full.width - px, full.height - px)).save(final)
     clean = d / "clean.jpg"
     Image.open(final).convert("RGB").save(clean, quality=92)
     if req.title:
@@ -210,7 +230,43 @@ def run_job(jid: str) -> None:
         final = furnished
     jpg = d / "map.jpg"
     Image.open(final).convert("RGB").save(jpg, quality=92)
-    _set(jid, status="done", stage="done", progress=1.0, painted=painted, image=str(jpg), clean=str(clean))
+    _set(jid, status="done", stage="done", progress=1.0, painted=painted, image=str(jpg), clean=str(clean),
+         padded=str(padded) if padded else None)
+
+
+def _context(context: list[dict[str, Any]], render: Path, d: Path):
+    """The maps next door laid into this map's frame: their pixels (nearest first: a nearer one's paint wins where
+    two overlap) and where they are. North is up on every map and all are at PX_PER_SQUARE, so each is placed by
+    its centre's offset alone."""
+    import base64
+    import io
+
+    import numpy as np
+    from PIL import Image
+    W, H = Image.open(render).size
+    K = np.zeros((H, W, 3))
+    M = np.zeros((H, W))
+    px_m = PX_PER_SQUARE / 1.524
+    for c in context:
+        try:
+            im = Image.open(io.BytesIO(base64.b64decode(c["image"]))).convert("RGB")
+        except (KeyError, ValueError, OSError):
+            continue
+        x0 = round(W / 2 + float(c["dx"]) * px_m - im.width / 2)
+        y0 = round(H / 2 - float(c["dy"]) * px_m - im.height / 2)
+        sx0, sy0 = max(0, -x0), max(0, -y0)
+        dx0, dy0 = max(0, x0), max(0, y0)
+        w_, h_ = min(im.width - sx0, W - dx0), min(im.height - sy0, H - dy0)
+        if w_ <= 0 or h_ <= 0:
+            continue
+        a = np.asarray(im).astype(float)[sy0:sy0 + h_, sx0:sx0 + w_]
+        free = M[dy0:dy0 + h_, dx0:dx0 + w_] == 0
+        K[dy0:dy0 + h_, dx0:dx0 + w_][free] = a[free]
+        M[dy0:dy0 + h_, dx0:dx0 + w_][free] = 1
+    if not M.any():
+        return None
+    Image.fromarray(K.astype(np.uint8)).save(d / "context.jpg", quality=85)
+    return K, M
 
 
 def _loop() -> None:

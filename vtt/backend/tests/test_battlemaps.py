@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -46,11 +47,12 @@ class FakeWorker:
                 return httpx.Response(200, json={"id": "j1", "status": "running", "stage": "render", "progress": 0.1})
             return httpx.Response(200, json={"id": "j1", "status": "done", "stage": "done", "progress": 1.0,
                                              "painted": self.painted, "condition": "worn", "px_per_square": 70,
-                                             "squares": [40, 28]})
+                                             "squares": [40, 28], "margin": self.jobs["j1"].get("margin", 0)})
         if path == "/jobs/j1/image":
             self.clean_asked = self.clean_asked or request.url.params.get("clean") == "true"
+            padded = request.url.params.get("padded") == "true"
             buf = io.BytesIO()
-            Image.new("RGB", (2800, 1960), (120, 110, 90)).save(buf, "JPEG")
+            Image.new("RGB", (3360, 2520) if padded else (2800, 1960), (120, 110, 90)).save(buf, "JPEG")
             return httpx.Response(200, content=buf.getvalue(), headers={"content-type": "image/jpeg"})
         return httpx.Response(404)
 
@@ -125,3 +127,25 @@ def test_a_saved_plan_without_geometry_is_refused(worker):
         assert client.post("/api/battlemaps", json={"plan_id": "nope"}).status_code == 409
         assert client.post("/api/battlemaps", json={"plan_id": "../x"}).status_code == 422
         assert client.post("/api/battlemaps", json={"plan": PLAN, "condition": "shiny"}).status_code == 422
+
+
+def test_a_tile_keeps_its_padded_picture_for_the_next_one(worker):
+    """A map with a margin keeps the worker's padded picture; the map made next to it later sends that picture to
+    the worker as its context, placed by the offset the engine gave."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    with TestClient(app) as client:
+        first = _wait(client, client.post("/api/battlemaps", json={"plan": PLAN, "margin": 4}).json()["id"])
+        a = first["result_asset_id"]
+        assert (settings.maps_dir / f"{a}-padded.jpg").exists()
+        worker.polls = 0
+        r = client.post("/api/battlemaps", json={"plan": PLAN, "margin": 4,
+                                                 "context": [{"map_id": a, "dx": 60.96, "dy": 0},
+                                                             {"map_id": "gone", "dx": -60.96, "dy": 0}]})
+        assert _wait(client, r.json()["id"])["status"] == "done"
+        ctx = worker.jobs["j1"]["context"]
+        assert len(ctx) == 1 and ctx[0]["dx"] == 60.96  # the one we still have, padded; the missing one left out
+        assert Image.open(io.BytesIO(base64.b64decode(ctx[0]["image"]))).size == (3360, 2520)
+        assert client.post("/api/battlemaps", json={"plan": PLAN, "context": [{"map_id": "../x", "dx": 0, "dy": 0}]}
+                           ).status_code == 422

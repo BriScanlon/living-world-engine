@@ -360,6 +360,13 @@ async def upload_plan(file: UploadFile = File(...), geometry: UploadFile | None 
     return asset
 
 
+class BattlemapContext(BaseModel):
+    """A map already made next door, to paint up to: its library id and its centre's offset from this map's."""
+    map_id: str = Field(max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    dx: float = Field(ge=-2000, le=2000)  # metres east
+    dy: float = Field(ge=-2000, le=2000)  # metres north
+
+
 class BattlemapRequest(BaseModel):
     """A battle map rendered from a town plan by the battle-map worker: a saved plan's (``plan_id``) or a plan given
     whole (``plan``: GeoJSON, a generator's export or a plan laid on the globe, with its ``land``)."""
@@ -378,6 +385,8 @@ class BattlemapRequest(BaseModel):
     subtitle: str | None = Field(default=None, max_length=120)
     paint: bool = True
     tags: list[str] = Field(default_factory=list, max_length=8)
+    margin: int = Field(default=0, ge=0, le=8)  # squares rendered round the map, painted to match ``context``
+    context: list[BattlemapContext] = Field(default_factory=list, max_length=8)
     push: bool = False
 
 

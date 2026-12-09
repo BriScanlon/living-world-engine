@@ -373,13 +373,18 @@ def wild_plan(folder: Path, lon: float, lat: float, biome: int | None) -> dict[s
     k = 111_320 * math.cos(math.radians(lat))
     span = 120.0  # metres either side of the spot: trees well past the map's edge
     busy = unary_union([shape(f["geometry"]).buffer((f["properties"]["width"] / 2 + 2.5) / k) for f in ways])
-    rng = random.Random(f"wild:{round(lon, 5)},{round(lat, 5)}")
+    # one tree to a cell of a grid laid on the world (in degrees, its width fixed for the whole degree of latitude),
+    # each cell's tree from its own seed: the same wood whichever spot it is seen from, so neighbouring maps agree
+    cell = math.sqrt(10_000 / TREES_PER_HA[biome])
+    d_lat, d_lon = cell / 110_574, cell / (111_320 * math.cos(math.radians(round(lat))))
     trees = []
-    for _ in range(int(TREES_PER_HA[biome] * (2 * span) ** 2 / 10_000)):
-        p = Point(lon + rng.uniform(-span, span) / k, lat + rng.uniform(-span, span) / 110_574)
-        if not busy.contains(p):
-            trees.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [p.x, p.y]},
-                          "properties": {"layer": "trees"}})
+    for i in range(math.floor((lon - span / k) / d_lon), math.floor((lon + span / k) / d_lon) + 1):
+        for j in range(math.floor((lat - span / 110_574) / d_lat), math.floor((lat + span / 110_574) / d_lat) + 1):
+            rng = random.Random(f"wildtree:{i},{j}:{cell:.2f}")
+            p = Point((i + rng.random()) * d_lon, (j + rng.random()) * d_lat)
+            if not busy.contains(p):
+                trees.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [p.x, p.y]},
+                              "properties": {"layer": "trees"}})
     return {"type": "FeatureCollection", "properties": {"anchor": [lon, lat]}, "features": ways + trees}
 
 
@@ -432,9 +437,15 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     the globe has them, so they carry on across the map's edges. Poll the job with ``vtt_link.session.collect``.
     How worn the place looks comes from ``condition``, else from what the DM wrote (the town's and the place's own
     descriptions, never the generated brief: its "these wilds" read as overgrown), and what wear looks like from the
-    biome's climate. ValueError: nothing to build."""
+    biome's climate. A map of the usual size is the map of the tile there (``atlas.tiles``): centred on the tile,
+    rendered with a margin painted to match the maps already made next door, so they join up. ValueError: nothing
+    to build."""
+    from atlas import tiles
     from vtt_link import client
     from vtt_link.session import map_brief
+    tiled = size == f"{tiles.CORE[0]}x{tiles.CORE[1]}"
+    if tiled:  # the tile here: maps made near each other line up, edge to edge
+        lon, lat = tiles.snap(lon, lat)
     # street-level maps are ~60 m across: one a street away is another place, not this one again
     info = brief(store, lon, lat, branch, day, same_km=NEAR_KM["same_map"])
     s = info["look"].get("settlement")
@@ -451,8 +462,10 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     own = None if "local-map" in (place.get("tags") or []) else place.get("description")  # a spot's is generated
     words = " ".join(t for t in (town.get("description"), own, description) if t)
     sub = s["name"] if s else (info["look"].get("province") or {}).get("name")
+    context = tiles.neighbours(w.of_type("Map"), lon, lat) if tiled else []  # the maps next door, to paint up to
     job = client.render_battlemap(
         plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
         climate=climate_of(info["look"]), culture=culture_of(town, words), title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
-        push=push)
-    return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}
+        margin=tiles.MARGIN if tiled else 0, context=context, push=push)
+    return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan",
+            "tile": list(tiles.tile_of(lon, lat)) if tiled else None, "context": len(context)}

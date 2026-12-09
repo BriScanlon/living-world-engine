@@ -238,7 +238,7 @@ def to_shore(line, land):
     return LineString([(far.x, far.y), (near.x, near.y)])
 
 
-def drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, polys, rings) -> list:
+def drifts(cond, scatter, blocks, wall_geoms, road_u, town, village, land, win, polys, rings) -> list:
     """Sand and dust blown against the house and wall feet and in ragged patches over the paving: how a neglected
     place in dry country looks (rings, window metres). None where it rains, or the place is kept."""
     amount = (cond["grime"] - 1.0) / 0.8 if cond["dust"] > 0 else 0  # worn ~0.4, overgrown 1
@@ -250,13 +250,10 @@ def drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, poly
     blobs = []
     for area, per, r0, r1 in ((feet, 5.0, 0.7, 2.2), (paved, 70.0, 1.0, 3.0)):
         for q in polys(area, 0.5):
-            x0, y0, x1, y1 = q.bounds
-            for _ in range(int(q.area / per * amount)):
-                pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
-                if q.contains(pt):
-                    r = rnd.uniform(r0, r1)  # a squashed, turned blob: drifts are longer than they are wide
-                    b = shapely.affinity.scale(pt.buffer(r, 6), rnd.uniform(1.0, 2.2), rnd.uniform(0.5, 1.0))
-                    blobs.append(shapely.affinity.rotate(b, rnd.uniform(0, 180)))
+            for pt, r_ in scatter(q, per / amount, f"drift{per}"):
+                r = r_.uniform(r0, r1)  # a squashed, turned blob: drifts are longer than they are wide
+                b = shapely.affinity.scale(pt.buffer(r, 6), r_.uniform(1.0, 2.2), r_.uniform(0.5, 1.0))
+                blobs.append(shapely.affinity.rotate(b, r_.uniform(0, 180)))
     if not blobs:
         return []
     sand = unary_union(blobs).intersection(paved.union(feet)).simplify(0.15)
@@ -299,7 +296,6 @@ def main():
 
 
 def _run(a) -> dict:
-    rnd = random.Random(a.seed)
     sw, sh = map(int, a.size.lower().split("x"))
     W, H = sw * SQ, sh * SQ
     layers, land = read_plan(a.plan, a.land)
@@ -307,6 +303,26 @@ def _run(a) -> dict:
     move = lambda g: shapely.affinity.translate(g, -cx, -cy)  # noqa: E731
     layers = {k: [(move(g), p) for g, p in v] for k, v in layers.items()}
     win = box(-W / 2 - 4, -H / 2 - 4, W / 2 + 4, H / 2 + 4)
+    # houses, squares and the blocks split into plots are kept whole this far past the frame: a house the frame cuts
+    # is built (and roofed) as it stands, so the map next door builds the same one
+    win_big = win.buffer(30, join_style="mitre")
+
+    # everything chosen at random is chosen by where it is in the plan, not by what came before it in this window:
+    # the same house, tree and tuft wherever the window falls, so neighbouring maps agree where they overlap
+    def wr(key, x, y):
+        return random.Random(f"{key}:{x + cx:.1f},{y + cy:.1f}")
+
+    def scatter(q, per, key):
+        """Points over ``q`` about one per ``per`` m2, each with its own random: one jittered point in each cell of a
+        grid laid on the plan (not the window)."""
+        s = math.sqrt(max(per, 0.5))
+        x0, y0, x1, y1 = q.bounds
+        for i in range(math.floor((x0 + cx) / s), math.floor((x1 + cx) / s) + 1):
+            for j in range(math.floor((y0 + cy) / s), math.floor((y1 + cy) / s) + 1):
+                r = random.Random(f"{key}:{i},{j}:{s:.3f}")
+                pt = Point(i * s + r.random() * s - cx, j * s + r.random() * s - cy)
+                if q.contains(pt):
+                    yield pt, r
     # no land given (nor an "earth" layer): all land; already in window coordinates, so not moved
     land = win.buffer(50) if land is None else move(land)
     water = union(layers, "water")
@@ -316,8 +332,8 @@ def _run(a) -> dict:
     if not water.is_empty:  # the plan's own water (rivers, ponds) is not land
         land = land.difference(water)
 
-    def polys(g, min_area=0.5):
-        g = shapely.make_valid(g).intersection(win)
+    def polys(g, min_area=0.5, within=None):
+        g = shapely.make_valid(g).intersection(win if within is None else within)
         return [p for p in shapely.get_parts(g) if p.geom_type == "Polygon" and p.area > min_area]
 
     def rings(p):
@@ -358,7 +374,7 @@ def _run(a) -> dict:
     road_u = unary_union(roads) if roads else shapely.Polygon()
     out["roads"] = [rings(q) for q in polys(road_u.intersection(land).difference(town))]  # earth roads outside town
     out["bridges"] = bridges
-    out["squares"] = [rings(q) for q in polys(union(layers, "squares").intersection(land))]
+    out["squares"] = [rings(q) for q in polys(union(layers, "squares").intersection(land), within=win_big)]
     out["greens"] = [rings(q) for q in polys(union(layers, "greens").intersection(land))]
     out["fields"] = [rings(q) for q in polys(union(layers, "fields").intersection(land).difference(road_u))]
     # walls, their towers and gates
@@ -396,7 +412,7 @@ def _run(a) -> dict:
                     gates.append([c.x, c.y, width, 0.0, 8.0])
     out["walls"], out["towers"], out["gates"] = walls, towers, gates
     # houses: plan footprints squared up; town-scale blocks split into plots; kept off the quay and the roads
-    quay = win.difference(land).buffer(5)
+    quay = win_big.difference(land).buffer(5)
     houses = []
     # each footprint on its own: a generator's houses share walls, so a union would merge whole streets into blocks
     house_kinds = []
@@ -404,10 +420,13 @@ def _run(a) -> dict:
         kinds = p0.get("kinds") or []  # our village plans name each building: house, barn, church, inn...
         for idx, g in enumerate(shapely.get_parts(g0)):
             kind = kinds[idx] if idx < len(kinds) else "house"
-            for q in polys(g):
+            # whole, not cut by the window: a block is split into the same plots wherever the window falls
+            for q in [p for p in shapely.get_parts(shapely.make_valid(g))
+                      if p.geom_type == "Polygon" and p.area > 0.5 and p.intersects(win_big)]:
                 keep_off = quay.union(road_u)
                 if q.area > 260 and kind == "house":
-                    new = plots(q, keep_off, rnd)
+                    new = [h for h in plots(q, keep_off, wr("plots", q.centroid.x, q.centroid.y))
+                           if h.intersects(win_big)]
                 elif kind in ("church", "chapel"):  # split into tower, nave and chancel, each its own roof
                     parts_ = church_parts(q, big=kind == "church")
                     houses += [g_ for g_, _ in parts_]
@@ -419,6 +438,10 @@ def _run(a) -> dict:
                 house_kinds += [kind] * len(new)
     out["houses"] = [rings(h) for h in houses]
     out["house_kinds"] = house_kinds
+    # who lives in each house: the district it stands in (a house on a quarter's edge as its own quarter builds)
+    named_d = [(g, p.get("name")) for g, p in layers.get("districts", [])]
+    out["house_districts"] = [a.district or condition.district_of(
+        next((n for g, n in named_d if g.contains(h.centroid)), None)) for h in houses]
     blocks = unary_union(houses) if houses else shapely.Polygon()
     out["yards"] = [rings(q) for q in polys(blocks.buffer(2.5, join_style="round").difference(road_u)
                                              .intersection(land))] if rural else []
@@ -455,16 +478,14 @@ def _run(a) -> dict:
             if line.intersects(win):
                 out["piers"].append({"line": list(map(list, line.coords)), "width": min(3.2, p.get("width") or 3.0)})
     # trees: the plan's own, else scattered over greens and round the edge of town
-    trees = [[pt.x, pt.y, rnd.uniform(2.2, 3.6)] for g, _ in layers.get("trees", []) for pt in shapely.get_parts(g)
-             if win.contains(pt)]
+    trees = [[pt.x, pt.y, wr("tree", pt.x, pt.y).uniform(2.2, 3.6)] for g, _ in layers.get("trees", [])
+             for pt in shapely.get_parts(g) if win.contains(pt)]
     if not trees:
         grow = union(layers, "greens").intersection(land).difference(road_u).difference(blocks.buffer(2))
         for q in polys(grow, 20):
-            for _ in range(int(q.area / 45)):
-                x0, y0, x1, y1 = q.bounds
-                pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
-                if q.contains(pt) and rnd.random() < 0.7:
-                    trees.append([pt.x, pt.y, rnd.uniform(2.0, 3.4)])
+            for pt, r in scatter(q, 45, "green"):
+                if r.random() < 0.7:
+                    trees.append([pt.x, pt.y, r.uniform(2.0, 3.4)])
     # a village green dressed as the references dress open grass: paths worn from the well (or whatever stands on
     # the green) to the nearest lanes, trees round its edge, and tufts, flowers and bushes scattered through it
     out["tufts"] = []
@@ -480,37 +501,40 @@ def _run(a) -> dict:
         if not worn_u.is_empty:
             out["verges"] += [rings(q) for q in polys(worn_u.difference(blocks))]
         busy = worn_u.buffer(0.6).union(road_u.buffer(0.8)).union(blocks.buffer(2))
-        for q in polys(greens_v, 60):
-            rim = q.buffer(-3.0).exterior if not q.buffer(-3.0).is_empty and q.buffer(-3.0).geom_type == "Polygon"                 else None
+        greens_all = union(layers, "greens").intersection(land).difference(road_u)
+        for q in [p for p in shapely.get_parts(shapely.make_valid(greens_all))
+                  if p.geom_type == "Polygon" and p.area > 60 and p.intersects(win_big)]:
+            rim = q.buffer(-3.0).exterior if not q.buffer(-3.0).is_empty and q.buffer(-3.0).geom_type == "Polygon" \
+                else None
             if rim is not None and q.area > 400:
-                d = rnd.uniform(0, 10)
+                r = wr("rim", q.centroid.x, q.centroid.y)
+                d = r.uniform(0, 10)
                 while d < rim.length:
                     pt = rim.interpolate(d)
-                    if not busy.contains(pt) and all(math.dist((pt.x, pt.y), t[:2]) > 5 for t in trees):
-                        trees.append([pt.x, pt.y, rnd.uniform(2.2, 3.4)])
-                    d += rnd.uniform(9, 18)
+                    if win.contains(pt) and not busy.contains(pt) and \
+                            all(math.dist((pt.x, pt.y), t[:2]) > 5 for t in trees):
+                        trees.append([pt.x, pt.y, r.uniform(2.2, 3.4)])
+                    else:
+                        r.uniform(2.2, 3.4)  # the same draws either way, so the next tree is the same one
+                    d += r.uniform(9, 18)
         # tufts over all open grass, not only the green
         fields_g = union(layers, "fields")
         open_ = land.intersection(win).difference(road_u).difference(fields_g).difference(busy)
         for q in polys(open_, 4):
-            x0, y0, x1, y1 = q.bounds
-            for _ in range(int(q.area / 7 * cond["weeds"])):
-                pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
-                if q.contains(pt):
-                    out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"], tuft_w)[0]])
+            for pt, r in scatter(q, 7 / cond["weeds"], "tuft"):
+                out["tufts"].append([pt.x, pt.y, r.choices(["tuft", "flowers", "bush"], tuft_w)[0]])
     if cond["weeds"] > 1:  # a neglected place: weeds in the cobbles' joints and thick at the house feet
         walls_g = unary_union(wall_geoms) if wall_geoms else shapely.Polygon()
         paved = (road_u.union(town) if not village else road_u).intersection(land).intersection(win)            .difference(blocks).difference(walls_g)
         feet = blocks.buffer(0.9).difference(blocks).union(walls_g.buffer(1.2).difference(walls_g))            .intersection(land).intersection(win)
         grass = shapely.Polygon() if village else             land.intersection(win).difference(town).difference(road_u).difference(walls_g.buffer(0.5))
-        for q, per in [(g, 45 / cond["weeds"]) for g in polys(paved, 1)] +                       [(g, 6 / cond["weeds"]) for g in polys(feet, 0.5)] +                       [(g, 14 / cond["weeds"]) for g in polys(grass, 2)]:
-            x0, y0, x1, y1 = q.bounds
-            for _ in range(int(q.area / per)):
-                pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
-                if q.contains(pt):
-                    out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"],
-                                                                 [8, 0 if dry else 1, cond["weeds"] / (1.5 if dry else 3)])[0]])
-    out["drifts"] = drifts(cond, rnd, blocks, wall_geoms, road_u, town, rural, land, win, polys, rings)
+        for q, per, key in [(g, 45 / cond["weeds"], "weed_paved") for g in polys(paved, 1)] + \
+                [(g, 6 / cond["weeds"], "weed_feet") for g in polys(feet, 0.5)] + \
+                [(g, 14 / cond["weeds"], "weed_grass") for g in polys(grass, 2)]:
+            for pt, r in scatter(q, per, key):
+                out["tufts"].append([pt.x, pt.y, r.choices(["tuft", "flowers", "bush"],
+                                                           [8, 0 if dry else 1, cond["weeds"] / (1.5 if dry else 3)])[0]])
+    out["drifts"] = drifts(cond, scatter, blocks, wall_geoms, road_u, town, rural, land, win, polys, rings)
     out["trees"] = trees
     out["landmarks"] = [{"x": g.x, "y": g.y, **p} for g, p in layers.get("landmarks", [])
                         if g.geom_type == "Point" and win.contains(g)]

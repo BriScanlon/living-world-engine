@@ -232,3 +232,113 @@ def test_what_people_keep_beside_their_houses():
     # a lake town builds on stilts only near water; a lizardfolk village everywhere
     assert condition.style(condition.buildings("temperate", None, "lake"))["stilts"] < condition.STILTS_ALWAYS
     assert condition.style(condition.buildings("wet", "lizardfolk"))["stilts"] >= condition.STILTS_ALWAYS
+
+
+def test_overlapping_windows_agree_where_they_overlap(tmp_path):
+    """Two maps a little apart build the same houses (a big block split into the same plots), trees and tufts where
+    they overlap: everything is chosen by where it is, not by the window."""
+    plan_ = town()
+    plan_["features"][4]["coordinates"].append([[[20, 30], [52, 30], [52, 50], [20, 50], [20, 30]]])  # a block to split
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(plan_))
+    a = prep.prepare(str(plan), str(tmp_path / "a.json"), at="0,10", describe="long abandoned, overgrown")
+    b = prep.prepare(str(plan), str(tmp_path / "b.json"), at="25,20", describe="long abandoned, overgrown")
+
+    def world(w, pts):
+        return {(round(x + w["centre"][0], 2), round(y + w["centre"][1], 2)) for x, y in pts}
+
+    def centroids(w):
+        return world(w, [(sum(p[0] for p in r[0]) / len(r[0]), sum(p[1] for p in r[0]) / len(r[0])) for r in w["houses"]])
+
+    both = (-3.5, 0.7, 28.5, 29.3)  # well inside both frames (world metres)
+
+    def inside(pts):
+        return {p for p in pts if both[0] < p[0] < both[2] and both[1] < p[1] < both[3]}
+    assert inside(centroids(a)) and inside(centroids(a)) == inside(centroids(b))
+    ta, tb = (inside(world(w, [t[:2] for t in w["tufts"]])) for w in (a, b))
+    assert ta and ta == tb
+    # a house the frame cuts is kept whole, so it is roofed as it stands
+    assert any(max(p[0] for p in r[0]) > a["size"][0] / 2 + 4 for r in a["houses"])
+    assert len(a["house_districts"]) == len(a["houses"])
+
+
+def test_a_tile_is_painted_to_match_the_maps_next_door(tmp_path, monkeypatch):
+    """A tile is rendered with a margin, its neighbours' pictures laid into that frame by their offsets and given to
+    the painter; their paint is kept where they have it (fading into the new), the core is cut out as the map and
+    the padded picture kept for the next tile."""
+    import base64
+    import io
+
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from battlemap import paint, worker
+    monkeypatch.setattr(worker, "WORK", tmp_path)
+    px = worker.PX_PER_SQUARE
+
+    def fake_blender(cmd, **kw):  # the render: plain grey, the padded frame's size
+        w = json.loads(Path(cmd[-1]).read_text())
+        Image.new("RGB", (w["squares_wh"][0] * px, w["squares_wh"][1] * px), (100, 100, 100)).save(cmd[cmd.index("--") + 2])
+        return type("R", (), {"returncode": 0})()
+
+    seen = {}
+
+    def fake_paint(src, out, *, context=None, **kw):  # paints everything green, keeping the context as paint.run does
+        im = np.full(np.asarray(Image.open(src)).shape, (40, 160, 40), float)
+        if context is not None:
+            seen["mask"] = context[1]
+            F = paint.keep(context[1], 105)[..., None]
+            im = im * (1 - F) + context[0] * F
+        Image.fromarray(im.astype(np.uint8)).save(out)
+
+    monkeypatch.setattr(worker.subprocess, "run", fake_blender)
+    monkeypatch.setattr(worker.paint, "reachable", lambda url=None: True)
+    monkeypatch.setattr(worker.paint, "paint", fake_paint)
+    red = Image.new("RGB", (48 * px, 36 * px), (200, 20, 20))  # the padded tile to the east
+    buf = io.BytesIO()
+    red.save(buf, "JPEG")
+    east = {"image": base64.b64encode(buf.getvalue()).decode(), "dx": 40 * 1.524, "dy": 0.0}
+    with TestClient(worker.app) as client:
+        jid = client.post("/jobs", json={"plan": town(), "at": "market", "margin": 4, "context": [east]}).json()["id"]
+        for _ in range(200):
+            job = client.get(f"/jobs/{jid}").json()
+            if job["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+        assert job["status"] == "done", job
+        assert job["squares"] == [40, 28] and job["margin"] == 4
+        core = Image.open(io.BytesIO(client.get(f"/jobs/{jid}/image", params={"clean": "true"}).content))
+        padded = Image.open(io.BytesIO(client.get(f"/jobs/{jid}/image", params={"padded": "true"}).content))
+    assert core.size == (40 * px, 28 * px) and padded.size == (48 * px, 36 * px)
+    m = seen["mask"]
+    assert m[:, -px].all() and not m[:, px * 30].any()  # the east tile's padded picture reaches 8 squares in
+    a = np.asarray(core).astype(int)
+    assert a[14 * px, -2][0] > 150 > a[14 * px, -2][1]       # at the east edge: the neighbour's red, kept
+    assert a[14 * px, 20 * px][1] > 120 > a[14 * px, 20 * px][0]  # in the middle: this map's own paint
+
+
+def test_keep_fades_into_the_new_paint():
+    import numpy as np
+
+    from battlemap import paint
+    m = np.zeros((200, 400))
+    m[:, 200:] = 1
+    k = paint.keep(m, 80)
+    assert k[100, 100] == 0 and k[100, 399] == 1 and 0 < k[100, 240] < 1  # none outside, all deep in, a fade between
+    assert k[0, 399] == 1  # the frame's own edge is no edge
+
+
+def test_a_roof_is_never_half_one_painting_and_half_another():
+    import numpy as np
+
+    from battlemap import paint
+    wj = {"size": [40.0, 20.0], "houses": [[[[2, -3], [8, -3], [8, 3], [2, 3]]],      # all in the neighbour's paint
+                                           [[[-4, -3], [1, -3], [1, 3], [-4, 3]]]]}  # half in it
+    w, h = 400, 200  # 10 px a metre; the neighbour's paint covers x >= 0 m (the right half)
+    m = np.zeros((h, w))
+    m[:, 200:] = 1
+    F = paint.by_house(paint.keep(m, 30), m, wj)
+    assert F[100, 225] == 1 and F[100, 275] == 1  # the first house kept whole, even near the coverage's edge
+    assert F[100, 205] == 0 and F[100, 170] == 0   # the second one all ours, even where they have paint
+    assert F[20, 390] == 1                          # open ground deep in their paint: theirs
