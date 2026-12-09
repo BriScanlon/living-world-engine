@@ -119,10 +119,14 @@ SHAPES = {"house", "round", "tent", "mound", "tree"}
 # hides on five sides round a centre pole; 0: round); whether streets are ``paved`` (else earth lanes and yards, as a
 # village has) and with what (``paving``: cobbles, basalt slabs, marble); ``walkways`` (plank walks between stilt
 # decks and rope bridges between tree platforms); ``pools`` (a reflecting pool in each square); ``runes`` (a glowing
-# rune circle in each square)
+# rune circle in each square); ``dome_k`` (a dome's radius, of the roof's narrow side); ``nets`` (a net rack and an
+# upturned boat beside a house, as fishers keep them), ``racks`` (a drying rack hung with hides, as hunters keep them).
+# Stilts under ``STILTS_ALWAYS`` raise a house only near water (a lake or river town builds out over the shallows); at
+# or over it, everywhere (a lizardfolk village stands on stilts over the mud whatever is under it).
 STYLE_DEFAULTS = {"shapes": {"house": 1}, "stilts": 0.0, "tiers": 0.0, "turret": 0.0, "crystal": False, "pipes": 0.0,
                   "forge": 0.0, "bones": 0.0, "compound": 0.0, "tent_sides": 0, "paved": True, "paving": "cobbles",
-                  "walkways": False, "pools": False, "runes": False}
+                  "walkways": False, "pools": False, "runes": False, "dome_k": 0.3, "nets": 0.0, "racks": 0.0}
+STILTS_ALWAYS = 0.8
 _PLAIN = {"chimney": 0.0, "smoke_hole": 0.0, "dormers": 0.0, "crossed": 0.0, "dome": 0.0, "dome_m2": 0,
           "terrace": 0.0}
 
@@ -145,13 +149,13 @@ PEOPLES = {
                         "around the trunks, rope and vine bridges between the trees, bark shingle and leaf roofs, "
                         "curving organic shapes, flowering vines, hanging lanterns, forest floor paths",
                  "avoid": "stone castle, square blocks, slate"},
-    "high_elf": {"town": {"glazed": 4, "copper": 2, "marble": 2}, "village": {"glazed": 3, "copper": 2, "slate": 2},
+    "high_elf": {"town": {"glazed": 4, "marble": 4, "copper": 1}, "village": {"glazed": 3, "marble": 3, "copper": 1},
                  "walls": ["marble", "marble", "limewash"],
                  "style": {**_PLAIN, "pitch": (52, 66), "eaves": 0.3, "height": (5.0, 8.0),
                            "shapes": {"house": 6, "round": 4}, "turret": 0.45, "paving": "marble", "pools": True,
                            "temple": {"walls": "marble", "roof": "copper", "crown": "dome"}},
-                 "say": "elegant high elven city, white stone marbled with silver, slender towers, blue-green glazed "
-                        "roof tiles, verdigris copper domes, reflecting pools and water channels, hanging gardens, "
+                 "say": "elegant high elven city, white stone marbled with silver, slender towers, white marble roofs, "
+                        "bright blue glazed roof tiles, verdigris copper domes, reflecting pools and water channels, hanging gardens, "
                         "pale marble paving",
                  "avoid": "thatch, mud, shacks"},
     "halfling": {"town": {"turf": 6, "thatch": 3, "clay": 1}, "village": {"turf": 8, "thatch": 2},
@@ -190,13 +194,13 @@ PEOPLES = {
               "say": "whimsical gnomish town, verdigris copper roofs, colourful glazed tiles, little round tinker "
                      "towers, burrows in grassy banks, brass pipes and clockwork, gears, bright painted shutters",
               "avoid": "grim, ruins, thatch"},
-    "necropolis": {"town": {"lead": 5, "basalt": 4, "stoneslate": 1},
-                   "village": {"lead": 4, "basalt": 4, "stoneslate": 2},
+    "necropolis": {"town": {"basalt": 6, "lead": 4}, "village": {"basalt": 6, "lead": 3, "stoneslate": 1},
                    "walls": ["basalt", "granite"],
-                   "style": {**_PLAIN, "pitch": (30, 44), "eaves": 0.15, "height": (3.0, 5.0), "dome": 0.5,
-                             "dome_m2": 30, "tiers": 0.3, "compound": 0.7, "paved": False,
+                   "style": {**_PLAIN, "pitch": (30, 44), "eaves": 0.15, "height": (3.0, 5.0), "dome": 0.6,
+                             "dome_m2": 25, "dome_k": 0.42, "tiers": 0.25, "compound": 0.7, "paved": False,
                              "temple": {"walls": "basalt", "roof": "lead", "crown": "spire"}},
-                   "say": "grim necropolis, tombs inside walled family compounds, domed black basalt mausoleums, "
+                   "say": "grim necropolis, tombs inside walled family compounds, black basalt mausoleums under pale "
+                          "stone domes, "
                           "dull lead roofs, rows of gravestones, narrow dusty lanes, obelisks, dead grass",
                    "avoid": "flowers, bright colours, gardens, market stalls"},
     "arcane": {"town": {"glazed": 3, "slate": 3, "marble": 2}, "village": {"slate": 4, "glazed": 3},
@@ -214,8 +218,9 @@ PEOPLES = {
 # more ``walls``, more of some ``shapes``, a ``style`` change) and adds its words
 CULTURES = {
     "generic": {},
-    "naval": {"add": {"shingle": 2}, "walls": ["weatherboard", "weatherboard"],
-              "say": "harbour town, tarred weatherboard houses, net sheds, boathouses"},
+    "naval": {"add": {"shingle": 2}, "walls": ["weatherboard", "weatherboard"], "style": {"nets": 0.55},
+              "say": "harbour town, tarred weatherboard houses, fishing nets hung to dry on racks, rowing boats "
+                     "pulled up and upturned, lobster pots"},
     "highland": {"add": {"stoneslate": 5}, "scale": {"thatch": 0.3, "clay": 0.5}, "walls": ["stone", "granite"],
                  "style": {"height": (3.2, 5.0)}, "say": "highland stone houses under heavy stone slab roofs"},
     "river": {"add": {"reed": 3}, "walls": ["timber", "wattle"], "style": {"stilts": 0.25},
@@ -225,15 +230,18 @@ CULTURES = {
     "nomadic": {"add": {"felt": 6, "hide": 3}, "shapes": {"tent": 8}, "walls": ["felt"], "style": {"paved": False},
                 "say": "nomad camp, round felt yurts and hide tents round a few mud brick buildings, horse lines"},
     "hunting": {"add": {"bark": 3, "shingle": 2}, "scale": {"clay": 0.4, "slate": 0.4}, "walls": ["logs", "logs"],
-                "say": "hunters' settlement, log cabins under bark and shingle roofs, hides stretched to dry, "
-                       "antlers over doors"},
+                "style": {"racks": 0.55},
+                "say": "hunters' settlement, log cabins under bark and shingle roofs, hides stretched on drying "
+                       "racks, antlers over doors, woodpiles"},
 }
 
 # who can afford what: how much likelier (or less) the dear and the cheap kinds are, and the painter's words
 DISTRICTS = {
-    "rich": {"dear": 3.0, "cheap": 0.25, "say": "wealthy quarter, fine dressed stone townhouses, large houses"},
+    "rich": {"dear": 3.0, "cheap": 0.25, "say": "wealthy quarter, fine dressed stone townhouses, large houses, "
+                                                "walled gardens with trees and hedges, clean swept streets"},
     "ordinary": {"dear": 1.0, "cheap": 1.0, "say": ""},
-    "poor": {"dear": 0.2, "cheap": 3.0, "say": "poor quarter, cramped shacks, patched roofs, mud"},
+    "poor": {"dear": 0.2, "cheap": 3.0, "say": "poor quarter, cramped houses, lean-to shacks against the walls, "
+                                                "patched roofs, mud and puddles in the street, rubbish"},
 }
 # district names (from the plan) that point to a rich or a poor quarter; the rest are ordinary
 DISTRICT_WORDS = {

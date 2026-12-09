@@ -297,7 +297,7 @@ def tent(ring, cover, wall_mat):
     (cx, cy), a, b, ang = extent(ring)
     if STYLE["tent_sides"]:
         return round_house(ring, cover, cover, None, plain=True, low=True, sides=STYLE["tent_sides"])
-    if rnd.random() < 0.55 or len(ring) != 4:
+    if rnd.random() < 0.85 or len(ring) != 4:
         return round_house(ring, cover, cover, None, plain=True, low=True)
     a, b = min(a, 9.0), min(b, 6.0)
     c, s_ = math.cos(ang), math.sin(ang)
@@ -347,18 +347,22 @@ def burrow(ring, turf, stone, chimney_mat, kit):
     m.data.materials.append(turf)
     bpy.ops.object.shade_smooth()
     fx, fy = cx + dx * reach, cy + dy * reach
-    fw = min(span * 0.75, 7.0)
-    parts = [m, box(fw, 0.6, 2.6, (fx, fy, 1.3), stone, rot=face_ang),  # the stone face
-             box(fw + 0.4, 0.9, 0.25, (fx - dx * 0.1, fy - dy * 0.1, 2.65), turf, rot=face_ang)]  # turf lip over it
-    door = cyl(0.85, 0.12, (fx + dx * 0.32, fy + dy * 0.32, 0.95), rnd.choice(kit["doors"]), verts=24,
+    fw = min(span * 0.85, 8.0)
+    # the stone face, its top a broad band of dressed stone that shows from above, the door's arch standing proud
+    parts = [m, box(fw, 1.1, 3.0, (fx - dx * 0.2, fy - dy * 0.2, 1.5), stone, rot=face_ang)]
+    door = cyl(1.1, 0.5, (fx + dx * 0.45, fy + dy * 0.45, 1.15), rnd.choice(kit["doors"]), verts=28,
                rot=(math.pi / 2, 0, face_ang))
+    parts.append(box(2.6, 0.7, 0.35, (fx + dx * 0.35, fy + dy * 0.35, 2.45), stone, rot=face_ang))  # its lintel
     parts.append(door)
     for side in (-1, 1):  # round windows either side of the door
         if fw > 3.2:
             ox, oy = math.cos(face_ang) * side * fw * 0.33, math.sin(face_ang) * side * fw * 0.33
-            parts.append(cyl(0.42, 0.1, (fx + ox + dx * 0.32, fy + oy + dy * 0.32, 1.35), kit["glass"], verts=16,
+            parts.append(cyl(0.5, 0.4, (fx + ox + dx * 0.4, fy + oy + dy * 0.4, 1.4), kit["glass"], verts=16,
                              rot=(math.pi / 2, 0, face_ang)))
-    parts.append(box(1.8, 1.2, 0.06, (fx + dx * 0.9, fy + dy * 0.9, 0.04), STEP, rot=face_ang))
+    bpy.ops.mesh.primitive_cylinder_add(radius=1.6, depth=0.08, vertices=24, location=(fx + dx * 0.7, fy + dy * 0.7,
+                                                                                       0.04))
+    bpy.context.active_object.data.materials.append(STEP)  # a half-round flagged step before the door
+    parts.append(bpy.context.active_object)
     # the front garden, if there is room: a path down the middle, beds either side, a fence round it
     depth = 3.2
     gx, gy = fx + dx * (1.5 + depth / 2), fy + dy * (1.5 + depth / 2)
@@ -404,6 +408,95 @@ def burrow_kit():
             "flowers": [colour(f"bloom{i}", c, 0.8) for i, c in enumerate(
                 [(0.8, 0.2, 0.25), (0.9, 0.75, 0.15), (0.6, 0.3, 0.7), (0.95, 0.95, 0.9), (0.12, 0.3, 0.08),
                  (0.16, 0.36, 0.1), (0.1, 0.26, 0.07)])]}
+
+
+def near_water(ring, reach=8.0):
+    """Whether the sea, a river or a lake comes within ``reach`` metres of a footprint."""
+    (cx, cy), a, b, _ = extent(ring)
+    r = max(a, b) / 2 + reach
+    pts = [(cx + math.cos(t) * r, cy + math.sin(t) * r) for t in (k * math.pi / 6 for k in range(12))]
+    return any(inside(p, sea[0]) for sea in WINDOW.get("sea", []) for p in pts)
+
+
+def beside_spot(ring, depth):
+    """Where something can stand on a house's open side: its centre, angle along the side, and how wide it may be;
+    None when the ground there isn't clear."""
+    (cx, cy), _, _, _ = extent(ring)
+    (dx, dy), reach, span = open_side(ring)
+    x, y = cx + dx * (reach + depth / 2 + 0.6), cy + dy * (reach + depth / 2 + 0.6)
+    others = [h[0] for h in WINDOW["houses"]]
+    if any(inside((x + dx * depth / 2, y + dy * depth / 2), o) for o in others):
+        return None
+    return x, y, math.atan2(dy, dx) + math.pi / 2, (dx, dy), span
+
+
+def yard_things(beside, quarter, trees_t, wall_of):
+    """Beside the houses, what the people living there keep: fishers' net racks and upturned boats, hunters' hides
+    stretched on drying racks, the poor's lean-to sheds and muddy puddles, the rich's walled gardens."""
+    post = pbr("yard_post", "planks", 0, mult=2.0, tint=(0.4, 0.3, 0.22))
+    net = colour("net", (0.16, 0.15, 0.12), 0.95)
+    hide = [pbr(f"rack_hide{i}", "leather", 0, mult=4.0, tint=t) for i, t in enumerate([(1.0, 0.85, 0.7), (0.8, 0.65, 0.5)])]
+    boats = [template(rowboat(c), f"yard_boat{i}") for i, c in enumerate([(0.35, 0.12, 0.08), (0.12, 0.22, 0.3)])] \
+        if STYLE["nets"] else []
+    mud = pbr("mud", "dirt", 0, mult=1.0, tint=(0.45, 0.36, 0.28), gain=0.7, grime=0.4, puddles=0.8)
+    shed = pbr("lean_to", "planks", 0, mult=2.0, tint=(0.5, 0.42, 0.34), grime=0.6)
+    lawn = grass_material("garden_lawn", (0.16, 0.26, 0.09))
+    for ring, area in beside:
+        if STYLE["nets"] and rnd.random() < STYLE["nets"]:
+            at = beside_spot(ring, 2.5)
+            if at:
+                x, y, ang, _, span = at
+                w = min(span * 0.7, 5.0)
+                c, s_ = math.cos(ang), math.sin(ang)
+                for side in (-1, 1):  # two posts, a pole between, the net hanging off it in a sag
+                    box(0.15, 0.15, 2.0, (x + c * side * w / 2, y + s_ * side * w / 2, 1.0), post)
+                box(w, 0.1, 0.1, (x, y, 2.0), post, rot=ang)
+                box(w - 0.3, 0.9, 0.04, (x, y, 1.7), net, rot=ang).rotation_euler.x = math.radians(35)
+                if boats and rnd.random() < 0.6:  # a boat pulled up and turned over
+                    b_ = place_m(rnd.choice(boats), x + c * w * 0.9, y + s_ * w * 0.9, rot=math.degrees(ang) + 90,
+                                 z=0.4)
+                    b_.rotation_euler.x = math.pi
+        if STYLE["racks"] and rnd.random() < STYLE["racks"]:
+            at = beside_spot(ring, 2.0)
+            if at:
+                x, y, ang, _, span = at
+                w = min(span * 0.6, 4.5)
+                c, s_ = math.cos(ang), math.sin(ang)
+                for side in (-1, 1):
+                    box(0.14, 0.14, 2.2, (x + c * side * w / 2, y + s_ * side * w / 2, 1.1), post)
+                box(w, 0.1, 0.1, (x, y, 2.2), post, rot=ang)
+                for k in range(rnd.randint(1, 3)):  # hides stretched in the frame, a little apart
+                    u = (k - 1) * w / 3
+                    box(w / 3 - 0.2, 0.05, 1.5, (x + c * u, y + s_ * u, 1.3), rnd.choice(hide), rot=ang)
+        if quarter == "poor" and area < 120 and rnd.random() < 0.45:
+            at = beside_spot(ring, 2.2)
+            if at:  # a lean-to shed against the wall, its roof sloping away
+                x, y, ang, (dx, dy), span = at
+                w = min(span * 0.5, 4.0)
+                box(w, 2.0, 1.6, (x - dx * 0.3, y - dy * 0.3, 0.8), shed, rot=ang)
+                box(w + 0.3, 2.4, 0.08, (x - dx * 0.3, y - dy * 0.3, 1.75), shed, rot=ang).rotation_euler.x = \
+                    math.radians(-14)
+        if quarter == "poor" and rnd.random() < 0.35:
+            at = beside_spot(ring, 3.0)
+            if at:  # a muddy puddle trodden out in the street
+                x, y, ang, _, _ = at
+                bpy.ops.mesh.primitive_cylinder_add(radius=1, depth=0.02, vertices=16, location=(x, y, 0.06))
+                pud = bpy.context.active_object
+                pud.scale = (rnd.uniform(1.2, 2.6), rnd.uniform(0.8, 1.6), 1)
+                pud.rotation_euler.z = ang
+                pud.data.materials.append(mud)
+        if quarter == "rich" and area > 80 and rnd.random() < 0.6:
+            at = beside_spot(ring, 5.0)
+            if at:  # a walled garden: a lawn, a clipped hedge round it, a tree
+                x, y, ang, _, span = at
+                w = min(span * 0.9, 9.0)
+                box(w, 4.6, 0.06, (x, y, 0.04), lawn, rot=ang)
+                c, s_ = math.cos(ang), math.sin(ang)
+                for (u, v, L_, rot) in ((0, 2.4, w, ang), (0, -2.4, w, ang), (w / 2, 0, 4.8, ang + math.pi / 2),
+                                        (-w / 2, 0, 4.8, ang + math.pi / 2)):
+                    box(L_, 0.5, 1.0, (x + c * u - s_ * v, y + s_ * u + c * v, 0.5), wall_of("stone"), rot=rot)
+                place_m(rnd.choice(trees_t), x + c * w * 0.2, y + s_ * w * 0.2, rot=rnd.uniform(0, 360),
+                        z=0.02).scale = (0.8,) * 3
 
 
 def tree_house(ring, roof_mat, wall_mat, deck, trees_t, bark):
@@ -1397,7 +1490,7 @@ def build_plan():
                    enumerate([((0.75, 1.05, 0.95), 1.1), ((0.6, 0.95, 0.9), 1.0)])],
         # glazed tiles: the slate's courses in blue-green and blue
         "glazed": [pbr(f"glazed{i}", "roof_slate", 0, tint=t, gain=g, grime=0.15) for i, (t, g) in
-                   enumerate([((0.45, 0.9, 1.0), 1.35), ((0.4, 0.62, 1.0), 1.3)])],
+                   enumerate([((0.3, 0.6, 1.0), 1.35), ((0.35, 0.75, 1.0), 1.3)])],
         "marble": [pbr("roof_marble", "marble", 0, gain=1.1, grime=0.2)],
         "basalt": [pbr(f"roof_basalt{i}", "basalt", 0, tint=t, gain=g, grime=0.3) for i, (t, g) in
                    enumerate([((0.6, 0.6, 0.65), 0.8), ((0.7, 0.66, 0.62), 0.9)])],
@@ -1460,6 +1553,7 @@ def build_plan():
     rope = colour("rope_rail", (0.55, 0.45, 0.3), 0.95)
     bone = colour("bone", (0.85, 0.82, 0.72), 0.7)
     decks, tree_decks = [], []  # stilt decks and tree platforms to join with walkways
+    beside = []  # houses to keep things beside: nets, racks, lean-tos, gardens
     fronts = []
     church_stone = pbr("church_stone", "stone_wall", 0, mult=0.8, tint=(0.92, 0.9, 0.85), gain=1.1, grime=0.4)
     barn_wood = pbr("barn_wood", "planks", 0, mult=2.0, tint=(0.55, 0.42, 0.3))
@@ -1518,8 +1612,9 @@ def build_plan():
             kind = pick(condition.afford(mix, who))
             wall = wall_of(pick(condition.afford(wall_mix, who)))
             shape = "house" if kind in condition.FLAT_ROOFS else pick(STYLE["shapes"])
-            if shape == "mound" and area > 220:
+            if shape == "mound" and area > 220:  # too big to dig: a long low cottage, thatched where they thatch
                 shape = "house"
+                kind = "thatch" if "thatch" in mix else kind
             if shape == "tent":
                 parts, centre = tent(r[0], rnd.choice(variants[kind if kind in ("hide", "felt") else
                                                                rnd.choice(("hide", "felt"))]), wall)
@@ -1536,7 +1631,7 @@ def build_plan():
             top = parts[0]["roof_z"]
             if kind in condition.FLAT_ROOFS:  # a dome on a big house, else stepped storeys, else a terrace
                 if area > STYLE["dome_m2"] and rnd.random() < STYLE["dome"]:
-                    dome(*centre, top, min(max(xs) - min(xs), max(ys) - min(ys)) * 0.3,
+                    dome(*centre, top, min(max(xs) - min(xs), max(ys) - min(ys)) * STYLE["dome_k"],
                          rnd.choice(dome_mats))
                 elif rnd.random() < STYLE["tiers"]:
                     parts += tiers(r[0], top, wall, rnd.choice(variants[kind]), steps=rnd.choice((1, 2)))
@@ -1556,7 +1651,7 @@ def build_plan():
                     parts += forge(*centre, top + 1.5, wall, ember)
         parts += ridge_cap(r[0], parts)
         if bk not in ("church", "chapel", "tower") and STYLE["stilts"] and shape not in ("mound", "tree") \
-                and rnd.random() < STYLE["stilts"]:
+                and (STYLE["stilts"] >= condition.STILTS_ALWAYS or near_water(r[0])) and rnd.random() < STYLE["stilts"]:
             parts += on_stilts(parts, r[0], deck, stilt)
             (sx_, sy_), sa, sb, _ = extent(r[0])
             decks.append((sx_, sy_, min(sa, sb) / 2 + 1.2, 1.8))
@@ -1564,6 +1659,9 @@ def build_plan():
             int(r[0][0][0] * 13), spill=False)
         if bk not in ("church", "chapel", "tower"):  # no woodpiles or carts against a church
             fronts.append((r[0], centre))
+            if shape == "house" and bk != "barn":  # (a barn's area isn't worked out)
+                beside.append((r[0], area))
+    yard_things(beside, quarter, trees_t, wall_of)
     if STYLE["walkways"]:  # plank walks between the stilt decks, rope bridges between the tree platforms
         link_decks(decks, deck)
         link_decks(tree_decks, deck, rope, reach=20.0)

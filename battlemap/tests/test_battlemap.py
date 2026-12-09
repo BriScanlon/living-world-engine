@@ -224,3 +224,11 @@ def test_districts_afford_the_dear_or_the_cheap():
     assert rich["slate"] > rich["thatch"] and poor["thatch"] > poor["slate"]
     assert condition.afford(mix, None) == mix
     assert condition.DEAR.isdisjoint(condition.CHEAP) and condition.DEAR | condition.CHEAP <= ROOFS | WALLS
+
+
+def test_what_people_keep_beside_their_houses():
+    naval, hunting = (condition.style(condition.buildings("temperate", None, c)) for c in ("naval", "hunting"))
+    assert naval["nets"] > 0 and hunting["racks"] > 0
+    # a lake town builds on stilts only near water; a lizardfolk village everywhere
+    assert condition.style(condition.buildings("temperate", None, "lake"))["stilts"] < condition.STILTS_ALWAYS
+    assert condition.style(condition.buildings("wet", "lizardfolk"))["stilts"] >= condition.STILTS_ALWAYS
