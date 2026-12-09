@@ -297,6 +297,14 @@ RIVER_WIDTH_M = 10.0
 # ground the renderer can't draw yet (it lays grass), so their spots are painted from words instead
 TREES_PER_HA = {3: 12, 4: 5, 5: 120, 6: 220, 7: 300, 8: 260, 9: 220, 12: 18}
 REACH_DEG = 0.004  # how far round the spot atlas roads and rivers are taken (~400 m: well past a map's edge)
+# what neglect looks like by Azgaar biome: no moss or ivy where it hardly rains (deserts, steppe, savanna, the frozen
+# wastes), more of it in rainforests and fens; anything else is temperate
+CLIMATE_OF_BIOME = {1: "dry", 2: "dry", 3: "dry", 4: "dry", 10: "dry", 11: "dry", 7: "wet", 8: "wet", 12: "wet"}
+
+
+def climate_of(look_: dict[str, Any]) -> str:
+    """The battle map's climate (dry, temperate or wet) from the biome underfoot."""
+    return CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
 
 
 def atlas_ways(folder: Path, lon: float, lat: float, avoid=None) -> list[dict[str, Any]]:
@@ -403,7 +411,9 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     """A battle map of this spot rendered from the atlas by the VTT's battle-map worker: the town's own plan
     (streets, houses, walls where they are on the globe) or open country, with the atlas's roads and rivers where
     the globe has them, so they carry on across the map's edges. Poll the job with ``vtt_link.session.collect``.
-    How worn the place looks comes from ``condition``, else from the descriptions. ValueError: nothing to build."""
+    How worn the place looks comes from ``condition``, else from what the DM wrote (the town's and the place's own
+    descriptions, never the generated brief: its "these wilds" read as overgrown), and what wear looks like from the
+    biome's climate. ValueError: nothing to build."""
     from vtt_link import client
     from vtt_link.session import map_brief
     # street-level maps are ~60 m across: one a street away is another place, not this one again
@@ -418,10 +428,12 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     place_id = _spot_place(store, info, lon, lat, branch, name, description)
     mb = map_brief(store, place_id, branch, info["day"])
     town = (w.get(s["id"]) if s and s.get("id") else None) or {}
-    words = " ".join(t for t in (town.get("description"), mb["description"]) if t)
+    place = w.get(place_id) or {}
+    own = None if "local-map" in (place.get("tags") or []) else place.get("description")  # a spot's is generated
+    words = " ".join(t for t in (town.get("description"), own, description) if t)
     sub = s["name"] if s else (info["look"].get("province") or {}).get("name")
     job = client.render_battlemap(
         plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
-        title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
+        climate=climate_of(info["look"]), title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
         push=push)
     return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan"}

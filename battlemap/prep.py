@@ -2,6 +2,7 @@
 
     python -m battlemap.prep <plan.json> <out.json> [--at market|docks|gate|centre|X,Y|lonlat:LON,LAT]
         [--size 40x28] [--land land.geojson] [--condition pristine|kept|worn|overgrown] [--describe "..."]
+        [--climate dry|temperate|wet]
 
 A plan is a Watabou City Generator export (features keyed by ``id``: earth, water, fields, greens, squares,
 buildings, roads, walls, planks, districts; metres, x east, y north), our own city or village generator's output
@@ -239,7 +240,7 @@ def to_shore(line, land):
 
 # ----------------------------------------------------------------------------------------------- main
 def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", land: str | None = None, seed: int = 5,
-            condition: str | None = None, describe: str | None = None) -> dict:
+            condition: str | None = None, describe: str | None = None, climate: str | None = None) -> dict:
     """Write the window JSON (and its shore map beside it) to ``out``; returns it. ``at`` may also be
     ``lonlat:LON,LAT`` for a plan laid on the globe."""
     if at.startswith("lonlat:"):
@@ -247,7 +248,7 @@ def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", lan
         lon0, lat0 = json.load(open(plan, encoding="utf-8"))["properties"]["anchor"]
         at = f"{(lon - lon0) * 111320 * math.cos(math.radians(lat0))},{(lat - lat0) * 110574}"
     return _run(argparse.Namespace(plan=plan, out=out, at=at, size=size, land=land, seed=seed, condition=condition,
-                                   describe=describe))
+                                   describe=describe, climate=climate))
 
 
 def main():
@@ -260,8 +261,10 @@ def main():
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--condition", choices=tuple(condition.LEVELS), help="how well kept (default: from --describe)")
     ap.add_argument("--describe", help="the place's description; picks --condition when that isn't given")
+    ap.add_argument("--climate", choices=tuple(condition.CLIMATES), help="what neglect looks like (default: temperate)")
     a = ap.parse_args()
-    prepare(a.plan, a.out, at=a.at, size=a.size, land=a.land, seed=a.seed, condition=a.condition, describe=a.describe)
+    prepare(a.plan, a.out, at=a.at, size=a.size, land=a.land, seed=a.seed, condition=a.condition, describe=a.describe,
+            climate=a.climate)
 
 
 def _run(a) -> dict:
@@ -292,8 +295,8 @@ def _run(a) -> dict:
     values = (layers.get("values") or [(None, {})])[0][1]
     village = values.get("generator") == "lwe-village" or len(list(shapely.get_parts(union(layers, "buildings")))) < 150
     out = {"size": [W, H], "squares_wh": [sw, sh], "centre": [cx, cy], "at": what, "kind": "village" if village else "town",
-           "condition": a.condition or condition.from_text(a.describe)}
-    cond = condition.get(out["condition"])
+           "condition": a.condition or condition.from_text(a.describe), "climate": a.climate or "temperate"}
+    cond = condition.get(out["condition"], out["climate"])
     out["land"] = [rings(p) for p in polys(land)]
     out["sea"] = [rings(p) for p in polys(win.difference(land))]
     buildings = union(layers, "buildings")

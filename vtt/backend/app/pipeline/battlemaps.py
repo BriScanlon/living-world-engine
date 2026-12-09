@@ -2,7 +2,8 @@
 
 The worker (Blender for the 3D scene, ComfyUI for the painted finish) usually runs on another machine with a GPU:
 ``BATTLEMAP_URL`` says where (and ``BATTLEMAP_KEY`` the shared key, if it has one). We send it the plan's geometry
-(a saved plan's, by ``plan_id``, or one given whole), where on it to centre the map and how well kept the place is;
+(a saved plan's, by ``plan_id``, or one given whole), where on it to centre the map, how well kept the place is
+and its climate;
 poll it, fetch the picture and add it to the library at true scale (the worker's ``px_per_square``).
 """
 
@@ -69,7 +70,7 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
         plan, land = given.get("plan") or plan_geometry(payload["plan_id"]), given.get("land")
     else:
         plan = payload.get("plan") or plan_geometry(payload["plan_id"])
-    req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "description", "title",
+    req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "climate", "description", "title",
                                                      "subtitle", "mode", "paint") if payload.get(k) is not None}}
     await report("queued", 0.0, STAGES["queued"])
     deadline = time.monotonic() + settings.comfy_timeout_s + 1800
@@ -111,7 +112,8 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
     asset = flows.register_asset(
         db, asset_id=asset_id, still=still, media_file=dest, source="battlemap",
         title=(payload.get("title") or "Battle map")[:80],
-        description=f"Battle map rendered from the atlas ({size}{cond})"
+        description=f"Battle map rendered from the atlas ({size}{cond}"
+                    + (f", {job['climate']} climate" if job.get("climate") not in (None, "temperate") else "") + ")"
                     + ("" if job.get("painted") else "; not painted: the painter (ComfyUI) was unreachable"),
         tags=tags)
     db.set_view(asset_id, {"mode": "scale", "pxPerSquare": float(job.get("px_per_square") or 70), "cx": 0.5,

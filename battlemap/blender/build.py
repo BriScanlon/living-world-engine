@@ -28,17 +28,26 @@ rnd = random.Random(31)
 sys.path.insert(0, str(Path(_a[0]).parent))  # battlemap/condition.py
 import condition  # noqa: E402
 
-COND = condition.get(WINDOW.get("condition"))
+COND = condition.get(WINDOW.get("condition"), WINDOW.get("climate"))
 _pbr = pbr
 MOSS = (0.1, 0.17, 0.04)
+DUST = (0.25, 0.22, 0.17)   # grime in dry country: pale grit, not dark moss
+STRAW = (0.4, 0.34, 0.17)   # what green fades to there
 
 
 def pbr(name, folder, disp=0.0, **kw):  # noqa: F811
-    """render.py's pbr, worn to the place's condition: more grime the less kept, and greener (moss) with it."""
+    """render.py's pbr, worn to the place's condition: more grime the less kept, greener (moss) with it where it
+    rains, paler and dustier where it doesn't."""
     gc = kw.get("grime_colour", (0.09, 0.07, 0.05))
     kw["grime"] = min(0.95, kw.get("grime", 0.0) * COND["grime"] + 0.15 * COND["moss"])
-    kw["grime_colour"] = tuple(c + (m - c) * COND["moss"] for c, m in zip(gc, MOSS))
+    gc = tuple(c + (m - c) * COND["moss"] for c, m in zip(gc, MOSS))
+    kw["grime_colour"] = tuple(c + (d - c) * COND["dust"] for c, d in zip(gc, DUST))
     return _pbr(name, folder, disp, **kw)
+
+
+def parched(rgb, k=0.6):
+    """A green as the climate leaves it: faded towards straw in dry country."""
+    return tuple(c + (s - c) * k * COND["dust"] for c, s in zip(rgb, STRAW))
 
 
 IVY = []
@@ -220,6 +229,7 @@ def verge_material():
 def grass_material(name, rgb):
     """Grass without a scan (so nothing repeats): broad patches of lusher and drier green, clumps of darker tufts and
     a little yellow, with fine bump; it reads like the painted grass of drawn maps."""
+    rgb = parched(rgb)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     N, L = m.node_tree.nodes, m.node_tree.links
@@ -318,8 +328,8 @@ def build_tufts(tufts):
     """Grass tufts, flower clumps and low bushes scattered over open grass (a few templates, instanced)."""
     if not tufts:
         return
-    g1, g2, g3 = (colour("tuft_a", (0.12, 0.2, 0.05), 0.9), colour("tuft_b", (0.24, 0.3, 0.08), 0.9),
-                  colour("tuft_c", (0.3, 0.3, 0.1), 0.9))
+    g1, g2, g3 = (colour("tuft_a", parched((0.12, 0.2, 0.05), 0.8), 0.9),
+                  colour("tuft_b", parched((0.24, 0.3, 0.08), 0.8), 0.9), colour("tuft_c", parched((0.3, 0.3, 0.1), 0.8), 0.9))
     petals = [colour(f"petal{k}", c, 0.7) for k, c in
               enumerate([(0.85, 0.82, 0.7), (0.85, 0.7, 0.15), (0.45, 0.25, 0.6), (0.7, 0.15, 0.12)])]
     kit = {"tuft": [], "flowers": [], "bush": []}
