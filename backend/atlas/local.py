@@ -321,6 +321,7 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     town = w.get(s["id"]) or {}
     words = " ".join(t for t in (town.get("description"), mb["description"]) if t)
     ground = land(folder)
+    ground = getattr(ground, "context", ground)  # travel.land is prepared (for fast tests); clip the shape itself
     near = None
     if ground is not None:  # the coast round the spot, so the sea is sea
         near = ground.intersection(box(lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015))
