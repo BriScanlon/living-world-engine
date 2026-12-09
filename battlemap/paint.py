@@ -155,7 +155,7 @@ def run(a) -> None:
             nots.append("ivy on roof, moss covered roof, green roof")
         if wj.get("fields"):
             bits.append("ploughed fields, hedgerows")
-        cond = condition.get(wj.get("condition"))  # how well kept: clean dressed stone .. ivy and weeds
+        cond = condition.get(wj.get("condition"), wj.get("climate"))  # how well kept, and what neglect looks like there
         if cond["say"]:
             bits.append(cond["say"])
         if cond["avoid"]:

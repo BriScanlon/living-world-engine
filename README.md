@@ -599,9 +599,11 @@ round the crosshair, builds it as a 3D scene in Blender (houses, roofs, walls wi
 piers and boats, trees, hedges and clutter, all where the plan has them), renders it straight down and has ComfyUI
 repaint it in an illustrated style, then adds a title, compass and scale. No grid is drawn: the map is linked at
 true scale (70 px a square) so the table's own grid lines up. How well kept the place looks (**pristine**, **kept**,
-**worn**, **overgrown**: clean dressed stone, then grime and moss, then ivy and weeds) comes from the town's and
-the spot's descriptions ("abandoned", "crumbling" -> overgrown; "royal", "gleaming" -> pristine; "old", "poor" ->
-worn), or the DM picks it. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+**worn**, **overgrown**: clean dressed stone, then grime and moss, then ivy and weeds) comes from what the DM wrote
+about the town and the place ("abandoned", "crumbling" -> overgrown; "royal", "gleaming" -> pristine; "old", "poor"
+-> worn; never the generated brief), or the DM picks it. What wear looks like comes from the biome's climate: in dry
+country (deserts, grassland, savanna, tundra) there is no moss or ivy, only dust, sun-bleached stone and dry scrub;
+in rainforests and wetlands there is more green. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 

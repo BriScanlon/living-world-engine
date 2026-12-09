@@ -42,6 +42,9 @@ def town() -> dict:
     ("An old fishing harbour, damp and tired", "worn"),
     ("The abandoned keep of a forgotten lord, crumbling", "overgrown"),
     ("A market town on the river", "kept"),
+    ("Grassland beside a road. Known in these wilds: a wolf pack (5)", "kept"),  # a brief's wilds: no ruin
+    ("A desert port, sun-baked", "kept"),  # the climate, not neglect
+    ("The gardens have gone wild", "overgrown"),
     (None, "kept"),
 ])
 def test_condition_comes_from_the_words(text, level):
@@ -54,7 +57,18 @@ def test_every_level_is_complete_and_wear_grows():
     for k in ("grime", "moss", "ivy", "weeds"):
         vals = [condition.LEVELS[lv][k] for lv in levels]
         assert vals == sorted(vals), k
-    assert condition.get("nonsense") == condition.LEVELS["kept"]
+    assert condition.get("nonsense") == {**condition.LEVELS["kept"], "dust": 0.0}
+
+
+@pytest.mark.parametrize("level", list(condition.LEVELS))
+def test_dry_country_wears_dusty_not_green(level):
+    dry, wet, temperate = (condition.get(level, c) for c in ("dry", "wet", "temperate"))
+    assert dry["moss"] == dry["ivy"] == 0 and dry["dust"] == 1 and temperate["dust"] == 0
+    assert dry["weeds"] < temperate["weeds"] and dry["grime"] == temperate["grime"]  # as worn, just not green
+    for word in ("moss", "ivy"):
+        assert word not in dry["say"] and word in dry["avoid"]
+    assert wet["moss"] >= temperate["moss"] and wet["ivy"] >= temperate["ivy"]
+    assert condition.get(level, None) == condition.get(level, "temperate") == condition.get(level, "nonsense")
 
 
 def test_a_window_is_cut_round_the_square(tmp_path):
@@ -76,6 +90,10 @@ def test_condition_from_the_description_and_weeds_with_it(tmp_path):
     wild = prep.prepare(str(plan), str(tmp_path / "b.json"), at="market", describe="long abandoned, overgrown")
     assert kept["condition"] == "kept" and wild["condition"] == "overgrown"
     assert len(wild["tufts"]) > len(kept["tufts"])
+    dry = prep.prepare(str(plan), str(tmp_path / "c.json"), at="market", describe="long abandoned, overgrown",
+                       climate="dry")
+    assert kept["climate"] == "temperate" and dry["climate"] == "dry"
+    assert len(dry["tufts"]) < len(wild["tufts"])  # neglected in dry country: sparse scrub, not a meadow
 
 
 def test_a_plan_on_the_globe_is_centred_by_lon_lat(tmp_path):
@@ -109,8 +127,9 @@ def test_the_worker_runs_a_job_through_its_stages(tmp_path, monkeypatch):
     with TestClient(worker.app) as client:
         assert client.post("/jobs", json={"plan": {"nope": 1}}).status_code == 400
         assert client.post("/jobs", json={"plan": town(), "condition": "shiny"}).status_code == 400
+        assert client.post("/jobs", json={"plan": town(), "climate": "soggy"}).status_code == 400
         jid = client.post("/jobs", json={"plan": town(), "at": "market", "description": "crumbling and abandoned",
-                                         "title": "Test Square"}).json()["id"]
+                                         "climate": "dry", "title": "Test Square"}).json()["id"]
         for _ in range(200):
             job = client.get(f"/jobs/{jid}").json()
             if job["status"] in ("done", "error"):
@@ -118,6 +137,7 @@ def test_the_worker_runs_a_job_through_its_stages(tmp_path, monkeypatch):
             time.sleep(0.05)
         assert job["status"] == "done", job
         assert job["condition"] == "overgrown" and job["painted"] is False and job["px_per_square"] == 70
+        assert job["climate"] == "dry"
         r = client.get(f"/jobs/{jid}/image")
         assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
 

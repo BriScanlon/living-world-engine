@@ -139,7 +139,7 @@ def test_a_village_dot_becomes_a_place_with_the_same_plan(world, vtt, monkeypatc
 
 
 def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, monkeypatch):
-    from atlas.local import _atlas_dir, brief, plan_renderable, render_here
+    from atlas.local import _atlas_dir, brief, climate_of, plan_renderable, render_here
     from atlas.townmap import town_dir
     from graph.world import WorldView
     from vtt_link import client
@@ -173,6 +173,9 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert sent["plan"]["features"][:len(plan["features"])] == plan["features"]  # the town's own, then the atlas's
     assert all(f["properties"]["layer"] in ("roads", "rivers") for f in sent["plan"]["features"][len(plan["features"]):])
     assert sent["at"] == f"lonlat:{spot[0]},{spot[1]}" and sent["condition"] == "worn"
+    assert sent["climate"] == climate_of(brief(world, *spot)["look"])
+    # only what the DM wrote picks the condition: the spot's generated brief ("these wilds") is left out
+    assert brief(world, *spot)["description"] not in sent["description"]
     assert sent["subtitle"] == "Greywater" and sent["title"] == "Market Corner"
     assert f"lwe:{out['place']}" in sent["tags"]
     linked = collect(world, out["job"])["linked"]
