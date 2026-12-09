@@ -6,6 +6,10 @@ Each tile goes through ComfyUI (``COMFY_URL``, default http://127.0.0.1:8188; mo
 itself as the ControlNet-tile guide and as the starting latent (img2img at ``--denoise``), so walls, piers, roads and
 the grid's squares stay where the render put them while the surface becomes painted. Tiles overlap and are blended
 with feathered masks, so no seams show.
+
+Given ``context`` (pixels already painted by the maps next door, laid into this picture's frame, and where they are),
+the painter starts from those pixels where it has them, so what it paints carries on from them; then keeps them where
+they are, fading over a square or two into its own paint, so the maps meet without a seam.
 """
 import argparse
 import io
@@ -92,13 +96,60 @@ def feather(w: int, h: int, ov: int) -> np.ndarray:
     return np.outer(ramp(h), ramp(w))[..., None]
 
 
-def paint(src: str, out: str, *, window: str | None = None, comfy_url: str | None = None, progress=None) -> None:
-    """Paint ``src`` into ``out`` at the defaults; ``progress(done, total)`` after each tile."""
+def keep(mask: np.ndarray, ramp: int) -> np.ndarray:
+    """How much of the neighbours' paint to keep at each pixel: all of it well inside where they have it, fading to
+    none over ``ramp`` pixels towards where they don't (the frame's own edge doesn't count as an edge)."""
+    k = 8  # worked on an eighth-size mask: fast, and it is blurred anyway
+    h, w = mask.shape
+    small = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).resize((max(1, w // k), max(1, h // k)),
+                                                                             Image.BILINEAR)) > 127
+    steps = max(1, ramp // k)
+    pad = np.pad(small, steps + 1, mode="edge")
+    cur = Image.fromarray(pad.astype(np.uint8) * 255)
+    acc = np.zeros(pad.shape)
+    for _ in range(steps):
+        cur = cur.filter(ImageFilter.MinFilter(3))
+        acc += np.asarray(cur) / 255
+    ramp_small = (acc / steps)[steps + 1:-(steps + 1), steps + 1:-(steps + 1)]
+    full = np.asarray(Image.fromarray((ramp_small * 255).astype(np.uint8)).resize((w, h), Image.BILINEAR)) / 255
+    return np.clip(full, 0, 1) * mask
+
+
+def by_house(F: np.ndarray, mask: np.ndarray, wj: dict) -> np.ndarray:
+    """The keep mask house by house, so a roof is never half one painting and half another (the painter may make
+    the same roof thatch in one map and shingle in the next): a house the neighbours painted whole is kept whole
+    from them; one they painted only part of (out past their own map's edge, where nobody sees theirs) is ours."""
+    from PIL import ImageDraw
+    h, w = mask.shape
+    px_m = w / wj["size"][0]  # pixels a metre
+    whole = Image.new("L", (w, h), 0)
+    part = Image.new("L", (w, h), 0)
+    for r in wj.get("houses", []):
+        pts = [(w / 2 + x * px_m, h / 2 - y * px_m) for x, y in r[0]]
+        one = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(one).polygon(pts, fill=255)
+        inside = np.asarray(one) > 0
+        if not inside.any():
+            continue
+        cover = mask[inside].mean()
+        if cover >= 0.98:
+            ImageDraw.Draw(whole).polygon(pts, fill=255, outline=255, width=3)
+        elif cover > 0:
+            ImageDraw.Draw(part).polygon(pts, fill=255, outline=255, width=3)
+    F = np.where(np.asarray(whole) > 0, mask, F)
+    return np.where(np.asarray(part) > 0, 0.0, F)
+
+
+def paint(src: str, out: str, *, window: str | None = None, comfy_url: str | None = None, progress=None,
+          context=None) -> None:
+    """Paint ``src`` into ``out`` at the defaults; ``progress(done, total)`` after each tile. ``context``: (pixels,
+    mask) from the maps next door, in this picture's frame (pixels HxWx3, mask HxW, 1 where they have paint)."""
     global COMFY
     if comfy_url:
         COMFY = comfy_url.rstrip("/")
     a = _parser().parse_args([src, out] + (["--window", window] if window else []))
     a.progress = progress
+    a.context = context
     run(a)
 
 
@@ -175,6 +226,11 @@ def run(a) -> None:
     if a.crop:
         x, y, w, h = map(int, a.crop.split(","))
         im = im.crop((x, y, x + w, y + h))
+    ctx = getattr(a, "context", None)
+    if ctx is not None:  # start from the neighbours' paint where there is some, so ours carries on from it
+        K, M = ctx
+        im = Image.fromarray(np.clip(np.asarray(im).astype(float) * (1 - M[..., None]) + K * M[..., None], 0, 255)
+                             .astype(np.uint8))
     W, H = im.size
     T, ov = min(a.tile, W, H), a.overlap
     step = T - ov
@@ -191,12 +247,16 @@ def run(a) -> None:
         water = ((b > r * 1.25) & (g > r * 1.15)).astype(np.uint8) * 255  # teal: the only water-coloured thing
         # only broad water: a min filter wipes out thin teal things (a blue-striped stall) before the blur
         mask = np.asarray(Image.fromarray(water).filter(ImageFilter.MinFilter(15)).filter(ImageFilter.GaussianBlur(6))).astype(float)[..., None] / 255
-        if mask.mean() < 0.01:  # no water worth a second pass
-            Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(a.out)
-            print("painted", a.out)
-            return
-        gentle = paint_all(im, xs, ys, T, ov, argparse.Namespace(**{**vars(a), "prompt": WATER}), a.water_denoise, 0.6)
-        out = out * (1 - mask) + gentle * mask
+        if mask.mean() >= 0.01:  # water worth a second pass
+            gentle = paint_all(im, xs, ys, T, ov, argparse.Namespace(**{**vars(a), "prompt": WATER}), a.water_denoise,
+                               0.6)
+            out = out * (1 - mask) + gentle * mask
+    if ctx is not None:  # the neighbours' own paint where they have it, fading into ours: no seam
+        F = keep(ctx[1], ramp=int(getattr(a, "ramp", 105)))
+        if a.window:
+            F = by_house(F, ctx[1], json.loads(Path(a.window).read_text()))
+        F = F[..., None]
+        out = out * (1 - F) + ctx[0] * F
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(a.out)
     print("painted", a.out)
 

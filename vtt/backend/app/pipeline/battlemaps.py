@@ -5,11 +5,16 @@ The worker (Blender for the 3D scene, ComfyUI for the painted finish) usually ru
 (a saved plan's, by ``plan_id``, or one given whole), where on it to centre the map, how well kept the place is
 and its climate;
 poll it, fetch the picture and add it to the library at true scale (the worker's ``px_per_square``).
+
+A map with a ``margin`` is one tile of a larger map made over time: the worker renders the margin round it and paints
+it to match the maps already made next door (``context``: we send their pictures, the padded one each was painted
+with where we kept it). We keep this map's padded picture too (``<id>-padded.jpg``), for the maps that come after.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import time
 from typing import Any, Awaitable, Callable
@@ -50,6 +55,21 @@ async def health() -> dict[str, Any]:
         return {"ok": False, "configured": True, "error": f"Battle-map worker unreachable: {e}"}
 
 
+def context_pictures(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The neighbouring maps' pictures for the worker: each one's padded picture if we kept one, else its clean one
+    (no title or compass), else the map itself; maps no longer in the library are skipped."""
+    out = []
+    for c in context or []:
+        mid = str(c.get("map_id") or "")
+        if not mid.replace("-", "").replace("_", "").isalnum():
+            continue
+        path = next((p for p in (settings.maps_dir / f"{mid}-padded.jpg", settings.maps_dir / f"{mid}-clean.jpg",
+                                 settings.maps_dir / f"{mid}.jpg") if p.exists()), None)
+        if path:
+            out.append({"image": base64.b64encode(path.read_bytes()).decode(), "dx": c["dx"], "dy": c["dy"]})
+    return out
+
+
 def plan_geometry(plan_id: str) -> dict[str, Any]:
     """A saved plan's geometry (what its generator exported). BattlemapError when it has none."""
     from . import plans
@@ -72,7 +92,9 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
         plan = payload.get("plan") or plan_geometry(payload["plan_id"])
     req = {"plan": plan, "land": land, **{k: payload[k] for k in ("at", "size", "condition", "climate", "people", "culture", "district",
                                                      "description", "title",
-                                                     "subtitle", "mode", "paint") if payload.get(k) is not None}}
+                                                     "subtitle", "mode", "paint", "margin") if payload.get(k) is not None}}
+    if payload.get("context"):
+        req["context"] = context_pictures(payload["context"])
     await report("queued", 0.0, STAGES["queued"])
     deadline = time.monotonic() + settings.comfy_timeout_s + 1800
     async with _client() as cli:
@@ -95,6 +117,8 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
         img = (await cli.get(f"/jobs/{jid}/image", timeout=120)).raise_for_status().content
         # the same map without title, compass and scale: the still (and so the thumbnail) the atlas lays on its globe
         clean = (await cli.get(f"/jobs/{jid}/image", params={"clean": "true"}, timeout=120)).content             if job.get("clean", True) else None
+        padded = (await cli.get(f"/jobs/{jid}/image", params={"padded": "true"}, timeout=120)).content \
+            if job.get("margin") else None
 
     if payload.get("geometry_path"):
         from pathlib import Path
@@ -106,6 +130,8 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
     if clean and clean.startswith(bytes([0xFF, 0xD8])):  # a JPEG (an older worker answers the furnished map or an error)
         still = settings.maps_dir / f"{asset_id}-clean.jpg"
         still.write_bytes(clean)
+    if padded and padded.startswith(bytes([0xFF, 0xD8])):  # kept for the maps made next door later
+        (settings.maps_dir / f"{asset_id}-padded.jpg").write_bytes(padded)
     cond = job.get("condition") or "kept"
     sq = job.get("squares") or []
     size = f"{sq[0]} x {sq[1]} squares, " if len(sq) == 2 else ""

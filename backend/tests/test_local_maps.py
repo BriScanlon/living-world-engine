@@ -172,7 +172,10 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert out["renderer"] == "plan"
     assert sent["plan"]["features"][:len(plan["features"])] == plan["features"]  # the town's own, then the atlas's
     assert all(f["properties"]["layer"] in ("roads", "rivers") for f in sent["plan"]["features"][len(plan["features"]):])
-    assert sent["at"] == f"lonlat:{spot[0]},{spot[1]}" and sent["condition"] == "worn"
+    from atlas import tiles
+    tile = tiles.snap(*spot)  # centred on the tile the spot is in, rendered with a margin to blend with neighbours
+    assert sent["at"] == f"lonlat:{tile[0]},{tile[1]}" and sent["condition"] == "worn"
+    assert sent["margin"] == tiles.MARGIN and sent["context"] == []  # nothing made next door yet
     assert sent["climate"] == climate_of(brief(world, *spot)["look"])
     assert "culture" in sent  # the town's culture type (None for an ordinary one)
     # only what the DM wrote picks the condition: the spot's generated brief ("these wilds") is left out
@@ -185,9 +188,9 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     # the map lies on the globe exactly where it was rendered (not on its place's point)
     from graph.world import WorldView
     m = next(d for d in WorldView(world.all_documents("main"), 10).of_type("Map") if d["vtt_map_id"] == "map-bm")
-    assert (m["anchor_lon"], m["anchor_lat"]) == pytest.approx(spot)
+    assert (m["anchor_lon"], m["anchor_lat"]) == pytest.approx(tile)
     # a street or two away (~200 m) is another place, so the first map isn't replaced
     other = render_here(world, spot[0], spot[1] + 0.0018, day=10)
     assert other["place"] != out["place"]
-    again = render_here(world, spot[0] + 0.0001, spot[1], day=10)  # ~8 m off: the same spot again
+    again = render_here(world, tile[0] + 0.0001, tile[1], day=10)  # ~8 m off: the same tile, the same spot again
     assert again["place"] == out["place"]

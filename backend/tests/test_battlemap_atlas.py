@@ -5,6 +5,7 @@ import json
 import math
 
 import numpy as np
+import pytest
 from PIL import Image
 
 LON, LAT = 10.0, 45.0
@@ -92,3 +93,46 @@ def test_the_culture_comes_from_the_town():
     assert culture_of({}, "Stone houses high in the mountains") == "highland"
     assert culture_of({}, "Tents and yurts of the horse tribes") == "nomadic"
     assert culture_of({}, "A market town") is None
+
+
+def test_maps_snap_to_tiles_that_meet_edge_to_edge():
+    from atlas import tiles
+    lon, lat = 11.5334, 42.6407
+    c = tiles.snap(lon, lat)
+    assert tiles.snap(*c) == pytest.approx(c)                                    # a centre snaps to itself
+    assert tiles.snap(lon + 0.00001, lat - 0.00001) == pytest.approx(c)          # a step away: the same tile
+    i, j = tiles.tile_of(lon, lat)
+    east, north = tiles.centre(i + 1, j), tiles.centre(i, j + 1)
+    assert tiles.offset_m(c, east) == pytest.approx((tiles.TILE_W, 0), abs=1e-6)  # a tile's width east, exactly
+    assert tiles.offset_m(c, north)[1] == pytest.approx(tiles.TILE_H, abs=1e-6)
+
+
+def test_the_maps_next_door_are_the_painters_context():
+    from atlas import tiles
+    c = tiles.snap(11.5334, 42.6407)
+    i, j = tiles.tile_of(*c)
+
+    def made(lonlat, mid, kind="battle"):
+        return {"kind": kind, "vtt_map_id": mid, "anchor_lon": lonlat[0], "anchor_lat": lonlat[1],
+                "metres_per_px": 1.524 / 70, "width_px": 40 * 70, "height_px": 28 * 70}
+    maps = [made(tiles.centre(i + 1, j), "east"), made(tiles.centre(i - 1, j + 1), "nw"), made(c, "same"),
+            made(tiles.centre(i + 5, j), "far"), made(tiles.centre(i, j - 1), "plan", kind="town")]
+    ctx = tiles.neighbours(maps, *c)
+    assert [x["map_id"] for x in ctx] == ["east", "nw"]  # not this tile's old map, nor one far off, nor a town plan
+    assert ctx[0]["dx"] == pytest.approx(tiles.TILE_W, abs=0.01) and ctx[0]["dy"] == pytest.approx(0, abs=0.01)
+
+
+def test_open_country_has_the_same_trees_seen_from_next_door(tmp_path, monkeypatch):
+    from atlas import local
+    monkeypatch.setattr(local, "atlas_ways", lambda folder, lon, lat, avoid=None: [
+        {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[lon - 0.01, lat], [lon + 0.01, lat]]},
+         "properties": {"layer": "roads", "width": 4}}])
+    a = local.wild_plan(tmp_path, 11.5, 42.6, 6)
+    b = local.wild_plan(tmp_path, 11.5 + 0.0004, 42.6 + 0.0002, 6)
+
+    def trees(p, box_):
+        return {tuple(round(v, 7) for v in f["geometry"]["coordinates"]) for f in p["features"]
+                if f["properties"]["layer"] == "trees" and box_[0] < f["geometry"]["coordinates"][0] < box_[2]
+                and box_[1] < f["geometry"]["coordinates"][1] < box_[3]}
+    both = (11.5 + 0.0001, 42.6 + 0.00005, 11.5 + 0.0003, 42.6 + 0.00015)
+    assert trees(a, both) and trees(a, both) == trees(b, both)

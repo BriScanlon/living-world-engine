@@ -112,18 +112,21 @@ def render_battlemap(plan: dict[str, Any], *, at: str, land: dict[str, Any] | No
                      condition: str | None = None, climate: str | None = None, culture: str | None = None,
                      title: str | None = None,
                      subtitle: str | None = None, tags: list[str] | None = None, size: str = "40x28",
+                     margin: int = 0, context: list[dict[str, Any]] | None = None,
                      push: bool = False) -> dict[str, Any]:
     """Queue a battle map rendered from a town plan by the VTT's battle-map worker (Blender + ComfyUI). ``plan`` is
     the plan's GeoJSON (here: as laid on the globe), ``at`` where to centre it (``lonlat:LON,LAT``), ``condition``
     how well kept the place is (None: from ``description``), ``climate`` dry|warm|temperate|wet|cold (what neglect looks
     like there and what houses are built of), ``culture`` the town's culture type (naval, highland, river, lake,
     nomadic, hunting: shifts what it builds with; the people building it the worker reads from ``description``).
-    Returns the job (poll with :func:`job`)."""
+    ``margin`` squares are rendered round it and painted to match ``context``: the maps already made next door
+    (``{"map_id", "dx", "dy"}``, their centres in metres east and north of this one's). Returns the job (poll with
+    :func:`job`)."""
     return _call("POST", "/api/battlemaps", timeout=120, json={
         "plan": plan, "land": land, "at": at, "size": size, "condition": condition, "climate": climate,
         "culture": culture, "description": description[:4000],
         "title": (title or "")[:80] or None, "subtitle": (subtitle or "")[:120] or None, "tags": tags or [],
-        "push": push})
+        "margin": margin, "context": context or [], "push": push})
 
 
 def battlemap_health() -> dict[str, Any]:
