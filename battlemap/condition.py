@@ -24,15 +24,16 @@ LEVELS = {
                   "say": "overgrown, ivy climbing the walls, thick moss on stone and roofs, weeds and long grass "
                          "between the stones, neglected",
                   "avoid": "clean stone, neat, tidy",
-                  "dry_say": "neglected, cracked weathered stone, drifted sand and dust against the walls, dry scrub, "
-                             "thorn bushes and dead yellow grass between the stones"},
+                  "dry_say": "neglected, cracked weathered stone, drifted sand and dust against the walls, "
+                             "sparse dry thorn scrub between the stones"},
 }
 
 # what the climate does to a level: moss, ivy and weeds scaled; ``dust`` (0..1) turns grime pale and dusty
 CLIMATES = {
     "dry": {"moss": 0.0, "ivy": 0.0, "weeds": 0.5, "dust": 1.0,
-            "say": "dry dusty ground, pale sun-bleached stone, sparse dry yellow grass",
-            "avoid": "moss, ivy, green moss on stone, lush green grass, green roofs"},
+            "say": "dry dusty ground, pale sun-bleached stone, terracotta clay tile roofs",
+            "avoid": "moss, ivy, green moss on stone, lush green grass, green roofs, hay, straw on roofs, "
+                     "orange straw roofs"},
     "temperate": {"moss": 1.0, "ivy": 1.0, "weeds": 1.0, "dust": 0.0, "say": "", "avoid": ""},
     "wet": {"moss": 1.4, "ivy": 1.3, "weeds": 1.2, "dust": 0.0, "say": "", "avoid": "dust, sand, dry ground"},
 }
