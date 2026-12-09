@@ -235,7 +235,8 @@ runs one job at a time: `prep.prepare` (`at` = feature, `X,Y` m, or `lonlat:`), 
 drawn (the table draws its own). Condition words live in `condition.WORDS`, read only from DM-written text (the
 town's description, a non-spot place's, the request's: a spot's generated brief says "these wilds");
 `local.climate_of` maps the biome to `climate` (`CLIMATE_OF_BIOME`) and `condition.get(level, climate)` scales
-moss/ivy/weeds and adds `dust` (build.py `parched()` fades grass and tufts to straw, grime to `DUST`); `build.py` wraps `render.py`'s `pbr` to
+moss/ivy/weeds and adds `dust` (build.py `parched()` fades grass, tufts and bushes to straw, `bleached()` greys the
+thatch, grime goes to `DUST`; `prep.drifts` lays sand at house/wall feet and over paving when dry and worn or worse); `build.py` wraps `render.py`'s `pbr` to
 scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
 from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
 boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.

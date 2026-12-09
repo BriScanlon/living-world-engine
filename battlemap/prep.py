@@ -238,6 +238,31 @@ def to_shore(line, land):
     return LineString([(far.x, far.y), (near.x, near.y)])
 
 
+def drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, polys, rings) -> list:
+    """Sand and dust blown against the house and wall feet and in ragged patches over the paving: how a neglected
+    place in dry country looks (rings, window metres). None where it rains, or the place is kept."""
+    amount = (cond["grime"] - 1.0) / 0.8 if cond["dust"] > 0 else 0  # worn ~0.4, overgrown 1
+    if amount <= 0:
+        return []
+    walls_g = unary_union(wall_geoms) if wall_geoms else shapely.Polygon()
+    paved = (road_u.union(town) if not village else road_u).intersection(land).intersection(win)         .difference(blocks).difference(walls_g)
+    feet = blocks.buffer(1.5).difference(blocks).union(walls_g.buffer(2.0).difference(walls_g))         .intersection(land).intersection(win)
+    blobs = []
+    for area, per, r0, r1 in ((feet, 5.0, 0.7, 2.2), (paved, 70.0, 1.0, 3.0)):
+        for q in polys(area, 0.5):
+            x0, y0, x1, y1 = q.bounds
+            for _ in range(int(q.area / per * amount)):
+                pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
+                if q.contains(pt):
+                    r = rnd.uniform(r0, r1)  # a squashed, turned blob: drifts are longer than they are wide
+                    b = shapely.affinity.scale(pt.buffer(r, 6), rnd.uniform(1.0, 2.2), rnd.uniform(0.5, 1.0))
+                    blobs.append(shapely.affinity.rotate(b, rnd.uniform(0, 180)))
+    if not blobs:
+        return []
+    sand = unary_union(blobs).intersection(paved.union(feet)).simplify(0.15)
+    return [rings(p) for p in polys(sand, 0.3)]
+
+
 # ----------------------------------------------------------------------------------------------- main
 def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", land: str | None = None, seed: int = 5,
             condition: str | None = None, describe: str | None = None, climate: str | None = None) -> dict:
@@ -297,6 +322,8 @@ def _run(a) -> dict:
     out = {"size": [W, H], "squares_wh": [sw, sh], "centre": [cx, cy], "at": what, "kind": "village" if village else "town",
            "condition": a.condition or condition.from_text(a.describe), "climate": a.climate or "temperate"}
     cond = condition.get(out["condition"], out["climate"])
+    dry = cond["dust"] > 0
+    tuft_w = [7, 0, 2] if dry else [7, 2, 1]  # tufts, flowers, bushes: dry country has no meadow flowers, more scrub
     out["land"] = [rings(p) for p in polys(land)]
     out["sea"] = [rings(p) for p in polys(win.difference(land))]
     buildings = union(layers, "buildings")
@@ -456,7 +483,7 @@ def _run(a) -> dict:
             for _ in range(int(q.area / 7 * cond["weeds"])):
                 pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
                 if q.contains(pt):
-                    out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"], [7, 2, 1])[0]])
+                    out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"], tuft_w)[0]])
     if cond["weeds"] > 1:  # a neglected place: weeds in the cobbles' joints and thick at the house feet
         walls_g = unary_union(wall_geoms) if wall_geoms else shapely.Polygon()
         paved = (road_u.union(town) if not village else road_u).intersection(land).intersection(win)            .difference(blocks).difference(walls_g)
@@ -468,7 +495,8 @@ def _run(a) -> dict:
                 pt = Point(rnd.uniform(x0, x1), rnd.uniform(y0, y1))
                 if q.contains(pt):
                     out["tufts"].append([pt.x, pt.y, rnd.choices(["tuft", "flowers", "bush"],
-                                                                 [8, 1, cond["weeds"] / 3])[0]])
+                                                                 [8, 0 if dry else 1, cond["weeds"] / (1.5 if dry else 3)])[0]])
+    out["drifts"] = drifts(cond, rnd, blocks, wall_geoms, road_u, town, village, land, win, polys, rings)
     out["trees"] = trees
     out["landmarks"] = [{"x": g.x, "y": g.y, **p} for g, p in layers.get("landmarks", [])
                         if g.geom_type == "Point" and win.contains(g)]

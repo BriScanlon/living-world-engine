@@ -94,6 +94,8 @@ def test_condition_from_the_description_and_weeds_with_it(tmp_path):
                        climate="dry")
     assert kept["climate"] == "temperate" and dry["climate"] == "dry"
     assert len(dry["tufts"]) < len(wild["tufts"])  # neglected in dry country: sparse scrub, not a meadow
+    assert dry["drifts"] and not wild["drifts"] and not kept["drifts"]  # sand blown in: only dry and neglected
+    assert not any(k == "flowers" for *_, k in dry["tufts"])  # no meadow flowers there, scrub instead
 
 
 def test_a_plan_on_the_globe_is_centred_by_lon_lat(tmp_path):

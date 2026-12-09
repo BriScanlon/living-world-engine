@@ -45,6 +45,11 @@ def pbr(name, folder, disp=0.0, **kw):  # noqa: F811
     return _pbr(name, folder, disp, **kw)
 
 
+def bleached(tint):
+    """A thatch tint as the sun leaves it in dry country: greyer and paler."""
+    return tuple(c + (g - c) * 0.55 * COND["dust"] for c, g in zip(tint, (0.82, 0.78, 0.7)))
+
+
 def parched(rgb, k=0.6):
     """A green as the climate leaves it: faded towards straw in dry country."""
     return tuple(c + (s - c) * k * COND["dust"] for c, s in zip(rgb, STRAW))
@@ -342,7 +347,7 @@ def build_tufts(tufts):
         fl += [blob(0.06, (r_.uniform(-0.28, 0.28), r_.uniform(-0.28, 0.28), 0.16), pc, 0.8, 6) for _ in range(9)]
         kit["flowers"].append(template(fl, f"flowers{k}"))
         kit["bush"].append(template([blob(r_.uniform(0.4, 0.6), (r_.uniform(-0.35, 0.35), r_.uniform(-0.3, 0.3),
-                                                                 0.3), leaves(f"bush{k}{j}", (0.1 + 0.03 * j, 0.22, 0.07)),
+                                                                 0.3), leaves(f"bush{k}{j}", parched((0.1 + 0.03 * j, 0.22, 0.07), 0.85)),
                                          0.7, 10) for j in range(3)], f"bush{k}"))
     for x, y, kind in tufts:
         place_m(rnd.choice(kit[kind]), x, y, rot=rnd.uniform(0, 360), z=0.03)
@@ -872,6 +877,10 @@ def build_plan():
     vm = verge_material()
     for r in WINDOW.get("verges", []):
         flat.append(poly_mesh(r, 0.035, vm, "verge"))
+    if WINDOW.get("drifts"):  # dry country, neglected: sand blown against the house feet and over the paving
+        drift = pbr("drift", "sand", 0, mult=1.2, tint=(1.0, 0.93, 0.8), gain=1.1)
+        for r in WINDOW["drifts"]:
+            flat.append(poly_mesh(r, 0.045, drift, "drift"))
     build_walls(WINDOW.get("walls", []), WINDOW.get("towers", []), WINDOW.get("gates", []))
     build_bridges(WINDOW.get("bridges", []))
     build_hedges(WINDOW.get("hedges", []))
@@ -899,8 +908,10 @@ def build_plan():
         "slate": [pbr(f"roof_slate{i}", "roof_slate", 0, tint=t, gain=g, grime=gr, grime_colour=(0.12, 0.16, 0.06))
                   for i, (t, g, gr) in enumerate([((1.0, 1.0, 1.0), 1.0, 0.7), ((0.85, 0.9, 1.05), 1.1, 0.4),
                                                   ((0.95, 0.88, 0.8), 0.9, 0.8)])],
-        "thatch": [pbr(f"thatch{i}", "thatch", 0, mult=2.5, tint=t, gain=g, grime=gr) for i, (t, g, gr) in enumerate(
-            [((1.0, 0.8, 0.48), 2.3, 0.4), ((0.9, 0.75, 0.5), 2.0, 0.55), ((1.05, 0.86, 0.55), 2.5, 0.3)])],
+        # straw, not orange: where it rains the moss grime tones it down; in dry country it bleaches grey-gold
+        "thatch": [pbr(f"thatch{i}", "thatch", 0, mult=2.5, tint=bleached(t), gain=g * (1 - 0.3 * COND["dust"]),
+                       grime=gr) for i, (t, g, gr) in enumerate(
+            [((0.95, 0.8, 0.55), 1.9, 0.45), ((0.86, 0.76, 0.58), 1.7, 0.6), ((1.0, 0.86, 0.62), 2.1, 0.35)])],
     }
 
     class Pick:  # a roof kind, chosen by weight, then one of its variants at random
