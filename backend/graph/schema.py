@@ -339,6 +339,7 @@ INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
     "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "width_px", "height_px",
+    "margin_px",
 }
 # Set-valued fields that TerminusDB omits when empty.
 SET_FIELDS = {"aliases", "tags", "actors", "targets"}
