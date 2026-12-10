@@ -9,6 +9,7 @@ the finished map is linked at true scale, so its footprint appears on the globe 
 from __future__ import annotations
 
 import json
+import logging
 import math
 import random
 import re
@@ -22,6 +23,8 @@ from graph.schema import stable_uid
 from graph.store import GraphStore
 from graph.world import WorldView
 from srd import catalogue as srd
+
+log = logging.getLogger(__name__)
 
 NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 0.5, "same_map": 0.03,
            "outskirts": 2.0,
@@ -454,7 +457,10 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     saved = globe_plan(folder, s)
     if saved:  # a plan saved before buildings had kinds is given them now, once (atlas.buildings)
         from atlas.buildings import ensure
-        ensure(saved, w.get(s["id"]))
+        try:
+            ensure(saved, w.get(s["id"]))
+        except Exception:  # never in the way of the map: its houses are built as houses
+            log.exception("Couldn't give the buildings of %s's plan their kinds", s.get("name"))
     plan = _spot_plan(folder, info["look"], lon, lat)
     if not plan:
         raise ValueError("Nothing here to build a battle map from: no town plan on the globe, and no road or river "

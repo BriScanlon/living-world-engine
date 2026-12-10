@@ -240,3 +240,16 @@ def test_a_plan_on_the_globe_keeps_its_buildings_kinds(tmp_path):
     town = {"@id": "Location/toy", "population": 6000, "location_type": "city"}
     assert buildings.ensure(p, town) is True and buildings.ensure(p, town) is False  # given once, then kept
     assert json.loads(p.read_text("utf-8"))["properties"]["building_kinds"] == buildings.VERSION
+
+
+def test_a_plan_with_a_house_drawn_crossing_itself_is_still_given_kinds():
+    """A generator's outline can cross itself (a bow tie): it is mended, not a reason to fail the whole town."""
+    from shapely.geometry import MultiPolygon, Polygon, mapping
+    from atlas import buildings
+    fc, houses = _toy_town()
+    k = 1 / 111_000
+    bow = Polygon([(100 * k, 100 * k), (110 * k, 110 * k), (110 * k, 100 * k), (100 * k, 110 * k)])
+    assert not bow.is_valid
+    fc["features"][0]["geometry"] = mapping(MultiPolygon(houses + [bow]))
+    kinds = buildings.assign(fc, people=6000, seed="Location/toy")
+    assert len(kinds) == len(houses) + 1 and "temple" in kinds
