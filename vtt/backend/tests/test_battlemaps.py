@@ -28,8 +28,9 @@ PLAN = {"type": "FeatureCollection", "features": [{"type": "Feature", "id": "ear
 class FakeWorker:
     """Answers like battlemap.worker: a job that is running once, then done; ``painted`` as given."""
 
-    def __init__(self, painted: bool = True):
+    def __init__(self, painted: bool = True, drops: int = 0):
         self.painted = painted
+        self.drops = drops  # polls answered by dropping the connection
         self.jobs: dict[str, dict] = {}
         self.polls = 0
         self.clean_asked = False
@@ -42,6 +43,9 @@ class FakeWorker:
             self.jobs["j1"] = json.loads(request.content)
             return httpx.Response(200, json={"id": "j1", "status": "queued"})
         if path == "/jobs/j1":
+            if self.drops:
+                self.drops -= 1
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response.", request=request)
             self.polls += 1
             if self.polls < 2:
                 return httpx.Response(200, json={"id": "j1", "status": "running", "stage": "render", "progress": 0.1})
@@ -149,3 +153,15 @@ def test_a_tile_keeps_its_padded_picture_for_the_next_one(worker):
         assert Image.open(io.BytesIO(base64.b64decode(ctx[0]["image"]))).size == (3360, 2520)
         assert client.post("/api/battlemaps", json={"plan": PLAN, "context": [{"map_id": "../x", "dx": 0, "dy": 0}]}
                            ).status_code == 422
+
+
+def test_a_dropped_poll_does_not_lose_the_map(worker):
+    """The worker may drop a poll's connection (closing an idle one as it is reused): the job is still running
+    there, so the VTT asks again rather than failing a map that is nearly done."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    worker.drops = 2
+    with TestClient(app) as client:
+        job = _wait(client, client.post("/api/battlemaps", json={"plan": PLAN}).json()["id"])
+        assert job["status"] == "done", job
