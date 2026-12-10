@@ -59,8 +59,9 @@ def maps_for(store: GraphStore, place_id: str, branch: str = "main", day: int | 
 
 def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str = "main", day: int = 0,
              kind: str = "battle", rotation_deg: float = 0.0, replace: bool = True,
-             anchor: tuple[float, float] | None = None) -> dict[str, Any]:
-    """Attach a VTT map to a place from ``day``. With ``replace`` the place's current map of the same kind (a battle
+             anchor: tuple[float, float] | None = None, margin_squares: int = 0) -> dict[str, Any]:
+    """Attach a VTT map to a place from ``day``. ``margin_squares``: a tile's painted margin (its padded picture),
+    which the globe shows round it to fill the gaps between maps. With ``replace`` the place's current map of the same kind (a battle
     map, a town plan) ends that day. Only battle maps get the AI painting's scale when the VTT doesn't know one: a
     town plan's scale is its own, so it gets no footprint on the globe unless the VTT has been told it."""
     w = _world(store, branch, day)
@@ -89,6 +90,7 @@ def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str =
                    rotation_deg=rotation_deg, anchor_lon=xy[0], anchor_lat=xy[1],
                    thumb_path=(asset.get("thumb_url") or "").removeprefix("/media/") or None,
                    media_type=asset.get("media_type"),
+                   margin_px=round(margin_squares * 1.524 / mpp) if margin_squares and mpp else None,
                    description=asset.get("description"))
     docs.append(doc)
     store.upsert(docs, branch, f"[vtt] link '{doc['name']}' to {place['name']} from day {day}")
@@ -111,7 +113,9 @@ def footprints(w: WorldView) -> list[dict[str, Any]]:
         wpx, hpx = m.get("width_px"), m.get("height_px")
         if None in (lon, lat, mpp, wpx, hpx):
             continue
-        half_w, half_h = wpx * mpp / 2, hpx * mpp / 2
+        # a tile is drawn with its painted margin round it: it fills the gaps between maps (atlas.footprint)
+        pad = m.get("margin_px") or 0
+        half_w, half_h = (wpx + 2 * pad) * mpp / 2, (hpx + 2 * pad) * mpp / 2
         rot = math.radians(m.get("rotation_deg") or 0)
         m_per_deg_lat = 110_540.0
         m_per_deg_lon = 111_320.0 * max(0.05, math.cos(math.radians(lat)))

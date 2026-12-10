@@ -282,6 +282,7 @@ SCHEMA: list[dict[str, Any]] = [
         "anchor_lat": _opt("xsd:double"),
         "thumb_path": _opt("xsd:string"),
         "media_type": _opt("xsd:string"),
+        "margin_px": _opt("xsd:integer"),  # a tile's painted margin round its picture (the VTT keeps it padded)
     },
     {
         "@type": "Class",

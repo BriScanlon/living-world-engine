@@ -1,8 +1,10 @@
 """Battle-map tiles: the world cut into a grid of map-sized tiles, so maps made near each other line up and, over
 time, join into one map of the town.
 
-A tile is a battle map's size (40 x 28 five-foot squares). Rows run east-west a tile tall; each row is cut into tiles
-a tile wide at that row's latitude, so a tile is the same size on the ground wherever it is. A map asked for anywhere
+A tile is a battle map's size (40 x 28 five-foot squares). Rows run east-west a tile tall; rows are cut into
+columns a tile wide at the latitude of their band (a quarter of a degree of rows, ~28 km), so the rows of a band line
+up column for column (a row's own latitude would shift its columns a few metres from the next row's) and a tile is
+the size of a map on the ground to within a fifth of a percent. A map asked for anywhere
 is the map of the tile there (its centre snapped to the tile's), rendered with a margin of extra squares round it:
 the worker paints that margin to match the maps already made next door (their pictures given as context) and keeps
 the padded picture, so the next map along continues from it.
@@ -17,6 +19,7 @@ CORE = (40, 28)                  # a tile, in squares: a battle map's size
 MARGIN = 6                       # squares rendered round a tile's edge, painted to blend with its neighbours: wide
                                  # enough that a house across the edge is painted whole by the tile that came first
 M_PER_DEG_LAT = 110_574.0
+BAND_DEG = 0.25                  # rows of a band share their columns
 TILE_W, TILE_H = CORE[0] * SQUARE_M, CORE[1] * SQUARE_M
 
 
@@ -24,17 +27,21 @@ def _m_per_deg_lon(lat: float) -> float:
     return 111_320.0 * math.cos(math.radians(lat))
 
 
+def _band_k(j: int) -> float:
+    """Metres a degree of longitude for the columns of row ``j``: at the middle of its band of rows."""
+    lat = (j + 0.5) * TILE_H / M_PER_DEG_LAT
+    return _m_per_deg_lon((math.floor(lat / BAND_DEG) + 0.5) * BAND_DEG)
+
+
 def tile_of(lon: float, lat: float) -> tuple[int, int]:
     """The tile (column, row) a point is in."""
     j = math.floor(lat * M_PER_DEG_LAT / TILE_H)
-    k = _m_per_deg_lon((j + 0.5) * TILE_H / M_PER_DEG_LAT)
-    return math.floor(lon * k / TILE_W), j
+    return math.floor(lon * _band_k(j) / TILE_W), j
 
 
 def centre(i: int, j: int) -> tuple[float, float]:
     """A tile's centre (lon, lat)."""
-    lat = (j + 0.5) * TILE_H / M_PER_DEG_LAT
-    return (i + 0.5) * TILE_W / _m_per_deg_lon(lat), lat
+    return (i + 0.5) * TILE_W / _band_k(j), (j + 0.5) * TILE_H / M_PER_DEG_LAT
 
 
 def snap(lon: float, lat: float) -> tuple[float, float]:
