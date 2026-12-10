@@ -19,6 +19,8 @@ TEXTURES = {
     "weatherboard": "weathered_plank_siding", "basalt": "volcanic_rock_tiles", "granite": "granite_wall",
     "marble": "marble_tiles", "copper": "green_metal_rust", "leather": "brown_leather", "felt": "leather_white",
     "sandstone": "large_sandstone_blocks", "scrap": "rusty_metal_sheet", "plaster_wall": "plastered_wall_02",
+    # whitewashed flat roofs and walls: cracked old wash over plaster, lumpy hand-laid lime
+    "whitewash": "preconcrete_wall_001", "lime_plaster": "medieval_wall_01",
 }
 MODELS = ["wooden_crate_01", "wooden_crate_02", "wine_barrel_01", "wooden_barrels_01", "barrel_03", "wicker_basket_01",
           "wooden_bucket_01", "painted_wooden_bench", "wooden_stool_01", "wooden_lantern_01", "treasure_chest",
