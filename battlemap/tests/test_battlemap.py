@@ -342,3 +342,17 @@ def test_a_roof_is_never_half_one_painting_and_half_another():
     assert F[100, 225] == 1 and F[100, 275] == 1  # the first house kept whole, even near the coverage's edge
     assert F[100, 205] == 0 and F[100, 170] == 0   # the second one all ours, even where they have paint
     assert F[20, 390] == 1                          # open ground deep in their paint: theirs
+
+
+def test_houses_sharing_a_wall_are_not_built_through_each_other():
+    """A plan's houses share walls and are a little skewed: each is squared up inside its own footprint, so the
+    rectangles don't overlap the house next door (a rectangle round a skewed house did, by up to a third)."""
+    from shapely.geometry import Polygon
+    a = Polygon([(0, 0), (8, 0), (9, 10), (0, 10)])    # a house with a slanting wall...
+    b = Polygon([(8, 0), (16, 0), (16, 10), (9, 10)])  # ...shared with the one next door
+    assert a.minimum_rotated_rectangle.intersection(b.minimum_rotated_rectangle).area > 4  # the old way overlapped
+    ra, rb = prep.squared(a)[0], prep.squared(b)[0]
+    assert ra.intersection(rb).area < 0.5
+    assert ra.difference(a.buffer(0.2)).area < 0.1 and rb.difference(b.buffer(0.2)).area < 0.1
+    assert ra.area > 0.8 * a.area and rb.area > 0.8 * b.area     # still nearly the whole house
+    assert prep.squared(Polygon([(0, 0), (20, 0), (0, 2)])) == []  # a sliver: no house

@@ -153,20 +153,43 @@ def plots(block, keep_off, rnd):
 
 
 def squared(g):
-    """Each part as a house: its rectangle when it nearly is one, the rectangle shrunk to its area when it is a bit
-    odd, nothing when it is a sliver."""
+    """Each part as a house: a rectangle inside it (square to it) when it is nearly one or a bit odd, nothing when it
+    is a sliver. Inside, never round it: a plan's houses share walls, and a rectangle round a skewed one pokes into
+    the house next door, so two houses are built through each other."""
     out = []
     for part in shapely.get_parts(g):
         if part.geom_type != "Polygon" or part.area < 18:
             continue
         r = part.minimum_rotated_rectangle
-        ratio = part.area / r.area
-        if ratio > 0.8:
-            out.append(r)
-        elif ratio > 0.55:
-            k = math.sqrt(ratio)
-            out.append(shapely.affinity.scale(r, k, k))
+        if part.area / r.area > 0.55:
+            r = inscribed(part, r)
+            if r is not None and r.area >= 18:
+                out.append(r)
     return out
+
+
+def inscribed(part, r, slack=0.15, step=0.1):
+    """The rectangle ``r`` (round ``part``) shrunk, a side at a time, until it lies inside ``part`` (give or take
+    ``slack`` metres): each step moves in whichever side leaves the least of it outside."""
+    xy = list(r.exterior.coords)[:4]
+    a, b = xy[0], xy[1]
+    if math.dist(xy[0], xy[1]) < math.dist(xy[1], xy[2]):
+        a, b = xy[1], xy[2]
+    ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    local = shapely.affinity.rotate(part, -ang, origin=(0, 0), use_radians=True).buffer(slack, join_style="mitre")
+    x0, y0, x1, y1 = shapely.affinity.rotate(r, -ang, origin=(0, 0), use_radians=True).bounds
+    out_of = lambda s: box(*s).difference(local).area  # noqa: E731
+    sides = [x0, y0, x1, y1]
+    while out_of(sides) > 0.05:
+        if sides[2] - sides[0] < 2 * step or sides[3] - sides[1] < 2 * step:
+            return None
+        tries = []
+        for k, d in ((0, step), (1, step), (2, -step), (3, -step)):
+            s = list(sides)
+            s[k] += d
+            tries.append((out_of(s), k, s))
+        sides = min(tries, key=lambda t: (t[0], t[1]))[2]
+    return shapely.affinity.rotate(box(*sides), ang, origin=(0, 0), use_radians=True)
 
 
 def church_parts(poly, big=True):
