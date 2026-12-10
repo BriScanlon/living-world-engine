@@ -246,6 +246,15 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
   first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
   Anywhere else it is still painted from the world around it.
+  * **What each building is** (`backend/atlas/buildings.py`): a plan laid on the globe has its buildings given kinds,
+    from where each stands and the town's size, rank and lore: a temple (towns of 2,000 or more, or lore naming one)
+    and a guildhall front the main square, a village has a chapel; inns stand by the gates on the roads in, each with
+    its stables; taverns along the streets; smithies on the roads in; warehouses by the piers; a watermill by the water
+    or a windmill on the edge; barns round a village. Seeded by the town, stored in the plan (`buildings` features
+    grouped by `kind`, plus `building-label` points), so every battle map of the town agrees. Plans saved before this
+    are given kinds the first time a battle map is made there (`buildings.ensure`). The globe tints buildings by kind
+    and names the special ones from zoom 16; the battle-map worker builds by kind (a temple as the climate builds its
+    church).
   * **Settlement sizes** (`backend/atlas/settlements.py`, the Dungeon Master's Guide's): hamlet 20-60, village
     61-200, town 201-5,000, city 5,001-25,000, capital 25,001-60,000. A generated world's realm capitals get capital
     sizes, its province seats city sizes and its other towns town sizes (the better the land, the bigger; most towns

@@ -46,7 +46,8 @@ backend/
             wind-borne rain with rain shadows, Whittaker biomes, polities.py habitability, cultures, realms,
             towns + ports, balanced provinces, routes.py roads/trails/highways and sea lanes),
             service.py (atlas_state, place_detail), party.py (party knowledge/fog), party_map.py (overland image), cartography.py (its drawn look),
-            travel.py (routes, roads, sea, paces), local.py (zoom-in maps of any spot), tiles.py (the battle-map tile grid: maps snap to it and paint up to their neighbours)
+            travel.py (routes, roads, sea, paces), local.py (zoom-in maps of any spot), tiles.py (the battle-map tile grid: maps snap to it and paint up to their neighbours),
+            buildings.py (what each building of a town plan is: temple, inn, smithy, mill...; stored in the globe plan)
   wizard/   spec.py, builder.py (World Builder's Guidebook-style new-world wizard, one commit per step),
             prose.py (real model rewrites template descriptions in a 6th `[setup] prose` commit; public facts only)
   srd/      srd_5_2_1.json (generated, CC-BY-4.0) + catalogue.py (lookups, biome bestiary, NPC templates,

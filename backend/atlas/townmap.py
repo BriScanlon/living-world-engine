@@ -305,6 +305,8 @@ def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any]) ->
     # our own generator laid the town out where it is on the atlas (north up, its own coast): no turn or slide
     ours = values.get("generator") == "lwe-citygen"
     fc = build(plan, lon=place["lon"], lat=place["lat"], land=land(folder), turn=0.0 if ours else None)
+    from atlas.buildings import given
+    fc = given(fc, place)  # what each building is: temples, inns, smithies, mills... (atlas.buildings)
     write(folder, place["@id"].split("/", 1)[1], fc)
     from atlas.parchment import forget_plan_tiles
     shapes = [shape(f["geometry"]) for f in fc["features"]]

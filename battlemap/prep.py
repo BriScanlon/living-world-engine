@@ -439,10 +439,17 @@ def _run(a) -> dict:
     houses = []
     # each footprint on its own: a generator's houses share walls, so a union would merge whole streets into blocks
     house_kinds = []
-    for g0, p0 in layers.get("buildings", []):
+    # our own city plans draw their temples as landmarks: built as temples (their other landmarks, the palace,
+    # baths and amphitheatre, wait for builders of their own)
+    temples = [(g, {"kind": "temple"}) for g, p in layers.get("landmarks", [])
+               if p.get("kind") == "temple" and g.geom_type in ("Polygon", "MultiPolygon")]
+    for g0, p0 in layers.get("buildings", []) + temples:
         kinds = p0.get("kinds") or []  # our village plans name each building: house, barn, church, inn...
         for idx, g in enumerate(shapely.get_parts(g0)):
-            kind = kinds[idx] if idx < len(kinds) else "house"
+            # a plan on the globe groups its buildings by kind (the engine's atlas.buildings); a temple is built
+            # as the climate builds its church
+            kind = kinds[idx] if idx < len(kinds) else p0.get("kind") or "house"
+            kind = "church" if kind == "temple" else kind
             # whole, not cut by the window: a block is split into the same plots wherever the window falls
             for q in [p for p in shapely.get_parts(shapely.make_valid(g))
                       if p.geom_type == "Polygon" and p.area > 0.5 and p.intersects(win_big)]:

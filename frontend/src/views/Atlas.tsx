@@ -49,20 +49,34 @@ const townSource = (url: string) => {
   return `town-${file.replace(".geojson", "")}-${new URLSearchParams(query).get("v") ?? "0"}`;
 };
 const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "aqueducts", "roads",
-  "landmarks", "walls", "towers", "planks", "labels", "street-labels", "landmark-labels"];
+  "landmarks", "walls", "towers", "planks", "labels", "street-labels", "landmark-labels", "building-labels"];
+
+/** What each building of a town plan is (the engine's atlas.buildings), tinted in each look; houses the base colour. */
+const KIND_TINTS: Record<"data" | "paper", Record<string, string>> = {
+  data: { temple: "#7a3b3b", chapel: "#7a3b3b", guildhall: "#6a4a7a", inn: "#8a6a2e", tavern: "#8a6a2e",
+    smithy: "#2a2c33", warehouse: "#3d5a78", watermill: "#4e6b45", windmill: "#4e6b45", barn: "#5e5a44",
+    stables: "#5e4a3a" },
+  paper: { temple: "#8b2e22", chapel: "#8b2e22", guildhall: "#6b3f6e", inn: "#9a6a1e", tavern: "#9a6a1e",
+    smithy: "#2b2219", warehouse: "#3b5670", watermill: "#55703c", windmill: "#55703c", barn: "#6f6a48",
+    stables: "#6a4a2e" },
+};
+const byKind = (look: "data" | "paper", base: string): any =>
+  ["match", ["get", "kind"], ...Object.entries(KIND_TINTS[look]).flat(), base];
+const KIND_NAMES: Record<string, string> = { temple: "Temple", chapel: "Chapel", guildhall: "Guildhall", inn: "Inn",
+  tavern: "Tavern", smithy: "Smithy", warehouse: "Warehouse", watermill: "Watermill", windmill: "Windmill" };
 
 /** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
 const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {
   data: {
     fields: ["fill", "fill-color", "#c8bd8a"], greens: ["fill", "fill-color", "#7d9a5a"],
-    buildings: ["fill", "fill-color", "#4a5165"], outlines: ["line", "line-color", "#1b1e26"],
+    buildings: ["fill", "fill-color", byKind("data", "#4a5165")], outlines: ["line", "line-color", "#1b1e26"],
     roads: ["line", "line-color", "#e9dfc3"], squares: ["fill", "fill-color", "#e4d9bc"],
     districts: ["fill", "fill-color", "#bdb39c"],  // the town's ground: worn stone and packed earth
     landmarks: ["fill", "fill-color", "#3b4152"],
   },
   paper: {
     fields: ["fill", "fill-color", "#d6c99c"], greens: ["fill", "fill-color", "#a9ab7c"],
-    buildings: ["fill", "fill-color", "#5b4a34"], outlines: ["line", "line-color", TOWN_INK],
+    buildings: ["fill", "fill-color", byKind("paper", "#5b4a34")], outlines: ["line", "line-color", TOWN_INK],
     roads: ["line", "line-color", "#f1e8cf"], squares: ["fill", "fill-color", "#ebe0c2"],
     districts: ["fill", "fill-color", "#e2d6b6"],
     landmarks: ["fill", "fill-color", "#3f3222"],
@@ -98,7 +112,7 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
   add({ id: "greens", type: "fill", filter: of("greens"), paint: { "fill-color": "#7d9a5a", "fill-opacity": fadeIn(TOWN_FROM, 22, 0.75) } });
   add({ id: "squares", type: "fill", minzoom: BUILDINGS_FROM, filter: of("squares"), paint: { "fill-color": "#e4d9bc", "fill-opacity": 0.9 } });
   add({ id: "buildings", type: "fill", minzoom: BUILDINGS_FROM, filter: of("buildings"), paint: {
-    "fill-color": "#4a5165", "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
+    "fill-color": byKind("data", "#4a5165"), "fill-opacity": fadeIn(BUILDINGS_FROM, 22, 0.95) } });
   add({ id: "outlines", type: "line", minzoom: OUTLINES_FROM, filter: of("buildings"), paint: {
     "line-color": "#1b1e26", "line-width": 0.6, "line-opacity": fadeIn(OUTLINES_FROM, 22, 0.9) } });
   add({ id: "roads", type: "line", filter: of("roads"), layout: { "line-cap": "round", "line-join": "round" },
@@ -124,6 +138,12 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
   add({ id: "landmark-labels", type: "symbol", minzoom: 14, filter: of("landmark-label"),
     layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-max-width": 7,
       "symbol-sort-key": 9 },
+    paint: { "text-color": TOWN_INK, "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
+  // what the special buildings are, close in: inns, temples, smithies, mills...
+  add({ id: "building-labels", type: "symbol", minzoom: 16, filter: of("building-label"),
+    layout: { "text-field": ["match", ["get", "kind"], ...Object.entries(KIND_NAMES).flat(), ""],
+      "text-font": ["Noto Sans Italic"], "text-size": ["interpolate", ["linear"], ["zoom"], 16, 10, 19, 13],
+      "symbol-sort-key": 10 },
     paint: { "text-color": TOWN_INK, "text-halo-color": TOWN_PAPER, "text-halo-width": 1.4 } });
   styleTown(map, sid, look);
 }
