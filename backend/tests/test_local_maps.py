@@ -170,8 +170,11 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
 
     out = render_here(world, *spot, day=10, name="Market Corner", condition="worn")
     assert out["renderer"] == "plan"
-    assert sent["plan"]["features"][:len(plan["features"])] == plan["features"]  # the town's own, then the atlas's
-    assert all(f["properties"]["layer"] in ("roads", "rivers") for f in sent["plan"]["features"][len(plan["features"]):])
+    # the town's own plan (its buildings given kinds the first time: atlas.buildings), then the atlas's
+    saved = json.loads((town_dir(folder) / "greywater.geojson").read_text(encoding="utf-8"))
+    assert saved["properties"]["building_kinds"] and saved["features"][0]["properties"].get("kind")
+    assert sent["plan"]["features"][:len(saved["features"])] == saved["features"]
+    assert all(f["properties"]["layer"] in ("roads", "rivers") for f in sent["plan"]["features"][len(saved["features"]):])
     from atlas import tiles
     tile = tiles.snap(*spot)  # centred on the tile the spot is in, rendered with a margin to blend with neighbours
     assert sent["at"] == f"lonlat:{tile[0]},{tile[1]}" and sent["condition"] == "worn"

@@ -451,6 +451,10 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     s = info["look"].get("settlement")
     w = WorldView(store.all_documents(branch), info["day"])
     folder = _atlas_dir(w)
+    saved = globe_plan(folder, s)
+    if saved:  # a plan saved before buildings had kinds is given them now, once (atlas.buildings)
+        from atlas.buildings import ensure
+        ensure(saved, w.get(s["id"]))
     plan = _spot_plan(folder, info["look"], lon, lat)
     if not plan:
         raise ValueError("Nothing here to build a battle map from: no town plan on the globe, and no road or river "

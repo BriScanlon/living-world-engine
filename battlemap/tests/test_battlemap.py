@@ -356,3 +356,27 @@ def test_houses_sharing_a_wall_are_not_built_through_each_other():
     assert ra.difference(a.buffer(0.2)).area < 0.1 and rb.difference(b.buffer(0.2)).area < 0.1
     assert ra.area > 0.8 * a.area and rb.area > 0.8 * b.area     # still nearly the whole house
     assert prep.squared(Polygon([(0, 0), (20, 0), (0, 2)])) == []  # a sliver: no house
+
+
+def test_a_plans_building_kinds_reach_the_builder(tmp_path):
+    """A plan on the globe groups its buildings by kind: the window keeps each house's kind, and a temple is built
+    as the climate builds its church."""
+    def sq(x, y, s=4):  # metres round the anchor, as lon/lat
+        return [[(px / 111320, py / 110574) for px, py in
+                 [(x - s, y - s), (x + s, y - s), (x + s, y + s), (x - s, y + s), (x - s, y - s)]]]
+    plan = {"type": "FeatureCollection", "properties": {"anchor": [0.0, 0.0]}, "features": [
+        {"type": "Feature", "properties": {"layer": "buildings", "kind": "inn"},
+         "geometry": {"type": "MultiPolygon", "coordinates": [sq(-10, 0)]}},
+        {"type": "Feature", "properties": {"layer": "buildings", "kind": "temple"},
+         "geometry": {"type": "MultiPolygon", "coordinates": [sq(12, 0, 6)]}},
+        {"type": "Feature", "properties": {"layer": "buildings"},
+         "geometry": {"type": "MultiPolygon", "coordinates": [sq(0, 15)]}},
+        # our own city plans' temples are landmarks
+        {"type": "Feature", "properties": {"layer": "landmarks", "kind": "temple", "name": "Temple"},
+         "geometry": {"type": "Polygon", "coordinates": sq(0, -16, 5)}}]}
+    p = tmp_path / "plan.json"
+    p.write_text(json.dumps(plan), "utf-8")
+    w = prep.prepare(str(p), str(tmp_path / "w.json"), at="lonlat:0,0", size="20x20")
+    kinds = sorted(set(w["house_kinds"]))
+    assert "inn" in kinds and "house" in kinds and "church" in kinds and "temple" not in kinds
+    assert w["house_kinds"].count("church") >= 2  # the plan's temple and the landmark temple

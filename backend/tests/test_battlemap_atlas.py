@@ -170,3 +170,73 @@ def test_a_tiles_footprint_takes_in_its_margin():
     corners = fp["corners"]
     w_deg = corners[1][0] - corners[0][0]
     assert w_deg * 111_320 * math.cos(math.radians(42.6)) == pytest.approx(24.0, rel=0.01)  # drawn with its margin
+
+
+def _toy_town(village=False):
+    """A plan on the globe in lon/lat: a square in the middle, a road in from the west through the gate, piers off the
+    north, a ring of houses round the square and a few further out."""
+    from shapely.geometry import LineString, MultiPolygon, box, mapping
+    k = 1 / 111_000
+    sq = box(-15 * k, -15 * k, 15 * k, 15 * k)
+    houses = []
+    for i in range(-5, 6):
+        for j in range(-5, 6):
+            if max(abs(i), abs(j)) < 2:
+                continue  # the square
+            x, y = i * 14 * k, j * 14 * k
+            s = 6 if (i, j) != (2, 0) else 7.5  # one big house on the square's east side
+            houses.append(box(x - s * k, y - 5 * k, x + s * k, y + 5 * k))
+    road = LineString([(-200 * k, 0), (-16 * k, 0)])
+    walls = LineString([(-80 * k, -80 * k), (-80 * k, 80 * k), (80 * k, 80 * k), (80 * k, -80 * k), (-80 * k, -80 * k)])
+    piers = LineString([(0, 80 * k), (0, 110 * k)])
+    feats = [{"type": "Feature", "properties": {"layer": "buildings"}, "geometry": mapping(MultiPolygon(houses))},
+             {"type": "Feature", "properties": {"layer": "squares"}, "geometry": mapping(sq)},
+             {"type": "Feature", "properties": {"layer": "roads", "width": 6}, "geometry": mapping(road)},
+             {"type": "Feature", "properties": {"layer": "walls", "width": 3}, "geometry": mapping(walls)},
+             {"type": "Feature", "properties": {"layer": "planks"}, "geometry": mapping(piers)}]
+    return {"type": "FeatureCollection", "properties": {}, "features": feats}, houses
+
+
+def test_a_towns_buildings_are_given_what_they_are():
+    """Temples and guildhalls front the main square, inns stand by the gate on the road in, warehouses by the piers;
+    the same town gets the same answer every time; a village has a chapel and barns instead."""
+    from shapely.geometry import Point
+    from atlas import buildings
+    fc, houses = _toy_town()
+    kinds = buildings.assign(fc, people=6000, seed="Location/toy")
+    assert kinds == buildings.assign(fc, people=6000, seed="Location/toy")  # seeded by the town
+    assert len(kinds) == len(houses) and set(kinds) <= set(buildings.KINDS)
+    k = 1 / 111_000
+    at = lambda kind: [h for h, kd in zip(houses, kinds) if kd == kind]  # noqa: E731
+    sq = Point(0, 0).buffer(16 * k * 1.5)
+    assert at("temple") and all(h.distance(sq) < 15 * k for h in at("temple"))
+    assert at("guildhall")
+    gate = Point(-80 * k, 0)
+    assert at("inn") and min(h.distance(gate) for h in at("inn")) < 30 * k
+    assert at("warehouse") and all(h.distance(Point(0, 80 * k)) < 80 * k for h in at("warehouse"))
+    assert at("windmill") and at("smithy") and at("tavern")
+    vk = buildings.assign(fc, people=300, seed="Location/hamlet")
+    assert "chapel" in vk and "barn" in vk and "temple" not in vk and "guildhall" not in vk
+
+
+def test_a_plan_on_the_globe_keeps_its_buildings_kinds(tmp_path):
+    """The plan's buildings regrouped by kind, the same buildings in the same place; given once, then kept."""
+    import json
+    import shapely
+    from shapely.geometry import shape
+    from atlas import buildings
+    fc, houses = _toy_town()
+    out = buildings.given(fc, {"@id": "Location/toy", "population": 6000, "location_type": "city"})
+    groups = [f for f in out["features"] if f["properties"]["layer"] == "buildings"]
+    assert {f["properties"]["kind"] for f in groups} >= {"house", "temple", "inn"}
+    total = shapely.unary_union([shape(f["geometry"]) for f in groups])
+    assert total.symmetric_difference(shapely.unary_union(houses)).area < 1e-12
+    labels = [f for f in out["features"] if f["properties"]["layer"] == "building-label"]
+    assert labels and {f["properties"]["kind"] for f in labels} & {"temple", "inn"}
+    assert not {f["properties"]["kind"] for f in labels} & buildings.UNLABELLED
+    assert len([f for f in out["features"] if f["properties"]["layer"] not in ("buildings", "building-label")]) == 4
+    p = tmp_path / "toy.geojson"
+    p.write_text(json.dumps(fc), "utf-8")
+    town = {"@id": "Location/toy", "population": 6000, "location_type": "city"}
+    assert buildings.ensure(p, town) is True and buildings.ensure(p, town) is False  # given once, then kept
+    assert json.loads(p.read_text("utf-8"))["properties"]["building_kinds"] == buildings.VERSION

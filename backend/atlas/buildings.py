@@ -1,0 +1,189 @@
+"""What each building in a town plan is: the plan's houses become temples, inns, smithies, mills and the rest.
+
+A generator's plan (Watabou's, ours) draws buildings but doesn't say what they are. :func:`assign` decides, from
+where each stands and what the town is like: a temple and a guildhall front the main square, inns and smithies stand
+by the gates and on the main roads, warehouses on the quay, a mill by the water (or a windmill on the edge), barns
+round a village; how many of each from the population. The answer is stored in the plan on the globe (``buildings``
+features grouped by ``kind``), so every battle map of the town agrees, and the globe can show it. Everything is
+seeded by the town, so a plan is given the same kinds every time.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from pathlib import Path
+from typing import Any
+
+import shapely
+from shapely.geometry import mapping, shape
+from shapely.ops import unary_union
+
+VERSION = 1                       # bump when the rules change: plans are given kinds again
+M_PER_DEG_LAT = 110_574.0
+VILLAGE_MAX = 1000                # fewer people than this (and not a capital): a village's buildings
+KINDS = ("house", "temple", "chapel", "guildhall", "inn", "tavern", "smithy", "stables", "warehouse", "watermill",
+         "windmill", "barn")
+UNLABELLED = {"house", "barn", "stables"}
+
+
+def _seed(*parts: Any) -> random.Random:
+    return random.Random(int(hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:12], 16))
+
+
+def _parts(g) -> list:
+    return [p for p in shapely.get_parts(g) if p.geom_type == "Polygon"]
+
+
+def _metres(fc: dict[str, Any]):
+    """lon/lat -> metres east and north of the plan's middle, and the plan's features in metres by layer."""
+    pts = [shape(f["geometry"]).representative_point() for f in fc.get("features", [])
+           if f.get("properties", {}).get("layer") == "buildings"]
+    lon0 = sum(p.x for p in pts) / len(pts) if pts else 0.0
+    lat0 = sum(p.y for p in pts) / len(pts) if pts else 0.0
+    kx = 111_320.0 * math.cos(math.radians(lat0))
+    return lambda g: shapely.transform(g, lambda xy: (xy - [lon0, lat0]) * [kx, M_PER_DEG_LAT])
+
+
+def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bool = False,
+           seed: str = "") -> list[str]:
+    """A kind for each building of the plan, in order (each ``buildings`` feature's polygons, feature by feature)."""
+    to_m = _metres(fc)
+    layers: dict[str, list] = {}
+    for f in fc.get("features", []):
+        layer = f.get("properties", {}).get("layer")
+        if layer in ("buildings", "squares", "roads", "walls", "planks", "water", "districts"):
+            layers.setdefault(layer, []).append((to_m(shape(f["geometry"])), f.get("properties", {})))
+    houses = [p for g, _ in layers.get("buildings", []) for p in _parts(g)]
+    kinds = ["house"] * len(houses)
+    if not houses:
+        return kinds
+    rnd = _seed("buildings", seed, VERSION)
+    village = people < VILLAGE_MAX and not capital
+    town = unary_union(houses)
+    centre = town.centroid
+    radius = max(30.0, max(h.centroid.distance(centre) for h in houses))
+    squares = sorted((g for g, _ in layers.get("squares", [])), key=lambda g: -g.area)
+    main_sq = squares[0] if squares else centre.buffer(12)
+    roads = unary_union([g for g, _ in layers.get("roads", [])]) if layers.get("roads") else None
+    walls = unary_union([g if g.geom_type != "Polygon" else g.boundary for g, _ in layers.get("walls", [])]) \
+        if layers.get("walls") else None
+    # the ways in: where roads cross the walls; without walls, where they leave the built-up area
+    rim = walls if walls is not None and not walls.is_empty else town.convex_hull.boundary
+    gates = roads.intersection(rim) if roads is not None and not roads.is_empty else None
+    if gates is None or gates.is_empty:
+        gates = rim
+    piers = unary_union([g for g, _ in layers.get("planks", [])]) if layers.get("planks") else None
+    water = unary_union([g for g, _ in layers.get("water", [])]) if layers.get("water") else None
+    harbour = unary_union([g for g, p in layers.get("districts", [])
+                           if any(w in (p.get("name") or "").lower() for w in ("harbour", "harbor", "dock", "wharf",
+                                                                                "port", "quay"))]) \
+        if layers.get("districts") else None
+
+    def d(h, g):
+        return h.distance(g) if g is not None and not g.is_empty else 1e9
+
+    info = [{"area": h.area, "sq": d(h, main_sq), "road": d(h, roads), "gate": d(h, gates), "pier": d(h, piers),
+             "water": d(h, water), "r": h.centroid.distance(centre) / radius,
+             "harbour": harbour is not None and not harbour.is_empty and harbour.contains(h.centroid)}
+            for h in houses]
+    taken: dict[str, list] = {}
+
+    def pick(kind: str, n: int, ok, score, apart: float = 0.0) -> list[int]:
+        """The ``n`` best free buildings for ``kind`` (each ``apart`` metres from the others of its kind)."""
+        got = []
+        order = sorted((i for i in range(len(houses)) if kinds[i] == "house" and ok(info[i])),
+                       key=lambda i: -(score(info[i]) + rnd.uniform(0, 0.05)))
+        for i in order:
+            if len(got) >= n:
+                break
+            if apart and any(houses[i].centroid.distance(houses[j].centroid) < apart for j in taken.get(kind, [])):
+                continue
+            kinds[i] = kind
+            taken.setdefault(kind, []).append(i)
+            got.append(i)
+        return got
+
+    p = max(people, 1)
+    # the faith: a temple on the main square of a town; a chapel near a village's middle
+    if not village and (temple or p >= 2000):
+        pick("temple", 1 + min(2, p // 15_000), lambda b: b["area"] >= 120,
+             lambda b: b["area"] / 300 + 2 / (1 + b["sq"] / 20), apart=120)
+    elif village and p >= 150:
+        pick("chapel", 1, lambda b: 40 <= b["area"] <= 300, lambda b: 1 / (1 + b["sq"] / 15) + b["area"] / 400)
+    if not village and p >= 2000:  # the guildhall: a big house on the main square
+        pick("guildhall", 1, lambda b: b["area"] >= 100 and b["sq"] < 12, lambda b: b["area"])
+    # inns where travellers come in: by the gates, on the roads; taverns round the square and along the streets
+    pick("inn", 0 if p < 80 else max(1, min(12, p // 800)), lambda b: 70 <= b["area"] <= 500 and b["road"] < 10,
+         lambda b: 1 / (1 + b["gate"] / 40) + 0.5 / (1 + b["sq"] / 40), apart=50)
+    pick("tavern", 0 if p < 40 else max(1, min(20, p // 400)), lambda b: 35 <= b["area"] <= 260 and b["road"] < 12,
+         lambda b: 1 / (1 + b["sq"] / 60) + 0.3 / (1 + b["pier"] / 40), apart=35)
+    pick("smithy", 0 if p < 50 else max(1, min(10, p // 700)), lambda b: 30 <= b["area"] <= 260 and b["road"] < 12,
+         lambda b: 1 / (1 + b["gate"] / 50) + 0.5 * b["r"], apart=60)
+    for i in list(taken.get("inn", [])):  # each inn's stables: the next building along, behind its yard
+        near = sorted((j for j in range(len(houses)) if kinds[j] == "house" and 40 <= info[j]["area"] <= 320
+                       and houses[i].distance(houses[j]) < 25), key=lambda j: houses[i].distance(houses[j]))
+        if near:
+            kinds[near[0]] = "stables"
+    if piers is not None and not piers.is_empty:  # warehouses on the quay
+        pick("warehouse", max(1, min(15, p // 600)), lambda b: b["area"] >= 80 and b["pier"] < 80,
+             lambda b: 1 / (1 + b["pier"] / 30) + (0.5 if b["harbour"] else 0))
+    if p >= 60:  # a mill by the water if there is any near, else a windmill out on the edge
+        n = 1 + min(2, p // 3000)
+        if water is not None and not water.is_empty and min(b["water"] for b in info) < 150:
+            pick("watermill", n, lambda b: 30 <= b["area"] <= 260 and b["water"] < 150,
+                 lambda b: 1 / (1 + b["water"] / 20), apart=80)
+        else:
+            pick("windmill", n, lambda b: 20 <= b["area"] <= 140, lambda b: b["r"], apart=80)
+    if village:  # barns round the edge of a village
+        for i in range(len(houses)):
+            if kinds[i] == "house" and info[i]["r"] > 0.55 and info[i]["area"] >= 60 and rnd.random() < 0.3:
+                kinds[i] = "barn"
+    return kinds
+
+
+def grouped(fc: dict[str, Any], kinds: list[str]) -> dict[str, Any]:
+    """The plan with its buildings regrouped as one feature per kind (``properties.kind``), in the same lon/lat."""
+    parts = [p for f in fc["features"] if f.get("properties", {}).get("layer") == "buildings"
+             for p in _parts(shape(f["geometry"]))]
+    by_kind: dict[str, list] = {}
+    for g, k in zip(parts, kinds):
+        by_kind.setdefault(k, []).append(g)
+    keep = [f for f in fc["features"] if f.get("properties", {}).get("layer") != "buildings"]
+    first = next((i for i, f in enumerate(fc["features"]) if f.get("properties", {}).get("layer") == "buildings"),
+                 len(keep))
+    new = [{"type": "Feature", "properties": {"layer": "buildings", "kind": k},
+            "geometry": mapping(shapely.MultiPolygon(gs))} for k, gs in sorted(by_kind.items())]
+    # a label on each building worth naming on the globe (not the houses, barns and stables)
+    new += [{"type": "Feature", "properties": {"layer": "building-label", "kind": k},
+             "geometry": mapping(g.representative_point())}
+            for k, gs in sorted(by_kind.items()) if k not in UNLABELLED for g in gs]
+    out = dict(fc)
+    out["features"] = keep[:first] + new + keep[first:]
+    out["properties"] = {**fc.get("properties", {}), "building_kinds": VERSION}
+    return out
+
+
+def given(fc: dict[str, Any], place: dict[str, Any], lore: str = "") -> dict[str, Any]:
+    """The plan with its buildings' kinds, for this town (a Location doc): from its population, rank and lore."""
+    from atlas.townplan import lore_features
+    people = int(place.get("population") or 0) or 1000
+    capital = place.get("location_type") == "capital"
+    temple = "temple" in lore_features(" ".join(t for t in (place.get("description"), lore) if t))
+    return grouped(fc, assign(fc, people=people, capital=capital, temple=temple, seed=place.get("@id") or ""))
+
+
+def ensure(path: Path, place: dict[str, Any] | None) -> bool:
+    """Give a plan on the globe its buildings' kinds if it hasn't them yet (plans saved before kinds were): True if
+    it was written."""
+    if not place:
+        return False
+    fc = json.loads(path.read_text("utf-8"))
+    if fc.get("properties", {}).get("building_kinds") == VERSION:
+        return False
+    out = given(fc, place)
+    tmp = path.with_suffix(".part")
+    tmp.write_text(json.dumps(out), "utf-8")
+    tmp.replace(path)
+    return True
