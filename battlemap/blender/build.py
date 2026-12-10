@@ -1487,7 +1487,10 @@ def build_plan():
             [((0.55, 0.47, 0.4), 1.0, 0.5), ((0.62, 0.56, 0.5), 1.05, 0.4), ((0.48, 0.4, 0.33), 0.95, 0.6)])],
         "turf": [grass_material(f"turf{i}", c) for i, c in enumerate([(0.16, 0.2, 0.09), (0.19, 0.22, 0.1)])],
         # behind a parapet: mostly whitewashed over the earth (white throws back the sun), some bare packed earth
-        "flat": [colour("roof_white0", (0.9, 0.88, 0.83), 0.9), colour("roof_white1", (0.86, 0.83, 0.77), 0.9),
+        # (scans tinted white, never a flat colour: a roof with nothing on it the painter leaves blank)
+        "flat": [pbr("roof_white0", "whitewash", 0, tint=(1.67, 2.2, 2.83), grime=0.3),   # old wash, cracked, chipped
+                 pbr("roof_white1", "whitewash", 0, tint=(1.5, 1.93, 2.39), grime=0.35),
+                 pbr("roof_white2", "lime_plaster", 0, tint=(1.34, 1.69, 2.25), grime=0.3),  # lumpy, worn to ochre
                  *[pbr(f"roof_flat{i}", "dirt", 0, mult=1.4, tint=t, gain=g, grime=0.3) for i, (t, g) in enumerate(
                      [((1.15, 1.08, 0.95), 1.5)])]],
         # reed thatch: darker and coarser than straw
@@ -1530,7 +1533,7 @@ def build_plan():
         return rnd.choices(list(weights), weights=list(weights.values()))[0]
     wall_kinds = {"plaster": lambda: colour("plaster", (0.62, 0.55, 0.45), 0.9),
                   "stone": lambda: pbr("stone", "stone_wall", 0, tint=bleached((1.0, 1.0, 1.0))),
-                  "limewash": lambda: colour("limewash", (0.9, 0.88, 0.83), 0.9),
+                  "limewash": lambda: pbr("limewash", "lime_plaster", 0, tint=(1.34, 1.69, 2.25)),
                   "mudbrick": lambda: pbr("mudbrick", "brick", 0, tint=(0.95, 0.75, 0.55), gain=0.9),
                   "timber": lambda: pbr("timber", "planks", 0, mult=2.0, tint=(0.5, 0.38, 0.27)),
                   "logs": lambda: pbr("logs", "log_wall", 0, tint=(0.8, 0.7, 0.6)),
