@@ -878,24 +878,50 @@ def cutaway(ring, kind, wall):
                 mx, my = L(-A + 0.4 + j * 0.75, B - 1.1)
                 cyl(0.06, 0.16, (mx, my, 1.16), rnd.choice((k["ale"], k["bottle"])), 10)
         hearth(A - 0.45, 0.0, 0.8, 1.8, z=0.5)  # the fire at the end wall
-        for s_ in [-A + 1.4 + i * 2.3 for i in range(int((2 * A - 2.4) / 2.3) + 1)]:
-            for t in [-B + 1.2 + j * 2.1 for j in range(int((2 * B - 3.0) / 2.1) + 1)]:
-                if t > B - 2.0 or s_ > A - 1.3:
-                    continue
-                x, y = L(s_, t)
+        # tables where they've been dragged to, not on a grid: each a good 3 m from the next and clear of the bar
+        # and the fire; round or long, stools set round at odd angles, some pushed back, some missing
+        tables = []
+        for _ in range(60):
+            s_, t = rnd.uniform(-A + 1.3, A - 1.8), rnd.uniform(-B + 1.1, B - 2.3)
+            if all(math.dist((s_, t), q) > 3.0 for q in tables):
+                tables.append((s_, t))
+            if len(tables) >= max(2, int(4 * A * B / 9.0)):
+                break
+        for s_, t in tables:
+            x, y = L(s_, t)
+            spin = rnd.uniform(0, math.pi)
+            if rnd.random() < 0.3:  # a long table with a bench along each side
+                cs, sn = math.cos(ang + spin), math.sin(ang + spin)
+                box(1.8, 0.75, 0.06, (x, y, 0.75), wood, rot=ang + spin)
+                for sd in (-1, 1):
+                    if rnd.random() < 0.85:
+                        off = sd * (0.7 + rnd.uniform(0, 0.25))
+                        box(1.6, 0.3, 0.05, (x - sn * off, y + cs * off, 0.45), wood, rot=ang + spin + rnd.uniform(-0.1, 0.1))
+            else:
                 cyl(0.55, 0.75, (x, y, 0.42), wood, 16)  # a round table, stools round it, mugs on it
-                for q in range(rnd.randint(2, 4)):
-                    qa = q * math.pi / 2 + rnd.uniform(-0.3, 0.3)
-                    cyl(0.2, 0.45, (x + math.cos(qa) * 0.85, y + math.sin(qa) * 0.85, 0.27), wood, 10)
-                for _ in range(rnd.randint(1, 3)):
-                    cyl(0.06, 0.16, (x + rnd.uniform(-0.3, 0.3), y + rnd.uniform(-0.3, 0.3), 0.88), k["ale"], 10)
+                n = rnd.randint(2, 5)
+                for q in range(n):
+                    qa = spin + q * 2 * math.pi / n + rnd.uniform(-0.35, 0.35)
+                    d_ = rnd.uniform(0.8, 1.15)
+                    cyl(0.2, 0.45, (x + math.cos(qa) * d_, y + math.sin(qa) * d_, 0.27), wood, 10)
+            for _ in range(rnd.randint(0, 3)):
+                cyl(0.06, 0.16, (x + rnd.uniform(-0.3, 0.3), y + rnd.uniform(-0.3, 0.3), 0.88), k["ale"], 10)
     elif kind == "guildhall":
         tx, ty = L(-0.4, 0.0)
         parts.append(box(2 * A - 0.6, 2.0, 0.02, (tx, ty, 0.065), k["runner"], rot=ang))  # the red runner
-        parts.append(box(2 * A - 3.2, 1.1, 0.06, (tx, ty, 0.78), k["cloth"], rot=ang))  # the long table, clothed
-        for j in range(max(2, int((2 * A - 3.6) / 0.8))):
-            for sd in (-1, 1):
-                box(0.45, 0.45, 0.5, (*L(-A + 1.8 + j * 0.8, sd * 0.85), 0.3), wood, rot=ang)
+        # the tables: a long run is broken into tables of a few metres with gaps between, not quite in line
+        s0, s1 = -A + 1.4, A - 2.2
+        while s1 - s0 > 1.6:
+            n_ = min(s1 - s0, rnd.uniform(3.2, 5.5))
+            mid, off, turn = s0 + n_ / 2, rnd.uniform(-0.15, 0.15), rnd.uniform(-0.04, 0.04)
+            parts.append(box(n_, 1.1, 0.06, (*L(mid, off), 0.78), k["cloth"], rot=ang + turn))
+            for j in range(int(n_ / 1.3)):  # chairs on both sides, pulled out as they were left, a few gone
+                for sd in (-1, 1):
+                    if rnd.random() < 0.25:
+                        continue
+                    box(0.45, 0.45, 0.5, (*L(s0 + 0.65 + j * 1.3 + rnd.uniform(-0.2, 0.2),
+                                             off + sd * rnd.uniform(0.9, 1.4)), 0.3), wood, rot=ang + rnd.uniform(-0.5, 0.5))
+            s0 += n_ + rnd.uniform(1.4, 2.2)
         hx, hy = L(A - 1.0, 0.0)  # the dais and the master's chair
         parts.append(box(1.6, 2.6, 0.3, (hx, hy, 0.2), STEP, rot=ang))
         box(0.8, 0.9, 0.9, (hx, hy, 0.8), k["runner"], rot=ang)
@@ -1504,10 +1530,11 @@ def dress_trades(trades, kit, kinds, sk, lp):
             kit["hay"][0](x + ux * span * 0.35 + dx * 1.2, y + uy * span * 0.35 + dy * 1.2, 0)
         elif bk in ("inn", "tavern"):
             barrels(corner[0] - dx * 0.8, corner[1] - dy * 0.8, rnd.randint(5, 7))
-            n = rnd.randint(1, 2) if bk == "inn" else rnd.randint(3, 4)
-            for k in range(n):
-                t = (k - (n - 1) / 2) * 2.6 - (0 if bk == "inn" else span * 0.08)
-                table(x + ux * t, y + uy * t, along + rnd.uniform(-0.1, 0.1))
+            n = rnd.randint(1, 2) if bk == "inn" else rnd.randint(2, 3)
+            for k in range(n):  # set out unevenly: a good 3 m apart, some nearer the wall, some turned
+                t = (k - (n - 1) / 2) * 3.4 + rnd.uniform(-0.5, 0.5) - (0 if bk == "inn" else span * 0.08)
+                o = rnd.uniform(-0.4, 0.6)
+                table(x + ux * t + dx * o, y + uy * t + dy * o, along + rnd.uniform(-0.4, 0.4))
             light_m(corner[0], corner[1], 2.4, "lamp")
             if bk == "inn":
                 wagon(x - ux * span * 0.32 + dx * 2.4, y - uy * span * 0.32 + dy * 2.4, along + rnd.uniform(-0.2, 0.2))
