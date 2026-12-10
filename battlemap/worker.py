@@ -12,7 +12,8 @@ job at a time, in order:
 2. ``render``: Blender builds the window as a 3D scene and renders it straight down (``blender/build.py``).
 3. ``paint``: ComfyUI repaints it in the illustrated style (:mod:`battlemap.paint`). When ComfyUI can't be reached
    the render is used as it is and the job says ``painted: false``.
-4. ``furnish``: title cartouche, compass and "1 square = 5 feet" (when a ``title`` is given).
+4. ``furnish``: a name tag on each named building (the smithy, the inn; unless ``labels`` is false), and the title
+   cartouche, compass and "1 square = 5 feet" (when a ``title`` is given).
 
 Jobs live in memory (and their files under ``BATTLEMAP_WORK``) for a day. ``BATTLEMAP_KEY``, when set, must come
 as the ``X-Battlemap-Key`` header on every call but ``/health``.
@@ -38,7 +39,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import condition, paint, prep
-from .furnish import furnish
+from .furnish import furnish, labels
 from .grade import grade
 
 HERE = Path(__file__).parent
@@ -68,6 +69,7 @@ class JobRequest(BaseModel):
     subtitle: str | None = Field(default=None, max_length=120)
     mode: str = Field(default="day", pattern="^(day|evening)$")
     paint: bool = True
+    labels: bool = True                        # a name tag on each smithy, inn, temple...
     seed: int = 5
     # one tile of a map made over time: ``margin`` squares rendered round it and painted to match ``context``, the
     # maps already made next door ({"image": base64 JPEG, "dx", "dy": its centre, metres east and north of this
@@ -223,6 +225,10 @@ def run_job(jid: str) -> None:
         full.crop((px, px, full.width - px, full.height - px)).save(final)
     clean = d / "clean.jpg"
     Image.open(final).convert("RGB").save(clean, quality=92)
+    if req.labels:  # the named buildings' tags: on the table's map, not the clean one the globe shows
+        named = d / "named.png"
+        labels(Image.open(final).convert("RGBA"), window, PX_PER_SQUARE, m).convert("RGB").save(named)
+        final = named
     if req.title:
         _set(jid, stage="furnish", progress=0.97)
         furnished = d / "furnished.png"

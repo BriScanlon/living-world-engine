@@ -55,15 +55,18 @@ const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "build
 const KIND_TINTS: Record<"data" | "paper", Record<string, string>> = {
   data: { temple: "#7a3b3b", chapel: "#7a3b3b", guildhall: "#6a4a7a", inn: "#8a6a2e", tavern: "#8a6a2e",
     smithy: "#2a2c33", warehouse: "#3d5a78", watermill: "#4e6b45", windmill: "#4e6b45", barn: "#5e5a44",
-    stables: "#5e4a3a" },
+    stables: "#5e4a3a", bathhouse: "#3f6f7a", brewery: "#8a6a2e", granary: "#7a6a3a", tannery: "#6a4a2e",
+    pottery: "#8a4a2e" },
   paper: { temple: "#8b2e22", chapel: "#8b2e22", guildhall: "#6b3f6e", inn: "#9a6a1e", tavern: "#9a6a1e",
     smithy: "#2b2219", warehouse: "#3b5670", watermill: "#55703c", windmill: "#55703c", barn: "#6f6a48",
-    stables: "#6a4a2e" },
+    stables: "#6a4a2e", bathhouse: "#386a74", brewery: "#9a6a1e", granary: "#857036", tannery: "#6e4a28",
+    pottery: "#94482a" },
 };
 const byKind = (look: "data" | "paper", base: string): any =>
   ["match", ["get", "kind"], ...Object.entries(KIND_TINTS[look]).flat(), base];
 const KIND_NAMES: Record<string, string> = { temple: "Temple", chapel: "Chapel", guildhall: "Guildhall", inn: "Inn",
-  tavern: "Tavern", smithy: "Smithy", warehouse: "Warehouse", watermill: "Watermill", windmill: "Windmill" };
+  tavern: "Tavern", smithy: "Smithy", warehouse: "Warehouse", watermill: "Watermill", windmill: "Windmill",
+  bathhouse: "Baths", brewery: "Brewery", granary: "Granary", tannery: "Tannery", pottery: "Potter" };
 
 /** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
 const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {

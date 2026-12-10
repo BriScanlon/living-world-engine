@@ -473,6 +473,24 @@ def _run(a) -> dict:
     out["house_districts"] = [a.district or condition.district_of(
         next((n for g, n in named_d if g.contains(h.centroid)), None)) for h in houses]
     blocks = unary_union(houses) if houses else shapely.Polygon()
+    # the churchyard: the open ground round a temple or chapel, grassed, its graves in rows (heads west, facing east)
+    kirk = unary_union([h for h, k in zip(houses, house_kinds) if k in ("church", "tower")])
+    out["churchyards"], out["graves"] = [], []
+    if not kirk.is_empty:
+        yard = (kirk.buffer(14, join_style="mitre").difference(blocks.buffer(1.0)).difference(road_u.buffer(0.8))
+                .difference(union(layers, "squares")).intersection(land))
+        yard = unary_union([q for q in polys(yard, 30) if q.distance(kirk) < 3])
+        out["churchyards"] = [rings(q) for q in polys(yard.intersection(win_big))]
+        inner = yard.buffer(-0.9).intersection(win_big)
+        x0, y0, x1, y1 = inner.bounds if not inner.is_empty else (0, 0, 0, 0)
+        # on the plan's own grid (rows run north-south, a grave every 1.5 m), so the map next door has the same ones
+        for i in range(math.floor((x0 + cx) / 2.6), math.floor((x1 + cx) / 2.6) + 1):
+            for j in range(math.floor((y0 + cy) / 1.5), math.floor((y1 + cy) / 1.5) + 1):
+                gx_, gy_, gr = i * 2.6 - cx, j * 1.5 - cy, random.Random(f"grave:{i},{j}")
+                pt = Point(gx_ + gr.uniform(-0.15, 0.15), gy_ + gr.uniform(-0.1, 0.1))
+                if gr.random() < 0.25 or not inner.contains(pt.buffer(0.6)) or pt.distance(kirk) < 2.0:
+                    continue
+                out["graves"].append([pt.x, pt.y, gr.choices(["stone", "ledger", "tomb", "mound"], [6, 2, 1, 2])[0]])
     out["yards"] = [rings(q) for q in polys(blocks.buffer(2.5, join_style="round").difference(road_u)
                                              .intersection(land))] if rural else []
     out["pavements"] = [] if rural else [rings(q) for q in polys(blocks.buffer(1.6, join_style="mitre").difference(blocks)

@@ -215,6 +215,10 @@ def test_a_towns_buildings_are_given_what_they_are():
     assert at("inn") and min(h.distance(gate) for h in at("inn")) < 30 * k
     assert at("warehouse") and all(h.distance(Point(0, 80 * k)) < 80 * k for h in at("warehouse"))
     assert at("windmill") and at("smithy") and at("tavern")
+    assert at("brewery") and at("granary")
+    # the trades that stink and smoke stand out on the edge (there's no water here for the tannery)
+    edge = lambda h: max(abs(h.centroid.x), abs(h.centroid.y)) / k  # noqa: E731
+    assert at("tannery") and at("pottery") and all(edge(h) >= 56 for h in at("tannery") + at("pottery"))
     vk = buildings.assign(fc, people=300, seed="Location/hamlet")
     assert "chapel" in vk and "barn" in vk and "temple" not in vk and "guildhall" not in vk
 

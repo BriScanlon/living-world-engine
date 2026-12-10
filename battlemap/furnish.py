@@ -1,4 +1,5 @@
-"""Map furniture, as the city references carry it: a parchment title cartouche, a compass rose and a scale box.
+"""Map furniture, as the city references carry it: a parchment title cartouche, a compass rose and a scale box; and
+a small name tag on each building worth naming (the smithy, the inn), as drawn town maps name them.
 
     python -m battlemap.furnish <map.png> <out.png> --title "The Quayside" [--sub "By the harbour"] [--px-per-square 70]
 
@@ -58,6 +59,42 @@ def compass(img, cx, cy, r):
     f = _font(SERIF_B, int(r * 0.32))
     for t, (dx, dy) in (("N", (0, -1.18)), ("S", (0, 1.18)), ("E", (1.18, 0)), ("W", (-1.18, 0))):
         d.text((cx + dx * r, cy + dy * r), t, font=f, fill=INK, anchor="mm")
+
+
+# what a building of each kind (prep's ``house_kinds``) is called on the map; houses, barns and stables go unnamed
+NAMES = {"church": "Temple", "chapel": "Chapel", "inn": "Inn", "tavern": "Tavern", "smithy": "Smithy",
+         "guildhall": "Guildhall", "warehouse": "Warehouse", "windmill": "Windmill", "watermill": "Watermill",
+         "bathhouse": "Baths", "brewery": "Brewery", "granary": "Granary", "tannery": "Tannery", "pottery": "Potter"}
+
+
+def labels(img, window: dict, px_per_square: float, margin: int = 0):
+    """A parchment tag with its name on each named building whose middle is on the map. ``window`` is prep's (the
+    picture rendered is its ``size`` in metres, north up, ``margin`` squares of it cut off each side since)."""
+    (wm, hm), (sw, sh) = window["size"], window["squares_wh"]
+    kx, ky = (sw * px_per_square) / wm, (sh * px_per_square) / hm
+    cut = margin * px_per_square
+    s = px_per_square
+    f = _font(SERIF_B, int(s * 0.3))
+    seen = []
+    for rings, kind in zip(window.get("houses", []), window.get("house_kinds", [])):
+        name = NAMES.get(kind)
+        if not name:
+            continue
+        ring = rings[0]
+        x = sum(p[0] for p in ring) / len(ring)
+        y = sum(p[1] for p in ring) / len(ring)
+        px, py = (x + wm / 2) * kx - cut, (hm / 2 - y) * ky - cut
+        if not (s <= px <= img.width - s and s <= py <= img.height - s):
+            continue
+        if any(n == name and math.dist((px, py), q) < s * 8 for n, q in seen):  # a church's tower, nave and chancel
+            continue
+        seen.append((name, (px, py)))
+        d = ImageDraw.Draw(img)
+        w = d.textlength(name, font=f)
+        box = (px - w / 2 - s * 0.22, py - s * 0.26, px + w / 2 + s * 0.22, py + s * 0.26)
+        panel(img, box, int(s * 0.1))
+        ImageDraw.Draw(img).text((px, py), name, font=f, fill=INK, anchor="mm")
+    return img
 
 
 def main():
