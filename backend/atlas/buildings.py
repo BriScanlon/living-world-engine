@@ -3,7 +3,8 @@
 A generator's plan (Watabou's, ours) draws buildings but doesn't say what they are. :func:`assign` decides, from
 where each stands and what the town is like: a temple and a guildhall front the main square, inns and smithies stand
 by the gates and on the main roads, warehouses on the quay, a mill by the water (or a windmill on the edge), barns
-round a village; how many of each from the population. The answer is stored in the plan on the globe (``buildings``
+round a village; a town's bathhouse on its square, its brewery, granaries, and the trades that stink or smoke
+(the tannery by the water downstream, the potters' kilns) out on the edge; how many of each from the population. The answer is stored in the plan on the globe (``buildings``
 features grouped by ``kind``), so every battle map of the town agrees, and the globe can show it. Everything is
 seeded by the town, so a plan is given the same kinds every time.
 """
@@ -20,11 +21,11 @@ import shapely
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
-VERSION = 1                       # bump when the rules change: plans are given kinds again
+VERSION = 2                       # bump when the rules change: plans are given kinds again
 M_PER_DEG_LAT = 110_574.0
 VILLAGE_MAX = 1000                # fewer people than this (and not a capital): a village's buildings
 KINDS = ("house", "temple", "chapel", "guildhall", "inn", "tavern", "smithy", "stables", "warehouse", "watermill",
-         "windmill", "barn")
+         "windmill", "barn", "bathhouse", "brewery", "granary", "tannery", "pottery")
 UNLABELLED = {"house", "barn", "stables"}
 
 
@@ -140,6 +141,22 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
                  lambda b: 1 / (1 + b["water"] / 20), apart=80)
         else:
             pick("windmill", n, lambda b: 20 <= b["area"] <= 140, lambda b: b["r"], apart=80)
+    if not village and p >= 3000:  # the baths: a big building near the main square
+        pick("bathhouse", 1 + min(1, p // 20_000), lambda b: 150 <= b["area"] <= 900 and b["sq"] < 80,
+             lambda b: 1 / (1 + b["sq"] / 30) + b["area"] / 900 + 0.3 / (1 + b["water"] / 60), apart=150)
+    if p >= 1500:  # a brewery (the inns' ale), on a road
+        pick("brewery", max(1, min(4, p // 5000)), lambda b: 80 <= b["area"] <= 450 and b["road"] < 15,
+             lambda b: b["area"] / 450 + 0.5 * b["r"], apart=100)
+    if p >= 150:  # granaries: the harvest kept, near the mill or the middle
+        pick("granary", 1 + min(3, p // 6000), lambda b: 50 <= b["area"] <= 320,
+             lambda b: 1 / (1 + b["sq"] / 80) + 0.4 * (1 - abs(b["r"] - 0.5)), apart=70)
+    if p >= 800:  # the tannery: it stinks, and it needs water: by the water if there's any near, else out on the edge
+        wet = water is not None and not water.is_empty and min(b["water"] for b in info) < 120
+        pick("tannery", 1 + min(2, p // 8000), lambda b: 60 <= b["area"] <= 400 and (b["water"] < 120 or not wet),
+             lambda b: (1 / (1 + b["water"] / 30) if wet else 0) + b["r"], apart=60)
+    if p >= 500:  # the potters' kilns: smoke and fire, out on the edge
+        pick("pottery", 1 + min(2, p // 6000), lambda b: 40 <= b["area"] <= 260 and b["r"] > 0.5,
+             lambda b: b["r"], apart=60)
     if village:  # barns round the edge of a village
         for i in range(len(houses)):
             if kinds[i] == "house" and info[i]["r"] > 0.55 and info[i]["area"] >= 60 and rnd.random() < 0.3:

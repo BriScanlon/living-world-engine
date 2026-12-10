@@ -250,11 +250,14 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     from where each stands and the town's size, rank and lore: a temple (towns of 2,000 or more, or lore naming one)
     and a guildhall front the main square, a village has a chapel; inns stand by the gates on the roads in, each with
     its stables; taverns along the streets; smithies on the roads in; warehouses by the piers; a watermill by the water
-    or a windmill on the edge; barns round a village. Seeded by the town, stored in the plan (`buildings` features
+    or a windmill on the edge; barns round a village; a bathhouse near the square of a town of 3,000 or more; a
+    brewery, granaries, a tannery by the water (else on the edge) and potters' kilns on the edge. Seeded by the town, stored in the plan (`buildings` features
     grouped by `kind`, plus `building-label` points), so every battle map of the town agrees. Plans saved before this
     are given kinds the first time a battle map is made there (`buildings.ensure`). The globe tints buildings by kind
     and names the special ones from zoom 16; the battle-map worker builds by kind (a temple as the climate builds its
-    church).
+    church, with a churchyard of graves round it; a tower mill; the smithy, inn, tavern, guildhall, bathhouse, brewery
+    and granary cut open, roofless, to show their insides; a tannery's dye vats, a potter's kilns) and names them on
+    the map with small parchment tags.
   * **Settlement sizes** (`backend/atlas/settlements.py`, the Dungeon Master's Guide's): hamlet 20-60, village
     61-200, town 201-5,000, city 5,001-25,000, capital 25,001-60,000. A generated world's realm capitals get capital
     sizes, its province seats city sizes and its other towns town sizes (the better the land, the bigger; most towns

@@ -691,7 +691,7 @@ def forge(cx, cy, z, stone, ember):
 
 # what the plan says a building is (the engine's atlas.buildings): how its house is built
 TRADE_HEIGHT = {"inn": 1.3, "tavern": 1.0, "guildhall": 1.5, "warehouse": 1.4, "stables": 0.75, "smithy": 0.9,
-                "watermill": 1.15}
+                "watermill": 1.15, "tannery": 0.9, "pottery": 0.85, "bathhouse": 1.2, "brewery": 1.3, "granary": 1.1}
 
 
 def placed(o, m):
@@ -763,6 +763,203 @@ def mill_wheel(ring, wood, water):
         parts.append(box(0.95, 0.1, 0.5, (x, y, 1.4 + 2.0 * math.sin(a)), wood, rot=along))
     parts.append(box(min(span, 9.0), 1.5, 0.06, (x + dx * 0.1, y + dy * 0.1, 0.03), water, rot=along))
     return parts
+
+
+# trades shown roofless, as drawn maps cut a building open to show what it is: the forge, the tap room, the hall
+CUTAWAY = {"smithy", "inn", "tavern", "guildhall", "bathhouse", "brewery", "granary"}
+_INSIDE = {}
+
+
+def inside_kit():
+    """The cutaways' materials (made once)."""
+    if not _INSIDE:
+        iron = colour("iron_in", (0.16, 0.16, 0.17), 0.45)
+        iron.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.8
+        _INSIDE.update(
+            boards=pbr("floor_boards", "planks", 0, mult=1.5, tint=(0.78, 0.6, 0.42), gain=1.1, grime=0.3),
+            earth=pbr("floor_earth", "dirt", 0, mult=1.0, tint=(0.62, 0.5, 0.38), grime=0.5),  # a smithy's: trodden
+            # earth, black with scale by the forge (flagstones there the painter took for water)
+            furniture=pbr("furniture", "planks", 0, mult=2.0, tint=(0.55, 0.38, 0.24)),
+            top=colour("wall_top", (0.16, 0.12, 0.09), 0.9),  # the cut wall's top: a dark band, as maps ink it
+            runner=colour("runner", (0.5, 0.09, 0.07), 0.95), gold=colour("gold_trim", (0.75, 0.55, 0.15), 0.5),
+            coals=emissive("hearth_coals", (0.9, 0.16, 0.02), 1.1),  # orange, not blown out to yellow
+            leather=colour("bellows_leather", (0.32, 0.2, 0.12), 0.8),
+            cinder=colour("cinder_floor", (0.16, 0.12, 0.09), 1.0),
+            coal=colour("coal_in", (0.04, 0.04, 0.045), 0.9), iron=iron,
+            water=colour("tub_water", (0.04, 0.07, 0.08), 0.1), ale=colour("ale_mug", (0.45, 0.32, 0.18), 0.5),
+            bottle=colour("bottle", (0.15, 0.3, 0.18), 0.3), cloth=colour("table_cloth", (0.85, 0.8, 0.68), 0.9),
+            barrels=[gltf("wine_barrel_01"), gltf("barrel_03")])
+    return _INSIDE
+
+
+def cutaway(ring, kind, wall):
+    """A trade's building with its roof off: its floor, its walls cut at waist height (a doorway on the street side),
+    and inside what it is: a smithy's forge, anvil, quench tub and bench; an inn's or tavern's bar with its barrels,
+    hearth and tables; a guildhall's long table on a red runner, the master's chair on a dais at its head; a
+    bathhouse's pools; a brewery's copper kettles, mash tun and casks; a granary's bays of grain and its sacks."""
+    k = inside_kit()
+    (cx, cy), a, b, ang = extent(ring)
+    if a < b:  # the long side along u
+        a, b, ang = b, a, ang + math.pi / 2
+    ux, uy = math.cos(ang), math.sin(ang)
+    vx, vy = -uy, ux
+
+    def L(s_, t):
+        return cx + ux * s_ + vx * t, cy + uy * s_ + vy * t
+    A, B = a / 2 - 0.5, b / 2 - 0.5  # inside the walls
+    parts = [poly_mesh([ring], 0.05, k["earth"] if kind == "smithy" else k["boards"], name="cut_floor")]
+    (dx, dy), _, _ = open_side(ring)
+    door = max(range(4), key=lambda i: (ring[i][0] + ring[(i + 1) % 4][0] - 2 * cx) * dx +
+               (ring[i][1] + ring[(i + 1) % 4][1] - 2 * cy) * dy)
+    for i in range(4):  # the walls, cut at 1.3 m, a dark band on the cut
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % 4]
+        n = math.dist((x0, y0), (x1, y1))
+        ex, ey = (x1 - x0) / n, (y1 - y0) / n
+        nx, ny = ey, -ex  # in from this side
+        if (cx - x0) * nx + (cy - y0) * ny < 0:
+            nx, ny = -nx, -ny
+        runs = [(0.0, n)] if i != door else [(0.0, n / 2 - 0.8), (n / 2 + 0.8, n)]
+        for t0, t1 in runs:
+            if t1 - t0 < 0.2:
+                continue
+            mx, my = x0 + ex * (t0 + t1) / 2 + nx * 0.25, y0 + ey * (t0 + t1) / 2 + ny * 0.25
+            parts.append(box(t1 - t0, 0.5, 1.3, (mx, my, 0.65), wall, rot=math.atan2(ey, ex)))
+            parts.append(box(t1 - t0, 0.5, 0.04, (mx, my, 1.32), k["top"], rot=math.atan2(ey, ex)))
+    parts[0]["roof_z"] = 1.3
+    wood = k["furniture"]
+
+    def hearth(s_, t, w, d, z=0.9):  # a stone hearth against a wall, its coals glowing, lumps of coal on them
+        x, y = L(s_, t)
+        parts.append(box(w, d, z, (x, y, z / 2), STEP, rot=ang))
+        parts.append(box(w - 0.5, d - 0.4, 0.04, (x, y, z + 0.01), k["coals"], rot=ang))
+        for _ in range(6):
+            px, py = L(s_ + rnd.uniform(-(w - 0.6) / 2, (w - 0.6) / 2), t + rnd.uniform(-(d - 0.5) / 2, (d - 0.5) / 2))
+            blob(0.12, (px, py, z + 0.04), k["coal"], 0.5, 8)
+        light_m(x, y, z + 0.6, "lamp")
+
+    if kind == "smithy":  # the forge in the middle of the back wall, the anvil before it: the room's heart
+        fs = -A * 0.3
+        hearth(fs, B - 0.9, 2.4, 1.6)
+        hx, hy = L(fs, B - 0.15)
+        parts.append(box(2.6, 0.7, 3.4, (hx, hy, 1.7), STEP, rot=ang))  # the chimney breast, up through the cut wall
+        box(0.7, 1.4, 0.45, (*L(fs + 1.75, B - 0.9), 0.6), k["leather"], rot=ang)  # the bellows
+        parts.append(cyl(2.6, 0.01, (*L(fs, B - 2.6), 0.06), k["cinder"], 24))  # scale and cinders round the work
+        ax, ay = L(fs, B - 3.0)  # the anvil on its stump, horn out
+        cyl(0.45, 0.6, (ax, ay, 0.35), wood, 12)
+        box(1.0, 0.42, 0.34, (ax, ay, 0.82), k["iron"], rot=ang)
+        cyl(0.17, 0.5, (*L(fs + 0.72, B - 3.0), 0.86), k["iron"], 10, (0, math.pi / 2, ang))
+        qx, qy = L(fs - 1.7, B - 2.6)  # the quench tub
+        cyl(0.5, 0.65, (qx, qy, 0.37), wood, 14)
+        cyl(0.44, 0.02, (qx, qy, 0.7), k["water"], 14)
+        gx, gy = L(fs + 1.9, B - 2.9)  # the grindstone in its frame
+        box(1.2, 0.7, 0.5, (gx, gy, 0.3), wood, rot=ang)
+        cyl(0.5, 0.16, (gx, gy, 0.6), STEP, 18, (math.pi / 2, 0, ang))
+        wx, wy = L(0.0, -B + 0.45)  # the bench along the front wall, tools laid out on it
+        box(min(4.5, 2 * A - 2.0), 0.8, 0.9, (wx, wy, 0.5), wood, rot=ang)
+        for j in range(7):
+            tx, ty = L((j - 3) * 0.55, -B + 0.45 + rnd.uniform(-0.15, 0.15))
+            box(0.45, 0.08, 0.05, (tx, ty, 0.97), k["iron"], rot=ang + rnd.uniform(-0.5, 0.5))
+        for j in range(8):  # bar stock in a rack along the end wall
+            box(0.06, 2.2, 0.06, (*L(A - 0.4 - j * 0.1, 0.0), 0.5), k["iron"], rot=ang + 0.03 * j)
+        blob(0.85, (*L(-A + 1.0, B - 1.0), 0.1), k["coal"], 0.45)  # the coal heap in the corner
+        wx2, wy2 = L(A * 0.5, -B + 2.2)  # a cartwheel waiting for its tyre
+        cyl(0.75, 0.08, (wx2, wy2, 0.1), k["iron"], 24)
+        cyl(0.68, 0.09, (wx2, wy2, 0.11), wood, 24)
+        for j in range(6):
+            box(1.35, 0.07, 0.05, (wx2, wy2, 0.17), wood, rot=j * math.pi / 6)
+    elif kind in ("inn", "tavern"):
+        bar = min(A * 1.2, 5.0)  # the bar along one long wall, the barrels behind it
+        bx_, by_ = L(-A + bar / 2, B - 1.1)
+        parts.append(box(bar, 0.6, 1.05, (bx_, by_, 0.55), wood, rot=ang))
+        for j in range(int(bar / 0.75)):
+            place_m(rnd.choice(k["barrels"]), *L(-A + 0.45 + j * 0.75, B - 0.3),
+                    rot=rnd.uniform(0, 360), z=0.05)
+            if rnd.random() < 0.5:
+                mx, my = L(-A + 0.4 + j * 0.75, B - 1.1)
+                cyl(0.06, 0.16, (mx, my, 1.16), rnd.choice((k["ale"], k["bottle"])), 10)
+        hearth(A - 0.45, 0.0, 0.8, 1.8, z=0.5)  # the fire at the end wall
+        for s_ in [-A + 1.4 + i * 2.3 for i in range(int((2 * A - 2.4) / 2.3) + 1)]:
+            for t in [-B + 1.2 + j * 2.1 for j in range(int((2 * B - 3.0) / 2.1) + 1)]:
+                if t > B - 2.0 or s_ > A - 1.3:
+                    continue
+                x, y = L(s_, t)
+                cyl(0.55, 0.75, (x, y, 0.42), wood, 16)  # a round table, stools round it, mugs on it
+                for q in range(rnd.randint(2, 4)):
+                    qa = q * math.pi / 2 + rnd.uniform(-0.3, 0.3)
+                    cyl(0.2, 0.45, (x + math.cos(qa) * 0.85, y + math.sin(qa) * 0.85, 0.27), wood, 10)
+                for _ in range(rnd.randint(1, 3)):
+                    cyl(0.06, 0.16, (x + rnd.uniform(-0.3, 0.3), y + rnd.uniform(-0.3, 0.3), 0.88), k["ale"], 10)
+    elif kind == "guildhall":
+        tx, ty = L(-0.4, 0.0)
+        parts.append(box(2 * A - 0.6, 2.0, 0.02, (tx, ty, 0.065), k["runner"], rot=ang))  # the red runner
+        parts.append(box(2 * A - 3.2, 1.1, 0.06, (tx, ty, 0.78), k["cloth"], rot=ang))  # the long table, clothed
+        for j in range(max(2, int((2 * A - 3.6) / 0.8))):
+            for sd in (-1, 1):
+                box(0.45, 0.45, 0.5, (*L(-A + 1.8 + j * 0.8, sd * 0.85), 0.3), wood, rot=ang)
+        hx, hy = L(A - 1.0, 0.0)  # the dais and the master's chair
+        parts.append(box(1.6, 2.6, 0.3, (hx, hy, 0.2), STEP, rot=ang))
+        box(0.8, 0.9, 0.9, (hx, hy, 0.8), k["runner"], rot=ang)
+        box(0.2, 0.9, 1.5, (hx + ux * 0.35, hy + uy * 0.35, 1.0), k["gold"], rot=ang)
+        hearth(0.0, -B + 0.45, 1.8, 0.8, z=0.5)  # a fireplace in the long wall
+        for sd in (-1, 1):  # chests of the guild's records in the corners
+            box(1.0, 0.6, 0.6, (*L(-A + 0.8, sd * (B - 0.6)), 0.35), wood, rot=ang)
+    elif kind == "bathhouse":  # the great bath in the middle, a hot plunge at the end, benches round the walls
+        pool = colour("bath_water", (0.12, 0.42, 0.48), 0.05)
+        hot = colour("hot_water", (0.2, 0.45, 0.42), 0.05)
+        pl, pw = max(2.0, 2 * A - 4.2), max(1.5, 2 * B - 3.0)
+        px, py = L(-1.0, 0.0)
+        parts.append(box(pl + 0.8, pw + 0.8, 0.35, (px, py, 0.2), STEP, rot=ang))  # its stone kerb
+        parts.append(box(pl, pw, 0.04, (px, py, 0.36), pool, rot=ang))
+        for j in range(3):  # steps down at one end
+            parts.append(box(0.35, pw * 0.5, 0.03, (*L(-1.0 - pl / 2 + 0.2 + j * 0.35, 0.0), 0.39 - j * 0.01), STEP,
+                             rot=ang))
+        hx, hy = L(A - 1.3, 0.0)
+        parts.append(cyl(1.15, 0.4, (hx, hy, 0.22), STEP, 20))
+        parts.append(cyl(0.9, 0.03, (hx, hy, 0.43), hot, 20))
+        for sd in (-1, 1):  # benches along the long walls
+            box(2 * A - 2.5, 0.45, 0.45, (*L(-0.6, sd * (B - 0.3)), 0.28), STEP, rot=ang)
+        for j in range(4):  # towels and oil jars on the benches
+            cyl(0.12, 0.3, (*L(-A + 1.5 + j * 1.3, B - 0.3), 0.65), k["ale"], 10)
+        light_m(hx, hy, 1.0, "lamp")
+    elif kind == "brewery":  # copper kettles over fires, the mash tun, the casks filled
+        copper = colour("copper_kettle", (0.62, 0.3, 0.14), 0.35)
+        copper.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.85
+        wort = colour("wort", (0.18, 0.09, 0.03), 0.1)
+        for j, s_ in enumerate((-A + 1.4, -A + 3.9)):
+            if s_ > A - 1.2:
+                break
+            x, y = L(s_, B - 1.4)
+            parts.append(cyl(1.3, 0.5, (x, y, 0.3), STEP, 20))  # the fire's brick base
+            parts.append(cyl(1.1, 1.1, (x, y, 1.0), copper, 24))
+            parts.append(cyl(0.95, 0.02, (x, y, 1.56), wort, 24))
+        mx, my = L(A - 1.5, B - 1.4)  # the mash tun: a broad wooden vat
+        parts.append(cyl(1.2, 1.0, (mx, my, 0.55), wood, 24))
+        parts.append(cyl(1.08, 0.02, (mx, my, 1.06), colour("mash", (0.6, 0.45, 0.22), 0.9), 24))
+        for j in range(max(1, int((2 * A - 1.0) / 0.75))):  # the casks along the far wall
+            place_m(rnd.choice(k["barrels"]), *L(-A + 0.5 + j * 0.75, -B + 0.4), rot=rnd.uniform(0, 360), z=0.05)
+        foam = colour("ferment", (0.62, 0.48, 0.26), 0.9)  # the wort's froth: tan, not white
+        for i in range(min(4, int((2 * A - 4.0) / 2.6) + 1)):  # a row or two of fermenting vats, frothing
+            for j in range(min(2, int((2 * B - 6.2) / 2.6) + 1)):
+                x, y = L(-A + 1.8 + i * 2.6, -B + 3.1 + j * 2.6)
+                parts.append(cyl(0.95, 1.2, (x, y, 0.6), wood, 20))
+                parts.append(cyl(0.82, 0.02, (x, y, 1.21), foam, 20))
+        sack = colour("grain_sack", (0.72, 0.62, 0.42), 0.95)
+        for j in range(5):  # sacks of malt
+            blob(0.38, (*L(rnd.uniform(-A + 1, A - 1), rnd.uniform(-B + 1.3, -B + 2.0)), 0.25), sack, 0.55)
+    elif kind == "granary":  # bays of grain heaped behind low boards, sacks stacked down the middle
+        grain = colour("grain", (0.82, 0.64, 0.3), 0.95)
+        sack = colour("grain_sack", (0.72, 0.62, 0.42), 0.95)
+        bays = max(2, int((2 * A) / 2.6))
+        for j in range(bays):
+            s_ = -A + (j + 0.5) * 2 * A / bays
+            for sd in (-1, 1):
+                x, y = L(s_, sd * (B - 1.0))
+                blob(1.0, (x, y, 0.1), grain, 0.4)
+                if j:
+                    box(0.12, 1.8, 0.7, (*L(-A + j * 2 * A / bays, sd * (B - 1.0)), 0.4), wood, rot=ang)
+        for j in range(int((2 * A - 1.5) / 0.7)):
+            blob(0.34, (*L(-A + 1.0 + j * 0.7, rnd.uniform(-0.25, 0.25)), 0.22), sack, 0.55)
+    return parts, (cx, cy)
 
 
 def dome(cx, cy, z, r, mat):
@@ -1132,6 +1329,36 @@ def dress_squares(squares):
             row += 1
 
 
+def build_graves(graves):
+    """A churchyard's graves, heads to the west: a grassed mound with a headstone (some leaning), a flat ledger stone,
+    now and then a tomb chest; a fresh one bare earth."""
+    if not graves:
+        return
+    stone = pbr("gravestone", "stone_wall", 0, mult=0.6, tint=(0.82, 0.82, 0.8), gain=1.2, grime=0.6)
+    lichen = pbr("ledger", "flagstone", 0, mult=0.5, tint=(0.75, 0.76, 0.7), grime=0.8)
+    turf = colour("grave_turf", (0.2, 0.27, 0.11), 1.0)
+    soil = colour("grave_soil", (0.25, 0.18, 0.11), 1.0)
+    for x, y, kind in graves:
+        at(x, y, "grave")
+        ang = rnd.uniform(-0.06, 0.06)
+        ca, sa = math.cos(ang), math.sin(ang)
+        hx, hy = x - ca * 0.95, y - sa * 0.95  # the head, at the west end
+        if kind == "tomb":
+            box(2.1, 1.0, 0.75, (x, y, 0.38), stone, rot=ang)
+            box(2.3, 1.2, 0.1, (x, y, 0.8), lichen, rot=ang)
+            continue
+        if kind == "ledger":
+            box(1.9, 0.9, 0.14, (x, y, 0.08), lichen, rot=ang)
+            continue
+        mound = blob(0.95, (x + ca * 0.1, y + sa * 0.1, 0.0), soil if rnd.random() < 0.15 else turf, 0.14, 12)
+        mound.scale[1] = 0.45
+        mound.rotation_euler[2] = ang
+        if kind == "stone":
+            lean = rnd.uniform(-0.35, 0.1) if rnd.random() < 0.3 else 0.0
+            o = box(0.18, 0.65, 0.75, (0, 0, 0.375), stone)
+            o.matrix_world = Matrix.Translation((hx, hy, 0)) @ Matrix.Rotation(ang, 4, "Z") @                 Matrix.Rotation(lean, 4, "Y") @ o.matrix_world
+
+
 def clutter_kit(kinds, baskets, sk):
     """What stands against a house, by name: (place(x, y, wall angle), weight, village factor, town factor)."""
     wood = pbr("logs", "planks", 0, mult=1.0, tint=(0.6, 0.45, 0.3))
@@ -1212,7 +1439,8 @@ def dress_trades(trades, kit, kinds, sk, lp):
     """What tells a trade's building from a house, on its open side (the street), as seen from above: an inn's
     huddle of ale barrels, tables, a covered wagon in its yard, trough and hay; a tavern's barrels and tables; a
     smithy's fenced yard black with cinders, its round hearth of glowing coals, anvil, quench tub and a cartwheel
-    on the tyring plate; stables' hay, trough and muck heap; a warehouse's crates and sacks; a mill's sacks and
+    on the tyring plate; a tannery's vats of dye and its hides on frames; a potter's beehive kilns, pots drying and
+    clay; stables' hay, trough and muck heap; a warehouse's crates and sacks; a mill's sacks and
     cart."""
     wood = pbr("trade_wood", "planks", 0, mult=2.0, tint=(0.75, 0.6, 0.42))  # pale enough to read on cobbles
     iron = colour("iron", (0.12, 0.12, 0.13), 0.45)
@@ -1228,6 +1456,10 @@ def dress_trades(trades, kit, kinds, sk, lp):
 
     canvas = colour("wagon_canvas", (0.85, 0.8, 0.68), 0.9)
     cinder = colour("cinder", (0.07, 0.06, 0.05), 1.0)
+    hide = colour("hide", (0.62, 0.48, 0.32), 0.9)
+    kiln = pbr("kiln_brick", "brick", 0, mult=1.5, tint=(0.8, 0.55, 0.42), grime=0.5)
+    clay, clay_dark = colour("pot", (0.68, 0.38, 0.22), 0.8), colour("pot_dark", (0.45, 0.25, 0.15), 0.8)
+    ash = colour("kiln_ash", (0.14, 0.1, 0.07), 1.0)
 
     def table(x, y, ang):  # a trestle table, a bench each side, a tankard or two
         ux, uy = math.cos(ang), math.sin(ang)
@@ -1266,7 +1498,11 @@ def dress_trades(trades, kit, kinds, sk, lp):
         x, y, along, (dx, dy), span = spot
         ux, uy = math.cos(along), math.sin(along)
         corner = (x + ux * span * 0.42, y + uy * span * 0.42)
-        if bk in ("inn", "tavern"):
+        if bk == "inn_yard":  # a cut-open inn: its yard
+            wagon(x - ux * span * 0.25 + dx * 1.0, y - uy * span * 0.25 + dy * 1.0, along + rnd.uniform(-0.2, 0.2))
+            kit["trough"][0](x + ux * span * 0.2, y + uy * span * 0.2, math.degrees(along))
+            kit["hay"][0](x + ux * span * 0.35 + dx * 1.2, y + uy * span * 0.35 + dy * 1.2, 0)
+        elif bk in ("inn", "tavern"):
             barrels(corner[0] - dx * 0.8, corner[1] - dy * 0.8, rnd.randint(5, 7))
             n = rnd.randint(1, 2) if bk == "inn" else rnd.randint(3, 4)
             for k in range(n):
@@ -1313,6 +1549,43 @@ def dress_trades(trades, kit, kinds, sk, lp):
             for k in range(5):  # iron bar stock
                 box(1.6, 0.05, 0.05, (x + dx * 1.6 + ux * (0.3 + k * 0.12), y + dy * 1.6 + uy * (0.3 + k * 0.12), 0.5),
                     iron, rot=along + 0.05 * k)
+        elif bk == "tannery":  # the tan pits and dye vats: a yard of round vats in rows, each its own colour
+            dyes = [colour(f"vat{i}", c, 0.15) for i, c in enumerate(
+                [(0.5, 0.36, 0.2), (0.6, 0.12, 0.08), (0.12, 0.18, 0.45), (0.7, 0.55, 0.12), (0.85, 0.82, 0.72),
+                 (0.42, 0.3, 0.18)])]
+            cols, rows = max(2, int(span * 0.8 / 1.5)), 2
+            for i in range(cols):
+                for j in range(rows):
+                    vx_, vy_ = x + ux * (i - (cols - 1) / 2) * 1.5 + dx * (j - 0.5) * 1.5, \
+                        y + uy * (i - (cols - 1) / 2) * 1.5 + dy * (j - 0.5) * 1.5
+                    cyl(0.68, 0.45, (vx_, vy_, 0.22), STEP, 16)
+                    cyl(0.55, 0.02, (vx_, vy_, 0.46), rnd.choice(dyes), 16)
+            for k in range(3):  # hides stretched on frames
+                hx_, hy_ = x + ux * (k - 1) * 1.9 + dx * 2.4, y + uy * (k - 1) * 1.9 + dy * 2.4
+                box(1.5, 1.1, 0.04, (hx_, hy_, 0.9), hide, rot=along + rnd.uniform(-0.15, 0.15))
+                box(1.7, 0.08, 0.08, (hx_, hy_, 0.93), wood, rot=along)
+        elif bk == "pottery":  # the kilns: beehive domes of brick, fire in their mouths; pots drying in rows
+            for k in range(rnd.randint(1, 2)):  # open-topped updraft kilns being loaded: a ring of brick, pots inside
+                kx_, ky_ = x + ux * (k - 0.5) * 4.0, y + uy * (k - 0.5) * 4.0
+                cyl(1.75, 1.3, (kx_, ky_, 0.65), kiln, 24)
+                cyl(1.3, 0.02, (kx_, ky_, 1.31), ash, 24)  # its sooty inside (brown-black: the painter turns black blue)
+                for q in range(7):  # the pots stacked in it
+                    qa = q * 2 * math.pi / 7
+                    cyl(0.26, 0.1, (kx_ + math.cos(qa) * 0.8, ky_ + math.sin(qa) * 0.8, 1.36), clay, 12)
+                cyl(0.3, 0.1, (kx_, ky_, 1.36), clay_dark, 12)
+                fx_, fy_ = kx_ + dx * 1.9, ky_ + dy * 1.9  # the stoke hole: a fire under a brick arch
+                box(1.1, 0.9, 0.7, (fx_, fy_, 0.35), kiln, rot=along)
+                box(0.7, 0.5, 0.04, (fx_ + dx * 0.25, fy_ + dy * 0.25, 0.72), ember, rot=along)
+                for q in range(4):  # firewood stacked by it
+                    box(1.2, 0.14, 0.14, (fx_ + ux * 1.2, fy_ + uy * 1.2 + 0, 0.08 + q * 0.14), wood,
+                        rot=along + math.pi / 2 + rnd.uniform(-0.1, 0.1))
+                light_m(fx_ + dx * 0.6, fy_ + dy * 0.6, 0.6, "lamp")
+            for i in range(6):  # pots drying in a row, and a heap of clay
+                for j in range(2):
+                    px_, py_ = x + ux * (i - 2.5) * 0.6 + dx * (2.0 + j * 0.6), y + uy * (i - 2.5) * 0.6 + dy * (2.0 + j * 0.6)
+                    cyl(0.22, 0.45, (px_, py_, 0.23), rnd.choice((clay, clay_dark)), 12)
+                    cyl(0.12, 0.02, (px_, py_, 0.46), coal, 10)
+            blob(0.9, (x - ux * span * 0.4 + dx * 2.0, y - uy * span * 0.4 + dy * 2.0, 0.0), clay_dark, 0.45)
         elif bk == "stables":
             kit["hay"][0](x, y, 0)
             kit["trough"][0](x + ux * span * 0.3, y + uy * span * 0.3, math.degrees(along))
@@ -1631,6 +1904,9 @@ def build_plan():
         flat.append(poly_mesh(r, 0.012, yard, "yard"))
     for r in WINDOW.get("greens", []):
         flat.append(poly_mesh(r, 0.03, meadow, "green"))
+    for r in WINDOW.get("churchyards", []):
+        flat.append(poly_mesh(r, 0.032, meadow, "churchyard"))
+    build_graves(WINDOW.get("graves", []))
     for r in WINDOW.get("fields", []):
         flat.append(poly_mesh(r, 0.01, field_material(), "field"))
     vm = verge_material()
@@ -1861,6 +2137,9 @@ def build_plan():
                 parts, centre = tower_mill(r[0], STEP, mill_wood, sailcloth,
                                            rnd.choice(variants["thatch" if "thatch" in variants else kind]))
                 parts[0]["roof_z"] = 2.0
+            elif bk in CUTAWAY and len(r[0]) == 4 and min(extent(r[0])[1:3]) >= 4.5:  # roofless: see inside
+                parts, centre = cutaway(r[0], bk, wall)
+                bk = "cut:" + bk  # (no roof, so nothing on it)
             elif bk in TRADE_HEIGHT:  # taller (an inn's two storeys, a warehouse) or lower (stables)
                 f = TRADE_HEIGHT[bk]
                 parts, centre = restyled(house, r[0], rnd.choice(variants[kind]), wall, chimney,
@@ -1879,7 +2158,10 @@ def build_plan():
                 parts += mill_wheel(r[0], mill_wood, trough_water)
             if bk in TRADE_HEIGHT or bk == "windmill":
                 trades.append((bk, r[0], centre))
-            if kind in condition.FLAT_ROOFS and bk != "windmill":  # a dome on a big house, else storeys, else a terrace
+            elif bk == "cut:inn":  # the inn's yard outside: its wagon, trough and hay
+                trades.append(("inn_yard", r[0], centre))
+            cut = bk.startswith("cut:")
+            if kind in condition.FLAT_ROOFS and bk != "windmill" and not cut:  # a dome on a big house, else storeys, else a terrace
                 if area > STYLE["dome_m2"] and rnd.random() < STYLE["dome"]:
                     dome(*centre, top, min(max(xs) - min(xs), max(ys) - min(ys)) * STYLE["dome_k"],
                          rnd.choice(dome_mats))
@@ -1892,7 +2174,7 @@ def build_plan():
                 bone_spikes(*centre, max(1.6, min(min(ba, bb) / 2, 4.5)), bone)
             if STYLE["compound"] and len(r[0]) == 4 and rnd.random() < STYLE["compound"]:
                 parts += compound(r[0], wall, rnd.choice(variants["basalt"]))
-            if shape in ("house", "round") and area > 40 and bk != "windmill":
+            if shape in ("house", "round") and area > 40 and bk != "windmill" and not cut:
                 if rnd.random() < STYLE["turret"]:
                     parts += turret(r[0], top + 3.0, wall, rnd.choice(variants[kind]), crystal)
                 if rnd.random() < STYLE["pipes"]:
@@ -1900,7 +2182,7 @@ def build_plan():
                 if rnd.random() < STYLE["forge"]:
                     parts += forge(*centre, top + 1.5, wall, ember)
         parts += ridge_cap(r[0], parts)
-        if bk not in ("church", "chapel", "tower") and STYLE["stilts"] and shape not in ("mound", "tree") \
+        if bk not in ("church", "chapel", "tower") and not bk.startswith("cut:") and STYLE["stilts"] and shape not in ("mound", "tree") \
                 and (STYLE["stilts"] >= condition.STILTS_ALWAYS or near_water(r[0])) and rnd.random() < STYLE["stilts"]:
             parts += on_stilts(parts, r[0], deck, stilt)
             (sx_, sy_), sa, sb, _ = extent(r[0])
@@ -1909,7 +2191,7 @@ def build_plan():
             abs(hy + CY) * 7), spill=False)
         if bk not in ("church", "chapel", "tower", "windmill"):  # no woodpiles or carts against a church
             fronts.append((r[0], centre))
-            if shape == "house" and bk != "barn" and bk not in TRADE_HEIGHT:  # (a barn's area isn't worked out)
+            if shape == "house" and bk != "barn" and bk not in TRADE_HEIGHT and not bk.startswith("cut:"):  # (a barn's area isn't worked out)
                 beside.append((r[0], area, quarter))
     yard_things(beside, quarter, trees_t, wall_of)
     if STYLE["walkways"]:  # plank walks between the stilt decks, rope bridges between the tree platforms

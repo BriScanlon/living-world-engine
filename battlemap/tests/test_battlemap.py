@@ -380,3 +380,35 @@ def test_a_plans_building_kinds_reach_the_builder(tmp_path):
     kinds = sorted(set(w["house_kinds"]))
     assert "inn" in kinds and "house" in kinds and "church" in kinds and "temple" not in kinds
     assert w["house_kinds"].count("church") >= 2  # the plan's temple and the landmark temple
+    # round the temples, a grassed churchyard with graves in it, none on a building, the same from next door
+    from shapely.geometry import Point, Polygon
+    assert w["churchyards"] and w["graves"]
+    built = [Polygon(r[0]) for r in w["houses"]]
+    assert not any(h.contains(Point(x, y)) for x, y, _ in w["graves"] for h in built)
+    w2 = prep.prepare(str(p), str(tmp_path / "w2.json"), at="lonlat:0.00003,0", size="20x20")  # 3.3 m east
+    shift = 0.00003 * 111320
+    near = lambda g, gs: any(abs(g[0] - shift - h[0]) < 0.01 and abs(g[1] - h[1]) < 0.01 for h in gs)  # noqa: E731
+    # (on both maps, and clear of the buildings: a landmark's outline is squared a little differently in each window)
+    inside = [g for g in w["graves"] if abs(g[0]) < 15 and abs(g[0] - shift) < 15
+              and min(h.distance(Point(g[0], g[1])) for h in built) > 3]
+    assert inside and all(near(g, w2["graves"]) for g in inside)
+
+
+def test_labels_name_trade_buildings_where_they_stand():
+    """A smithy's tag sits on the smithy (north up, the margin cut off); a house gets none; a church's parts one."""
+    from PIL import Image
+
+    from battlemap.furnish import labels
+
+    def at(x, y):
+        return [[[x - 2, y - 2], [x + 2, y - 2], [x + 2, y + 2], [x - 2, y + 2]]]
+    # 40 x 20 m drawn as 12 x 6 squares of 70 px, a square of margin cut off each side: 700 x 280 px
+    window = {"size": [40.0, 20.0], "squares_wh": [12, 6], "houses": [at(10, 0), at(-10, 0), at(0, 0), at(2, 0)],
+              "house_kinds": ["smithy", "house", "church", "church"]}
+    out = labels(Image.new("RGBA", (700, 280), (0, 0, 0, 255)), window, 70, margin=1)
+
+    def inked(x, y):
+        return out.getpixel((x, y))[:3] != (0, 0, 0)
+    assert inked(560, 140)                 # the smithy: (10 + 20) m x 21 px/m - 70 px, (10 - 0) m x 21 - 70
+    assert not inked(140, 140)             # the house
+    assert inked(350, 140) and not inked(440, 140)  # one tag for the church, on its first part
