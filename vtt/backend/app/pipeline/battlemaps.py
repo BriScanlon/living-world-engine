@@ -26,6 +26,7 @@ from . import flows
 
 Report = Callable[[str, float, str], Awaitable[None]]
 POLL_S = 2.0
+POLL_DROPS = 10  # polls in a row that may fail to connect before the job is given up
 STAGES = {"queued": "Waiting for the battle-map worker", "prep": "Laying out the map", "render": "Rendering in 3D",
           "paint": "Painting", "furnish": "Adding the title and compass"}
 
@@ -102,9 +103,17 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
         if r.status_code >= 400:
             raise BattlemapError(f"Battle-map worker refused the job: {r.text[:300]}")
         jid = r.json()["id"]
+        dropped = 0
         while True:
             await asyncio.sleep(POLL_S)
-            job = (await cli.get(f"/jobs/{jid}")).raise_for_status().json()
+            try:
+                job = (await cli.get(f"/jobs/{jid}")).raise_for_status().json()
+                dropped = 0
+            except httpx.TransportError:  # a dropped connection (the worker closing an idle one as we reuse it, or
+                dropped += 1              # busy a moment): the job is still running there, so ask again
+                if dropped > POLL_DROPS:
+                    raise
+                continue
             if job["status"] == "error":
                 raise BattlemapError(f"Battle map failed: {(job.get('error') or '')[:500]}")
             if job["status"] == "done":
