@@ -244,6 +244,16 @@ def test_a_plan_on_the_globe_keeps_its_buildings_kinds(tmp_path):
     town = {"@id": "Location/toy", "population": 6000, "location_type": "city"}
     assert buildings.ensure(p, town) is True and buildings.ensure(p, town) is False  # given once, then kept
     assert json.loads(p.read_text("utf-8"))["properties"]["building_kinds"] == buildings.VERSION
+    # given again when the rules change: the old tags go, not doubled
+    old = json.loads(p.read_text("utf-8"))
+    old["properties"]["building_kinds"] = buildings.VERSION - 1
+    p.write_text(json.dumps(old), "utf-8")
+    assert buildings.ensure(p, town) is True
+    again = json.loads(p.read_text("utf-8"))
+    tags = [f for f in again["features"] if f["properties"]["layer"] == "building-label"]
+    named = sum(len(f["geometry"]["coordinates"]) for f in again["features"]
+                if f["properties"]["layer"] == "buildings" and f["properties"]["kind"] not in buildings.UNLABELLED)
+    assert len(tags) == named  # one tag a named building
 
 
 def test_a_plan_with_a_house_drawn_crossing_itself_is_still_given_kinds():

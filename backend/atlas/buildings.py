@@ -171,7 +171,7 @@ def grouped(fc: dict[str, Any], kinds: list[str]) -> dict[str, Any]:
     by_kind: dict[str, list] = {}
     for g, k in zip(parts, kinds):
         by_kind.setdefault(k, []).append(g)
-    keep = [f for f in fc["features"] if f.get("properties", {}).get("layer") != "buildings"]
+    keep = [f for f in fc["features"] if f.get("properties", {}).get("layer") not in ("buildings", "building-label")]
     first = next((i for i, f in enumerate(fc["features"]) if f.get("properties", {}).get("layer") == "buildings"),
                  len(keep))
     new = [{"type": "Feature", "properties": {"layer": "buildings", "kind": k},
