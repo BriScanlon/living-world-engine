@@ -55,7 +55,11 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
         layer = f.get("properties", {}).get("layer")
         if layer in ("buildings", "squares", "roads", "walls", "planks", "water", "districts"):
             layers.setdefault(layer, []).append((to_m(shape(f["geometry"])), f.get("properties", {})))
-    houses = [p for g, _ in layers.get("buildings", []) for p in _parts(g)]
+    # each building as drawn (so the kinds line up with :func:`grouped`), mended where a generator's outline crosses
+    # itself: an unmended one makes unions and distances fail
+    houses = [p if p.is_valid else shapely.make_valid(p) for g, _ in layers.get("buildings", []) for p in _parts(g)]
+    for layer in ("squares", "water", "districts"):
+        layers[layer] = [(g if g.is_valid else shapely.make_valid(g), p) for g, p in layers.get(layer, [])]
     kinds = ["house"] * len(houses)
     if not houses:
         return kinds
