@@ -59,8 +59,8 @@ def leaves(name, rgb):
 
 
 def blob(r, loc, mat, squash=0.6, segs=14):
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, segments=segs, ring_count=segs // 2)
-    o = bpy.context.active_object
+    o = mesh_object("Sphere", lambda bm: bmesh.ops.create_uvsphere(
+        bm, u_segments=segs, v_segments=segs // 2, radius=r, calc_uvs=True), loc)  # render.py's: no operator
     o.scale = (1, 1, squash)
     o.data.materials.append(mat)
     return o

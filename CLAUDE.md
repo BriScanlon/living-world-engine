@@ -411,6 +411,12 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   cleanup (this broke the paint-polling loop once). Atlas hot reload can leave MapLibre in a "Style is not done
   loading" crash; reload the page.
 - MapLibre GeoJSON sources fetch in a worker: use absolute URLs (`location.origin + …`).
+- **Battle-map Blender scripts: avoid `bpy.ops` for anything made many times.** Every operator call updates the whole
+  scene before and after it, so with ~1,500 objects each call cost ~0.06 s: 2,000 `primitive_*_add` calls were two of
+  the three minutes of a tile's build. `render.mesh_object` makes a mesh with bmesh instead (`box`, `cyl`, `blob` use it).
+  Note `transform_apply(scale=True)` also applies location and rotation (they default to on), so the old `box` baked
+  its place and turn into the mesh with the object at the origin; the bmesh `box` does the same, and textures in object
+  space depend on it.
 - Git Bash rewrites `/app/...` in `docker compose exec backend python /app/...`: prefix `MSYS_NO_PATHCONV=1`.
 - Generated worlds (wizard and the demo, `DEMO_REGION`) are **regions** (`generate(..., region_km=, cell_km=,
   max_towns=, mesh="voronoi")`): ~20k km2 provinces, towns a day or two apart. `generate(seed)` with no region is the

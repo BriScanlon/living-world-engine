@@ -16,7 +16,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 ROOT, OUT = Path(argv[0]), Path(argv[1])
@@ -374,11 +374,33 @@ def models() -> None:
 
 
 # ----------------------------------------------------------------------------------------------- props
+def mesh_object(name, make, loc=(0, 0, 0), rot=(0, 0, 0)):
+    """A new object from a bmesh ``make(bm)`` fills, linked, active and selected, as ``bpy.ops.mesh.primitive_*_add``
+    leaves one; but no operator: each operator call updates the whole scene before and after it, so with a
+    thousand props in the scene adding the next one took a tenth of a second, and a map's props two minutes."""
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    make(bm)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    o.location, o.rotation_euler = loc, rot
+    for other in bpy.context.selected_objects:
+        other.select_set(False)
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    return o
+
+
 def box(sx, sy, sz, loc, mat, rot=0.0):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=(0, 0, rot))
-    o = bpy.context.active_object
-    o.scale = (sx, sy, sz)
-    bpy.ops.object.transform_apply(scale=True)
+    def make(bm):  # scale, turn and place baked into the mesh, the object at the origin: as transform_apply left it
+        bmesh.ops.create_cube(bm, size=1, calc_uvs=True)
+        bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
+        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(rot, 3, "Z"), verts=bm.verts)
+        bmesh.ops.translate(bm, vec=loc, verts=bm.verts)
+    o = mesh_object("Cube", make)
     o.data.materials.append(mat)
     bev = o.modifiers.new("bevel", "BEVEL")
     bev.width = min(sx, sy, sz) * 0.08
@@ -387,8 +409,8 @@ def box(sx, sy, sz, loc, mat, rot=0.0):
 
 
 def cyl(r, h, loc, mat, verts=24, rot=(0, 0, 0)):
-    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=loc, vertices=verts, rotation=rot)
-    o = bpy.context.active_object
+    o = mesh_object("Cylinder", lambda bm: bmesh.ops.create_cone(
+        bm, cap_ends=True, cap_tris=False, segments=verts, radius1=r, radius2=r, depth=h, calc_uvs=True), loc, rot)
     o.data.materials.append(mat)
     return o
 
