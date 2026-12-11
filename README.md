@@ -557,6 +557,13 @@ only what they know, on that branch and day.
   as the region's). It takes about two minutes to make, once, in the background (the parchment warmer, or the first
   time the atlas asks), into `<atlas>/<slug>/outer/` (layers ~6 MB, vector tiles ~16 MB); until then the region
   shows alone. A planet-sized map (Azgaar's whole-world maps) gets none. Setting `ATLAS_OUTER_WORLD` (on).
+  **At the region's detail, in blocks** (epic #128, in progress): the whole planet is to be detailed like the region
+  (~20 km cells, provinces, villages) in blocks of about 2,000 km, made one at a time and written to disk, since the
+  map layers of a planet in one piece grow with the square of its cells. Every block follows one **frame**
+  (`backend/atlas/blocks.py`, #129): the coarse pass itself (per cell height, biome, realm, culture and flux; the big
+  rivers, trunk roads and sea lanes; the realms and their capitals) and an equal-area block grid, each block marked
+  land, sea or touching the region's own map. It is made on demand in ~15 s into `outer/frame.npz` + `frame.json`
+  (~1 MB).
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
   towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from
