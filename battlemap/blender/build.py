@@ -788,6 +788,8 @@ def inside_kit():
             coal=colour("coal_in", (0.04, 0.04, 0.045), 0.9), iron=iron,
             water=colour("tub_water", (0.04, 0.07, 0.08), 0.1), ale=colour("ale_mug", (0.45, 0.32, 0.18), 0.5),
             bottle=colour("bottle", (0.15, 0.3, 0.18), 0.3), cloth=colour("table_cloth", (0.85, 0.8, 0.68), 0.9),
+            pewter=colour("pewter", (0.45, 0.45, 0.47), 0.4), wine=colour("wine", (0.3, 0.04, 0.05), 0.2),
+            book=colour("open_book", (0.82, 0.74, 0.58), 0.9),
             barrels=[gltf("wine_barrel_01"), gltf("barrel_03")])
     return _INSIDE
 
@@ -906,29 +908,77 @@ def cutaway(ring, kind, wall):
                     cyl(0.2, 0.45, (x + math.cos(qa) * d_, y + math.sin(qa) * d_, 0.27), wood, 10)
             for _ in range(rnd.randint(0, 3)):
                 cyl(0.06, 0.16, (x + rnd.uniform(-0.3, 0.3), y + rnd.uniform(-0.3, 0.3), 0.88), k["ale"], 10)
-    elif kind == "guildhall":
+    elif kind == "guildhall":  # a medieval hall: the high table across the dais, long tables down the sides
         tx, ty = L(-0.4, 0.0)
-        parts.append(box(2 * A - 0.6, 2.0, 0.02, (tx, ty, 0.065), k["runner"], rot=ang))  # the red runner
-        # the tables: a long run is broken into tables of a few metres with gaps between, not quite in line
-        s0, s1 = -A + 1.4, A - 2.2
-        while s1 - s0 > 1.6:
-            n_ = min(s1 - s0, rnd.uniform(3.2, 5.5))
-            mid, off, turn = s0 + n_ / 2, rnd.uniform(-0.15, 0.15), rnd.uniform(-0.04, 0.04)
-            parts.append(box(n_, 1.1, 0.06, (*L(mid, off), 0.78), k["cloth"], rot=ang + turn))
-            for j in range(int(n_ / 1.3)):  # chairs on both sides, pulled out as they were left, a few gone
-                for sd in (-1, 1):
-                    if rnd.random() < 0.25:
+        parts.append(box(2 * A - 0.6, 2.0, 0.02, (tx, ty, 0.065), k["runner"], rot=ang))  # the red runner, the aisle
+        hall = B >= 3.6  # wide enough for a table down each side of the aisle, else one down the middle
+        lines = [(sd * (B - 1.55), sd) for sd in (-1, 1)] if hall else [(0.0, 0)]
+
+        def place(cs_, t_, sd_):  # a chair (or a stool) at the table, its plate and cup before it
+            box(0.45, 0.45, 0.5, (*L(cs_, t_ + sd_ * rnd.uniform(0.85, 1.3)), 0.3), wood,
+                rot=ang + rnd.uniform(-0.5, 0.5))
+            cyl(0.17, 0.02, (*L(cs_, t_ + sd_ * 0.33), 0.82), k["pewter"], 14)
+            cyl(0.06, 0.14, (*L(cs_ + 0.3, t_ + sd_ * 0.4), 0.88), k["wine"], 10)
+
+        for off0, wall_sd in lines:
+            # a long run broken into tables of a few metres with gaps between, not quite in line; the side by the
+            # fireplace leaves it room
+            s0, s1 = -A + 1.4, A - 3.0
+            while s1 - s0 > 1.6:
+                n_ = min(s1 - s0, rnd.uniform(3.2, 5.5))
+                if wall_sd == -1 and s0 < 1.5 and s0 + n_ > -1.5:  # the hearth's place
+                    n_ = -1.5 - s0
+                    if n_ < 1.6:
+                        s0 = 1.6
                         continue
-                    box(0.45, 0.45, 0.5, (*L(s0 + 0.65 + j * 1.3 + rnd.uniform(-0.2, 0.2),
-                                             off + sd * rnd.uniform(0.9, 1.4)), 0.3), wood, rot=ang + rnd.uniform(-0.5, 0.5))
-            s0 += n_ + rnd.uniform(1.4, 2.2)
-        hx, hy = L(A - 1.0, 0.0)  # the dais and the master's chair
-        parts.append(box(1.6, 2.6, 0.3, (hx, hy, 0.2), STEP, rot=ang))
-        box(0.8, 0.9, 0.9, (hx, hy, 0.8), k["runner"], rot=ang)
-        box(0.2, 0.9, 1.5, (hx + ux * 0.35, hy + uy * 0.35, 1.0), k["gold"], rot=ang)
+                mid, off, turn = s0 + n_ / 2, off0 + rnd.uniform(-0.15, 0.15), rnd.uniform(-0.04, 0.04)
+                parts.append(box(n_, 1.1, 0.06, (*L(mid, off), 0.78), k["cloth"], rot=ang + turn))
+                if wall_sd:  # a bench against the wall behind it, chairs on the aisle side, a few gone
+                    box(n_, 0.4, 0.45, (*L(mid, off + wall_sd * 0.85), 0.25), wood, rot=ang + turn)
+                for j in range(int(n_ / 1.1 if wall_sd else n_ / 1.3)):
+                    cs_ = s0 + 0.6 + j * (1.1 if wall_sd else 1.3) + rnd.uniform(-0.15, 0.15)
+                    for sd in ((-wall_sd,) if wall_sd else (-1, 1)):
+                        if rnd.random() > 0.25:
+                            place(cs_, off, sd)
+                    if wall_sd and rnd.random() > 0.3:  # the bench's places
+                        cyl(0.17, 0.02, (*L(cs_, off + wall_sd * 0.33), 0.82), k["pewter"], 14)
+                dishes = max(1, int(n_ / 2.2))
+                for j in range(dishes):  # down the middle: platters, a loaf or a joint on each
+                    q = s0 + (j + 0.5) * n_ / dishes + rnd.uniform(-0.3, 0.3)
+                    cyl(0.3, 0.03, (*L(q, off), 0.82), k["pewter"], 16)
+                    blob(0.16, (*L(q, off), 0.86), k["ale"], 0.6, 8)
+                s0 += n_ + rnd.uniform(1.2, 2.0)
+        # the dais across the end, the high table on it facing down the hall, the master's gilt chair at its middle
+        dw = min(2 * B - 1.0, 7.0)
+        hx, hy = L(A - 1.3, 0.0)
+        parts.append(box(2.4, dw, 0.35, (hx, hy, 0.18), STEP, rot=ang))
+        parts.append(box(0.9, dw - 1.4, 0.06, (*L(A - 1.7, 0.0), 1.1), k["cloth"], rot=ang))
+        for j in range(int((dw - 1.6) / 0.9)):
+            t_ = -(dw - 1.6) / 2 + 0.45 + j * 0.9
+            if abs(t_) > 0.5:
+                box(0.45, 0.45, 0.5, (*L(A - 1.0, t_), 0.6), wood, rot=ang + rnd.uniform(-0.3, 0.3))
+            cyl(0.17, 0.02, (*L(A - 1.55, t_), 1.14), k["pewter"], 14)
+        mx_, my_ = L(A - 0.85, 0.0)
+        box(0.8, 0.9, 0.9, (mx_, my_, 0.8), k["runner"], rot=ang)
+        box(0.2, 0.9, 1.5, (mx_ + ux * 0.35, my_ + uy * 0.35, 1.0), k["gold"], rot=ang)
         hearth(0.0, -B + 0.45, 1.8, 0.8, z=0.5)  # a fireplace in the long wall
-        for sd in (-1, 1):  # chests of the guild's records in the corners
+        for sd in (-1, 1):  # chests of the guild's records in the corners by the door end
             box(1.0, 0.6, 0.6, (*L(-A + 0.8, sd * (B - 0.6)), 0.35), wood, rot=ang)
+        if not hall:  # a narrow hall: a sideboard opposite the fire, benches along the walls
+            box(2.4, 0.6, 0.9, (*L(0.0, B - 0.35), 0.5), wood, rot=ang)
+            for j in range(4):
+                if j % 2:
+                    cyl(0.2, 0.03, (*L(-0.9 + j * 0.6, B - 0.35), 0.97), k["pewter"], 14)
+                else:
+                    cyl(0.09, 0.3, (*L(-0.9 + j * 0.6, B - 0.35), 1.1), k["pewter"], 10)
+            if B >= 2.6:
+                for sd in (-1, 1):
+                    for lo, hi in ((-A + 1.5, -1.5), (1.5, A - 2.6)):
+                        if hi - lo > 1.2:
+                            box(hi - lo, 0.4, 0.45, (*L((lo + hi) / 2, sd * (B - 0.25)), 0.25), wood, rot=ang)
+        lx, ly = L(A - 3.2, 1.4)  # the lectern below the dais, the guild's book open on it
+        box(0.6, 0.5, 1.1, (lx, ly, 0.6), wood, rot=ang)
+        box(0.5, 0.36, 0.03, (lx, ly, 1.17), k["book"], rot=ang)
     elif kind == "bathhouse":  # the great bath in the middle, a hot plunge at the end, benches round the walls
         pool = colour("bath_water", (0.12, 0.42, 0.48), 0.05)
         hot = colour("hot_water", (0.2, 0.45, 0.42), 0.05)
@@ -963,15 +1013,46 @@ def cutaway(ring, kind, wall):
         parts.append(cyl(1.08, 0.02, (mx, my, 1.06), colour("mash", (0.6, 0.45, 0.22), 0.9), 24))
         for j in range(max(1, int((2 * A - 1.0) / 0.75))):  # the casks along the far wall
             place_m(rnd.choice(k["barrels"]), *L(-A + 0.5 + j * 0.75, -B + 0.4), rot=rnd.uniform(0, 360), z=0.05)
+        gap0, gap1 = -A + (5.3 if -A + 3.9 <= A - 1.2 else 2.8), A - 2.9
+        if gap1 - gap0 > 1.8:  # the coolship: a broad shallow tray where the wort cools
+            parts.append(box(gap1 - gap0, 2.0, 0.45, (*L((gap0 + gap1) / 2, B - 1.3), 0.25), wood, rot=ang))
+            parts.append(box(gap1 - gap0 - 0.3, 1.7, 0.02, (*L((gap0 + gap1) / 2, B - 1.3), 0.48), wort, rot=ang))
         foam = colour("ferment", (0.62, 0.48, 0.26), 0.9)  # the wort's froth: tan, not white
-        for i in range(min(4, int((2 * A - 4.0) / 2.6) + 1)):  # a row or two of fermenting vats, frothing
-            for j in range(min(2, int((2 * B - 6.2) / 2.6) + 1)):
-                x, y = L(-A + 1.8 + i * 2.6, -B + 3.1 + j * 2.6)
-                parts.append(cyl(0.95, 1.2, (x, y, 0.6), wood, 20))
-                parts.append(cyl(0.82, 0.02, (x, y, 1.21), foam, 20))
-        sack = colour("grain_sack", (0.72, 0.62, 0.42), 0.95)
-        for j in range(5):  # sacks of malt
-            blob(0.38, (*L(rnd.uniform(-A + 1, A - 1), rnd.uniform(-B + 1.3, -B + 2.0)), 0.25), sack, 0.55)
+        t0, t1 = -B + 1.5, B - 2.8  # between the casks and the kettles
+        rows = max(1, min(3, int((t1 - t0) / 2.3)))
+        r_ = min(0.95, max(0.55, (t1 - t0) / rows / 2 - 0.12))
+        # the fermenting vats take the brewhouse end, at most four deep; past them the store: casks stacked in
+        # blocks with gangways between, the malt heaped on the floor, its sacks piled by it
+        pitch = 2 * r_ + 0.45
+        cols = max(1, min(4, int(min(2 * A - 3.6, A * 1.1) / pitch)))
+        for i in range(cols):  # some frothing, some lidded
+            for j in range(rows):
+                x, y = L(-A + 1.0 + r_ + i * pitch + rnd.uniform(-0.1, 0.1),
+                         t0 + (j + 0.5) * (t1 - t0) / rows + rnd.uniform(-0.1, 0.1))
+                parts.append(cyl(r_, 1.2, (x, y, 0.6), wood, 20))
+                parts.append(cyl(r_ - 0.13, 0.02, (x, y, 1.21), wood if rnd.random() < 0.35 else foam, 20))
+        s0 = -A + 1.0 + cols * pitch + 0.6  # where the store begins
+        sack = colour("malt_sack", (0.55, 0.43, 0.27), 0.95)
+        malt = colour("malt", (0.62, 0.42, 0.18), 0.95)
+        if A - 1.0 - s0 > 2.0:
+            ms = min(A - 1.6, s0 + 1.6)
+            blob(1.3, (*L(ms, t1 - 1.0), 0.0), malt, 0.3)  # the malt spread to dry
+            for _ in range(6):
+                blob(0.48, (*L(ms + rnd.uniform(-1.2, 1.2), t0 + rnd.uniform(0.2, 1.2)), 0.25), sack, 0.6)
+            q = ms + 2.0
+            while q < A - 1.3:  # blocks of casks, two by three, gangways between the blocks
+                p_ = t0 + 0.2
+                while p_ + 1.5 < t1 + 1.0:
+                    for i in range(2):
+                        for j in range(3):
+                            if rnd.random() < 0.85:
+                                place_m(rnd.choice(k["barrels"]), *L(q + i * 0.75, p_ + j * 0.75),
+                                        rot=rnd.uniform(0, 360), z=0.05)
+                    p_ += 3.4
+                q += 2.6
+        else:
+            for j in range(6):
+                blob(0.48, (*L(A - 1.1 + rnd.uniform(-0.4, 0.4), rnd.uniform(t0, t1)), 0.25), sack, 0.6)
     elif kind == "granary":  # bays of grain heaped behind low boards, sacks stacked down the middle
         grain = colour("grain", (0.82, 0.64, 0.3), 0.95)
         sack = colour("grain_sack", (0.72, 0.62, 0.42), 0.95)
@@ -1518,7 +1599,8 @@ def dress_trades(trades, kit, kinds, sk, lp):
 
     for bk, ring, (cx, cy) in trades:
         at(cx, cy, "trade")
-        spot = beside_spot(ring, 3.5)
+        deep = bk == "pottery" and beside_spot(ring, 5.5)  # kilns want more room
+        spot = deep or beside_spot(ring, 3.5)
         if spot is None:
             continue
         x, y, along, (dx, dy), span = spot
@@ -1592,27 +1674,32 @@ def dress_trades(trades, kit, kinds, sk, lp):
                 box(1.5, 1.1, 0.04, (hx_, hy_, 0.9), hide, rot=along + rnd.uniform(-0.15, 0.15))
                 box(1.7, 0.08, 0.08, (hx_, hy_, 0.93), wood, rot=along)
         elif bk == "pottery":  # the kilns: beehive domes of brick, fire in their mouths; pots drying in rows
-            for k in range(rnd.randint(1, 2)):  # open-topped updraft kilns being loaded: a ring of brick, pots inside
-                kx_, ky_ = x + ux * (k - 0.5) * 4.0, y + uy * (k - 0.5) * 4.0
-                cyl(1.75, 1.3, (kx_, ky_, 0.65), kiln, 24)
-                cyl(1.3, 0.02, (kx_, ky_, 1.31), ash, 24)  # its sooty inside (brown-black: the painter turns black blue)
-                for q in range(7):  # the pots stacked in it
-                    qa = q * 2 * math.pi / 7
-                    cyl(0.26, 0.1, (kx_ + math.cos(qa) * 0.8, ky_ + math.sin(qa) * 0.8, 1.36), clay, 12)
-                cyl(0.3, 0.1, (kx_, ky_, 1.36), clay_dark, 12)
-                fx_, fy_ = kx_ + dx * 1.9, ky_ + dy * 1.9  # the stoke hole: a fire under a brick arch
-                box(1.1, 0.9, 0.7, (fx_, fy_, 0.35), kiln, rot=along)
-                box(0.7, 0.5, 0.04, (fx_ + dx * 0.25, fy_ + dy * 0.25, 0.72), ember, rot=along)
+            R = 2.4 if deep else 1.85
+            n = 2 if span >= 4 * R + 8.2 else 1  # two only where the pots and the clay still fit past them
+            for k in range(n):  # open-topped updraft kilns being loaded: a thick ring of brick, pots stacked inside
+                kx_, ky_ = x + ux * (k - (n - 1) / 2) * (2 * R + 1.2), y + uy * (k - (n - 1) / 2) * (2 * R + 1.2)
+                cyl(R, 1.4, (kx_, ky_, 0.7), kiln, 28)
+                cyl(R - 0.45, 0.02, (kx_, ky_, 1.41), ash, 28)  # its sooty inside (brown-black: the painter turns black blue)
+                for rr, m in ((R * 0.62, 10), (R * 0.3, 5)):  # the pots stacked in it, ring within ring
+                    for q in range(m):
+                        qa = q * 2 * math.pi / m + rr
+                        cyl(0.24, 0.1, (kx_ + math.cos(qa) * rr, ky_ + math.sin(qa) * rr, 1.46),
+                            rnd.choice((clay, clay_dark)), 12)
+                fx_, fy_ = kx_ + dx * (R + 0.2), ky_ + dy * (R + 0.2)  # the stoke hole: a fire under a brick arch
+                box(1.3, 1.0, 0.8, (fx_, fy_, 0.4), kiln, rot=along)
+                box(0.8, 0.55, 0.04, (fx_ + dx * 0.25, fy_ + dy * 0.25, 0.82), ember, rot=along)
                 for q in range(4):  # firewood stacked by it
-                    box(1.2, 0.14, 0.14, (fx_ + ux * 1.2, fy_ + uy * 1.2 + 0, 0.08 + q * 0.14), wood,
+                    box(1.2, 0.14, 0.14, (fx_ + ux * 1.4, fy_ + uy * 1.4, 0.08 + q * 0.14), wood,
                         rot=along + math.pi / 2 + rnd.uniform(-0.1, 0.1))
                 light_m(fx_ + dx * 0.6, fy_ + dy * 0.6, 0.6, "lamp")
-            for i in range(6):  # pots drying in a row, and a heap of clay
+            end = n * (R + 0.6) + 0.6  # past the kilns: pots drying in rows; a heap of clay at the other end
+            for i in range(5):
                 for j in range(2):
-                    px_, py_ = x + ux * (i - 2.5) * 0.6 + dx * (2.0 + j * 0.6), y + uy * (i - 2.5) * 0.6 + dy * (2.0 + j * 0.6)
+                    px_ = x + ux * (end + i * 0.55) + dx * (j - 0.5) * 0.6
+                    py_ = y + uy * (end + i * 0.55) + dy * (j - 0.5) * 0.6
                     cyl(0.22, 0.45, (px_, py_, 0.23), rnd.choice((clay, clay_dark)), 12)
                     cyl(0.12, 0.02, (px_, py_, 0.46), coal, 10)
-            blob(0.9, (x - ux * span * 0.4 + dx * 2.0, y - uy * span * 0.4 + dy * 2.0, 0.0), clay_dark, 0.45)
+            blob(0.9, (x - ux * (end + 0.6), y - uy * (end + 0.6), 0.0), clay_dark, 0.45)
         elif bk == "stables":
             kit["hay"][0](x, y, 0)
             kit["trough"][0](x + ux * span * 0.3, y + uy * span * 0.3, math.degrees(along))
