@@ -45,6 +45,7 @@ def _bootstrap() -> None:
     if store.db != settings.terminusdb_db:  # a wizard-made campaign: only keep its schema current
         log.info("Active campaign: %s", store.db)
         _warm_parchment(store)
+        _world_blocks()
         return
     if settings.seed_on_startup and (created or not store.all_documents("main", doc_type="Character")):
         result = seed(store)
@@ -57,6 +58,19 @@ def _bootstrap() -> None:
         except Exception:  # noqa: BLE001 - the dashboard still works without a map
             log.exception("Sample atlas import failed")
     _warm_parchment(store)
+    _world_blocks()
+
+
+def _world_blocks() -> None:
+    """Carry on detailing every world's blocks (#128): every atlas on disk, so every user's worlds, not only the
+    active campaign's. A world whose coarse world round it isn't made yet starts once it is."""
+    try:
+        from atlas.blockrun import start_all
+        started = start_all()
+        if started:
+            log.info("Detailing the world in blocks: %s", ", ".join(started))
+    except Exception:  # noqa: BLE001 - the coarse world still shows
+        log.exception("Could not start building world blocks")
 
 
 def _warm_parchment(store) -> None:
