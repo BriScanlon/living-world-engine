@@ -1721,6 +1721,255 @@ def dress_trades(trades, kit, kinds, sk, lp):
                 place_m(lp, x + ux * s_ * span * 0.3, y + uy * s_ * span * 0.3, z=0.02)
 
 
+def gable(cx, cy, z, length, span, rise, ang, mat):
+    """A gabled roof alone (no walls), eaves at ``z``, its ridge along ``ang``: a keep's lead roofs in their recess."""
+    hl, hs = length / 2, span / 2
+
+    def make(bm):
+        p = [(-hl, -hs, 0), (hl, -hs, 0), (hl, hs, 0), (-hl, hs, 0), (-hl, 0, rise), (hl, 0, rise)]
+        vs = [bm.verts.new(v) for v in p]
+        for f in [(0, 1, 5, 4), (3, 4, 5, 2), (0, 4, 3), (1, 2, 5), (0, 3, 2, 1)]:
+            bm.faces.new([vs[i] for i in f])
+    o = mesh_object("gable", make, (cx, cy, z), (0, 0, ang))
+    o.data.materials.append(mat)
+    return o
+
+
+def build_strongholds(items, variants):
+    """Strongholds whole on the map, each in its own frame: u along its long side, v out of its gate (turned to the
+    road, see prep.strongholds). A watchtower: a round stone tower, a beacon in its iron basket on the crenellated top,
+    a hatch, a timber stair up to the door, a lean-to and a paddock at its foot. A palisade fort: a ditch, a ring of
+    sharpened stakes with a fighting walk inside, timber towers at the corners and over the gate, a bridge over the
+    ditch; inside, trodden earth, a longhouse, a storehouse, a fire pit, a well. A tower keep: a square keep (corner
+    turrets, buttresses, twin lead roofs sunk behind the parapet, a forebuilding with its stair) at the back of a
+    walled bailey, a hall and stables against the curtain, a well. Seeded by the stronghold, not the window."""
+    if not items:
+        return
+    k = inside_kit()
+    stone = pbr("keep_stone", "stone_wall", 0, mult=0.8, tint=(0.9, 0.86, 0.8), grime=0.4)
+    walk = pbr("keep_walk", "flagstone", 0, mult=2.2, tint=(0.95, 0.9, 0.82), gain=1.2, grime=0.5)
+    cap = pbr("keep_merlon", "flagstone", 0, mult=4.0, tint=(0.8, 0.82, 0.86), gain=1.5, grime=0.1)
+    earth = pbr("bailey_earth", "dirt", 0, mult=1.0, tint=(0.62, 0.5, 0.38), grime=0.5)
+    planks = pbr("fort_planks", "planks", 0, mult=2.0, tint=(0.7, 0.55, 0.4), grime=0.4)
+    bark = pbr("stake_bark", "bark", 0, mult=1.5, tint=(0.8, 0.68, 0.55), grime=0.3)
+    mud = pbr("ditch_mud", "dirt", 0, mult=1.0, tint=(0.38, 0.3, 0.22), gain=0.7, grime=0.6, puddles=0.8)
+    wood = k["furniture"]
+    lead = pbr("lead_roof", "roof_slate", 0, tint=(0.72, 0.76, 0.8), gain=0.9, grime=0.3)
+    hay = colour("hay_heap", (0.75, 0.62, 0.32), 0.95)
+    stake = None
+    for it in items:
+        x, y, ang, kind = it["x"], it["y"], it["ang"], it["kind"]
+        rnd.seed(f"stronghold:{it['seed']}")
+        ux, uy = math.cos(ang), math.sin(ang)
+
+        def P(s_, t):
+            return x + ux * s_ - uy * t, y + uy * s_ + ux * t
+
+        def rect(s0, t0, s1, t1):  # a ring in the stronghold's frame
+            return [P(s0, t0), P(s1, t0), P(s1, t1), P(s0, t1)]
+
+        def logs(s_, t, n=5):  # a woodpile
+            for q in range(n):
+                box(1.6, 0.16, 0.16, (*P(s_ + rnd.uniform(-0.1, 0.1), t + (q % 3) * 0.17), 0.1 + (q // 3) * 0.16),
+                    wood, rot=ang + rnd.uniform(-0.06, 0.06))
+
+        if kind == "watchtower":
+            R, H = 3.4, 11.0
+            ground = []  # the ground trodden bare round its foot: ragged, worn furthest out towards the door
+            for q in range(36):
+                a_ = q * 2 * math.pi / 36
+                rr = 6.2 + rnd.uniform(-0.9, 0.9) + 1.2 * max(0.0, math.sin(a_))
+                ground.append(P(rr * math.cos(a_), rr * math.sin(a_)))
+            poly_mesh([ground], 0.012, earth, "tower_ground")
+            o = mesh_object("watchtower", lambda bm: bmesh.ops.create_cone(
+                bm, cap_ends=True, segments=32, radius1=R, radius2=R * 0.92, depth=H, calc_uvs=True), (x, y, H / 2))
+            o.data.materials.append(stone)
+            r_ = R * 0.92
+            cyl(r_ - 0.05, 0.1, (x, y, H + 0.05), walk, 32)
+            n = int(2 * math.pi * r_ / 1.15)
+            for q in range(n):
+                a = 2 * math.pi * q / n
+                box(0.6, 0.45, 0.75, (x + (r_ - 0.3) * math.cos(a), y + (r_ - 0.3) * math.sin(a), H + 0.45), cap,
+                    rot=a + math.pi / 2)
+            box(0.9, 0.9, 0.06, (*P(-1.1, -0.7), H + 0.13), planks, rot=ang)  # the hatch down
+            bx, by = P(0.7, 0.8)  # the beacon: an iron basket of coals on a stone footing
+            cyl(0.8, 0.35, (bx, by, H + 0.25), STEP, 16)
+            cyl(0.7, 0.5, (bx, by, H + 0.65), k["iron"], 16)
+            cyl(0.6, 0.03, (bx, by, H + 0.91), k["coals"], 16)
+            for _ in range(16):  # heaped with fresh wood and coal
+                a_, d_ = rnd.uniform(0, 2 * math.pi), 0.5 * math.sqrt(rnd.random())
+                blob(0.09, (bx + d_ * math.cos(a_), by + d_ * math.sin(a_), H + 0.95), k["coal"], 0.5, 8)
+            light_m(bx, by, H + 1.6, "lamp")
+            for q in range(10):  # the stair up the gate side to the door, a landing at the top
+                box(0.5, 1.1, 0.18, (*P(-4.3 + q * 0.45, R + 0.75), 0.3 + q * 0.34), planks, rot=ang)
+            box(1.4, 1.4, 0.2, (*P(0.6, R + 0.6), 3.7), planks, rot=ang)
+            for s_ in (-4.3, -1.0, 0.6):
+                cyl(0.12, 3.6, (*P(s_, R + 1.25), 1.8), wood, 8)
+            shed = rect(-R - 5.2, -2.2, -R - 0.6, 1.2)  # a lean-to for the watch's stores
+            house(shed, rnd.choice(variants["shingle"]), pbr("shed_planks", "planks", 0, mult=2.0,
+                                                               tint=(0.5, 0.42, 0.34), grime=0.6), STEP, plain=True)
+            logs(-R - 2.9, 1.8)
+            cyl(0.45, 0.9, (*P(-R - 0.9, 2.0), 0.45), wood, 14)  # the water butt
+            cyl(0.4, 0.02, (*P(-R - 0.9, 2.0), 0.91), k["water"], 14)
+            for q in range(14):  # the paddock's fence, off the far side
+                a, b_ = q / 14, (q + 1) / 14
+                pts = [(R + 2.0, -1.5), (R + 7.5, -1.5), (R + 7.5, -6.5), (R + 2.0, -6.5)]
+                side = int(a * 4)
+                (s0, t0), (s1, t1) = pts[side], pts[(side + 1) % 4]
+                f = (a * 4) % 1
+                px_, py_ = P(s0 + (s1 - s0) * f, t0 + (t1 - t0) * f)
+                cyl(0.1, 1.2, (px_, py_, 0.6), wood, 8)
+            for (s0, t0), (s1, t1) in [((R + 2.0, -1.5), (R + 7.5, -1.5)), ((R + 7.5, -1.5), (R + 7.5, -6.5)),
+                                       ((R + 7.5, -6.5), (R + 2.0, -6.5))]:
+                (ax, ay), (bx_, by_) = P(s0, t0), P(s1, t1)
+                box(math.dist((ax, ay), (bx_, by_)), 0.08, 0.1, ((ax + bx_) / 2, (ay + by_) / 2, 1.0), wood,
+                    rot=math.atan2(by_ - ay, bx_ - ax))
+            blob(0.9, (*P(R + 4.5, -4.5), 0.2), hay, 0.45)
+
+        elif kind == "fort":
+            pw, ph = 15.0, 12.0  # the palisade's half sides
+            gate = 1.9
+            ring_o = rect(-pw - 3.4, -ph - 3.4, pw + 3.4, ph + 3.4)
+            ring_i = rect(-pw - 1.0, -ph - 1.0, pw + 1.0, ph + 1.0)
+            poly_mesh([ring_o, ring_i[::-1]], 0.012, mud, "ditch")  # the ditch, a muddy band round it all
+            if not COND["dust"]:  # standing water down its middle, where it rains
+                poly_mesh([rect(-pw - 2.6, -ph - 2.6, pw + 2.6, ph + 2.6), rect(-pw - 1.8, -ph - 1.8, pw + 1.8, ph + 1.8)[::-1]],
+                          0.016, colour("ditch_water", (0.05, 0.07, 0.06), 0.15), "ditch_water")
+            poly_mesh([rect(-pw, -ph, pw, ph)], 0.015, earth, "fort_yard")  # inside: earth trodden bare
+            if stake is None:  # one stake, its point cut pale, copied all round: from above a row of pale dots
+                st = [cyl(0.21, 3.4, (0, 0, 1.7), bark, 10), mesh_object("tip", lambda bm: bmesh.ops.create_cone(
+                    bm, cap_ends=True, segments=10, radius1=0.21, radius2=0.0, depth=0.55, calc_uvs=True), (0, 0, 3.67))]
+                st[1].data.materials.append(colour("stake_tip", (0.66, 0.52, 0.36), 0.8))
+                stake = template(st, "stake")
+            for (s0, t0), (s1, t1) in [((-pw, -ph), (pw, -ph)), ((pw, -ph), (pw, ph)), ((pw, ph), (-pw, ph)),
+                                       ((-pw, ph), (-pw, -ph))]:
+                n = int(math.dist((s0, t0), (s1, t1)) / 0.42)
+                for q in range(n + 1):
+                    f = q / n
+                    s_, t = s0 + (s1 - s0) * f, t0 + (t1 - t0) * f
+                    if t == ph and abs(s_) < gate:
+                        continue
+                    o = place_m(stake, *P(s_, t), rot=rnd.uniform(0, 360), z=0.0)
+                    o.scale = (1.0, 1.0, rnd.uniform(0.9, 1.06))
+            # the fighting walk along the inside, on posts; broken at the gate
+            # (narrow, and set in from the stakes, so they show beside it from above)
+            for s0, t0, s1, t1 in [(-pw + 1.1, -ph + 1.1, pw - 1.1, -ph + 1.1), (-pw + 1.1, ph - 1.1, -gate, ph - 1.1),
+                                   (gate, ph - 1.1, pw - 1.1, ph - 1.1)]:
+                box(s1 - s0, 0.9, 0.12, (*P((s0 + s1) / 2, t0), 2.3), planks, rot=ang)
+            for s_ in (-pw + 1.1, pw - 1.1):
+                box(0.9, 2 * ph - 2.2, 0.12, (*P(s_, 0.0), 2.3), planks, rot=ang)
+            for sx in (-1, 1):  # towers at the corners: a plank platform on four posts, a breastwork of stakes
+                for sy in (-1, 1):
+                    cx_, cy_ = P(sx * (pw - 0.6), sy * (ph - 0.6))
+                    for dx_ in (-1.7, 1.7):
+                        for dy_ in (-1.7, 1.7):
+                            cyl(0.2, 5.0, (*P(sx * (pw - 0.6) + dx_, sy * (ph - 0.6) + dy_), 2.5), bark, 8)
+                    box(4.0, 4.0, 0.2, (cx_, cy_, 5.0), planks, rot=ang)
+                    if rnd.random() < 0.5:  # some roofed against arrows and rain
+                        o = mesh_object("tower_roof", lambda bm: bmesh.ops.create_cone(
+                            bm, cap_ends=True, segments=4, radius1=3.3, radius2=0.0, depth=2.0, calc_uvs=True),
+                            (cx_, cy_, 7.3), (0, 0, ang + math.pi / 4))
+                        o.data.materials.append(rnd.choice(variants["shingle"]))
+                    for q in range(24):
+                        a_ = q / 24 * 4
+                        e = int(a_)
+                        f = a_ - e
+                        corners = [(-1.9, -1.9), (1.9, -1.9), (1.9, 1.9), (-1.9, 1.9)]
+                        (s0, t0), (s1, t1) = corners[e], corners[(e + 1) % 4]
+                        o = place_m(stake, *P(sx * (pw - 0.6) + s0 + (s1 - s0) * f, sy * (ph - 0.6) + t0 + (t1 - t0) * f),
+                                    rot=rnd.uniform(0, 360), z=5.0)
+                        o.scale = (0.8, 0.8, 0.4)
+            gx, gy = P(0.0, ph)  # the gate: a fighting platform over it on four posts, the leaves swung open
+            for dx_ in (-gate - 0.3, gate + 0.3):
+                for dy_ in (-0.9, 0.9):
+                    cyl(0.24, 4.8, (*P(dx_, ph + dy_), 2.4), bark, 8)
+            box(2 * gate + 1.6, 2.6, 0.2, (gx, gy, 4.6), planks, rot=ang)
+            for dy_ in (-1.2, 1.2):
+                for q in range(13):
+                    o = place_m(stake, *P(-gate - 0.7 + q * (2 * gate + 1.4) / 12, ph + dy_), rot=rnd.uniform(0, 360),
+                                z=4.6)
+                    o.scale = (0.8, 0.8, 0.4)
+            for sd in (-1, 1):
+                hx, hy = P(sd * (gate - 0.8), ph - 0.9)
+                box(1.7, 0.14, 2.8, (hx, hy, 1.4), planks, rot=ang + sd * math.radians(75))
+            box(2 * gate + 0.6, 4.2, 0.15, (*P(0.0, ph + 2.3), 0.22), planks, rot=ang)  # the bridge over the ditch
+            # inside: the longhouse along the back, a storehouse, the fire pit, the well, wood, a rack of spears
+            house(rect(-7.0, -ph + 1.8, 7.0, -ph + 7.4), rnd.choice(variants["thatch"]),
+                  pbr("fort_hall", "planks", 0, mult=2.0, tint=(0.55, 0.42, 0.3), grime=0.5), STEP)
+            house(rect(-pw + 1.8, 1.0, -pw + 6.4, ph - 2.4), rnd.choice(variants["shingle"]),
+                  pbr("fort_store", "planks", 0, mult=2.0, tint=(0.5, 0.42, 0.34), grime=0.6), STEP, plain=True)
+            fx, fy = P(3.5, 3.0)
+            for q in range(10):  # the fire pit: a ring of stones round the embers
+                a_ = q * 2 * math.pi / 10
+                blob(0.28, (fx + 0.95 * math.cos(a_), fy + 0.95 * math.sin(a_), 0.1), STEP, 0.6, 8)
+            cyl(0.7, 0.03, (fx, fy, 0.04), k["coals"], 16)
+            light_m(fx, fy, 1.2, "lamp")
+            for q in range(4):  # logs round it to sit on
+                a_ = q * math.pi / 2 + rnd.uniform(-0.3, 0.3)
+                box(1.5, 0.35, 0.35, (fx + 2.2 * math.cos(a_), fy + 2.2 * math.sin(a_), 0.18), bark,
+                    rot=a_ + math.pi / 2)
+            place_m(template(well(), "fort_well"), *P(pw - 4.0, -ph + 4.5), z=0.02)
+            logs(pw - 3.0, 4.0, 8)
+            logs(pw - 3.0, 5.2, 6)
+            rx, ry = P(-2.5, ph - 3.0)
+            box(2.4, 0.2, 0.2, (rx, ry, 1.2), wood, rot=ang)
+            for q in range(7):
+                box(0.06, 0.06, 2.6, (*P(-3.5 + q * 0.33, ph - 3.0), 1.3), k["iron"], rot=ang)
+            blob(1.0, (*P(pw - 3.5, ph - 4.0), 0.2), hay, 0.45)
+
+        elif kind == "keep":
+            bw, bh = 19.5, 14.5  # the curtain wall's outer half sides
+            wt, gate = 2.4, 2.2
+            inner_s, inner_t = bw - wt, bh - wt
+            walls = [[rect(-bw, -bh, bw, -inner_t)], [rect(-bw, -inner_t, -inner_s, inner_t)],
+                     [rect(inner_s, -inner_t, bw, inner_t)], [rect(-bw, inner_t, -gate, bh)],
+                     [rect(gate, inner_t, bw, bh)]]
+            towers = [[*P(sx * (bw - 0.6), sy * (bh - 0.6)), 3.0] for sx in (-1, 1) for sy in (-1, 1)]
+            towers += [[*P(sd * (gate + 1.6), bh - 0.4), 2.5] for sd in (-1, 1)]
+            gx, gy = P(0.0, bh - wt / 2)
+            build_walls(walls, towers, [[gx, gy, wt, ang, 2 * gate + 2.0]])
+            # the keep at the back of the bailey, off to one side
+            ks, kt, kh = -5.0, -3.6, 6.5
+            H = 15.0
+            kx, ky = P(ks, kt)
+            o = box(2 * kh, 2 * kh, H, (kx, ky, H / 2), stone, rot=ang)
+            o.modifiers["bevel"].width = 0.05
+            box(2 * kh - 0.2, 2 * kh - 0.2, 0.06, (kx, ky, H + 0.03), walk, rot=ang)
+            box(2 * kh - 3.2, 2 * kh - 3.2, 0.4, (kx, ky, H - 0.1), k["top"], rot=ang)  # the recess the roofs sit in
+            for sd in (-1, 1):  # two lead roofs side by side, ridges along u
+                gable(*P(ks, kt + sd * (kh - 1.6) / 2), H - 0.1, 2 * kh - 3.4, kh - 1.7, 1.5, ang, lead)
+            merlons(rect(ks - kh, kt - kh, ks + kh, kt + kh), H, cap)
+            for sx in (-1, 1):  # corner turrets standing above the parapet, crenellated
+                for sy in (-1, 1):
+                    tx_, ty_ = P(ks + sx * (kh - 1.2), kt + sy * (kh - 1.2))
+                    box(3.2, 3.2, H + 2.6, (tx_, ty_, (H + 2.6) / 2), stone, rot=ang)
+                    box(2.9, 2.9, 0.06, (tx_, ty_, H + 2.63), walk, rot=ang)
+                    merlons(rect(ks + sx * (kh - 1.2) - 1.6, kt + sy * (kh - 1.2) - 1.6,
+                                 ks + sx * (kh - 1.2) + 1.6, kt + sy * (kh - 1.2) + 1.6), H + 2.6, cap, skip=2.0,
+                            pitch=1.05)
+            for s_, t, w_, d_ in [(ks, kt - kh, 2.0, 0.6), (ks, kt + kh, 2.0, 0.6), (ks - kh, kt, 0.6, 2.0),
+                                  (ks + kh, kt, 0.6, 2.0)]:  # a flat buttress down the middle of each face
+                box(w_, d_, H - 0.5, (*P(s_, t), (H - 0.5) / 2), stone, rot=ang)
+            fs, ft = ks + 2.6, kt + kh + 2.4  # the forebuilding on the bailey side, its stair up along the keep
+            box(5.4, 4.8, 9.0, (*P(fs, ft), 4.5), stone, rot=ang)
+            box(5.2, 4.6, 0.06, (*P(fs, ft), 9.03), walk, rot=ang)
+            merlons(rect(fs - 2.7, ft - 2.4, fs + 2.7, ft + 2.4), 9.0, cap, skip=2.0)
+            for q in range(12):
+                box(0.42, 1.6, 0.3, (*P(fs + 3.1 + q * 0.42, ft + 0.6), 3.4 - q * 0.28), STEP, rot=ang)
+            poly_mesh([rect(-1.6, kt + kh + 4.6, 1.6, inner_t + 0.2)], 0.014, earth, "bailey_path")  # gate to stair
+            poly_mesh([rect(fs + 2.4, ft - 0.4, fs + 9.0, ft + 3.6)], 0.013, earth, "bailey_yard")
+            # the hall against the far wall, the stables against the gate wall, a well, hay, a cart's worth of wood
+            house(rect(4.0, -inner_t + 0.4, inner_s - 0.4, -inner_t + 7.4), rnd.choice(variants["slate"]),
+                  pbr("bailey_hall", "stone_wall", 0, mult=0.8, tint=(0.85, 0.8, 0.74), grime=0.4), STEP)
+            house(rect(5.5, inner_t - 3.6, inner_s - 0.6, inner_t - 0.2), rnd.choice(variants["shingle"]),
+                  pbr("bailey_stable", "planks", 0, mult=2.0, tint=(0.5, 0.42, 0.34), grime=0.6), STEP, plain=True)
+            place_m(template(well(), "keep_well"), *P(-inner_s + 3.0, inner_t - 3.5), z=0.02)
+            blob(1.0, (*P(4.0, inner_t - 2.0), 0.2), hay, 0.45)
+            logs(-inner_s + 2.5, -inner_t + 1.0, 8)
+            cyl(0.5, 0.7, (*P(3.0, 1.5), 0.35), wood, 14)  # a trough by the stables
+            light_m(*P(0.0, inner_t - 1.0), 2.5, "lamp")
+
+
 def pavilion(variant):
     """A square market tent: a striped four-sided canopy peaked on a centre pole, valances round its edge."""
     canvas = stripes(f"tent_{variant}", *STRIPES[variant], width=0.35)
@@ -2423,6 +2672,7 @@ def build_plan():
                 continue
             box(0.7, 0.18, 0.9, (gx, gy, 0.45), grave, rot=rnd.uniform(-0.15, 0.15))
     # house fronts and yards, dressed by context as the references heap them: against walls, in clusters
+    build_strongholds(WINDOW.get("strongholds", []), variants)
     kit = clutter_kit(kinds, baskets, sk)
     dress_trades(trades, kit, kinds, sk, lp)
     village = WINDOW.get("kind") == "village"

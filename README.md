@@ -258,6 +258,14 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     church, with a churchyard of graves round it; a tower mill; the smithy, inn, tavern, guildhall, bathhouse, brewery
     and granary cut open, roofless, to show their insides; a tannery's dye vats, a potter's kilns) and names them on
     the map with small parchment tags.
+  * **Strongholds** (`atlas.local.strongholds_near`): a place named a watchtower, keep (castle, citadel...) or fort
+    (stockade, outpost...) is built whole on its battle map, and on the maps next door where it reaches onto them; a
+    new map made under such a name builds one too. Open country with no road through can then be mapped. The worker
+    sites it clear of the road with its gate turned to it and a track out (`prep.strongholds`): a round watchtower
+    with a beacon on its crenellated top, a stair to its door, a lean-to and a paddock; a square keep with corner
+    turrets, twin lead roofs and a forebuilding at the back of a walled bailey, a hall and stables in it; a palisade
+    of sharpened stakes inside a ditch, timber towers at its corners and over its gate, a longhouse, a storehouse and a
+    fire pit inside.
   * **Settlement sizes** (`backend/atlas/settlements.py`, the Dungeon Master's Guide's): hamlet 20-60, village
     61-200, town 201-5,000, city 5,001-25,000, capital 25,001-60,000. A generated world's realm capitals get capital
     sizes, its province seats city sizes and its other towns town sizes (the better the land, the bigger; most towns

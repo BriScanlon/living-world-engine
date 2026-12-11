@@ -412,3 +412,39 @@ def test_labels_name_trade_buildings_where_they_stand():
     assert inked(560, 140)                 # the smithy: (10 + 20) m x 21 px/m - 70 px, (10 - 0) m x 21 - 70
     assert not inked(140, 140)             # the house
     assert inked(350, 140) and not inked(440, 140)  # one tag for the church, on its first part
+
+
+@pytest.mark.parametrize("kind", sorted(prep.STRONGHOLDS))
+def test_a_stronghold_is_sited_clear_of_the_road_facing_it(tmp_path, kind):
+    """A watchtower, keep or fort marked on the road is moved off it, its gate turned to the road, a track out to it;
+    no tree or house stands on its ground; a map next door sites it in the same place."""
+    import shapely.ops
+    from shapely.geometry import LineString, Point, Polygon
+    lon0, lat0 = 10.0, 45.0
+    k = 111320 * math.cos(math.radians(lat0))
+    ll = lambda x, y: [lon0 + x / k, lat0 + y / 110574]  # noqa: E731
+    feats = [{"type": "Feature", "properties": {"layer": "roads", "width": 4.5},
+              "geometry": {"type": "LineString", "coordinates": [ll(-150, -3), ll(150, 3)]}},
+             {"type": "Feature", "properties": {"layer": "landmarks", "kind": kind, "seed": "Location/x"},
+              "geometry": {"type": "Point", "coordinates": ll(0, 0)}},
+             {"type": "Feature", "properties": {"layer": "buildings"},
+              "geometry": {"type": "Polygon", "coordinates": [[ll(-4, 14), ll(4, 14), ll(4, 20), ll(-4, 20), ll(-4, 14)]]}}]
+    feats += [{"type": "Feature", "properties": {"layer": "trees"}, "geometry": {"type": "Point", "coordinates": ll(x, y)}}
+              for x in range(-60, 61, 7) for y in range(-40, 41, 7)]
+    p = tmp_path / "wild.json"
+    p.write_text(json.dumps({"type": "FeatureCollection", "properties": {"anchor": [lon0, lat0]}, "features": feats}))
+    a = prep.prepare(str(p), str(tmp_path / "a.json"), at=f"lonlat:{lon0},{lat0}")
+    b = prep.prepare(str(p), str(tmp_path / "b.json"), at=f"lonlat:{lon0 + 12 / k},{lat0 + 5 / 110574}")
+    (s,), (s2,) = a["strongholds"], b["strongholds"]
+    assert s["kind"] == kind and s["seed"] == "Location/x"
+    ground = prep.stronghold_ground(s["x"], s["y"], s["ang"], kind)
+    road = LineString([(-150, -3), (150, 3)]).buffer(2.25)
+    assert not ground.intersects(road)  # moved off the road
+    vx, vy = -math.sin(s["ang"]), math.cos(s["ang"])  # the gate side looks at the road
+    near = shapely.ops.nearest_points(Point(s["x"], s["y"]), road)[1]
+    assert (near.x - s["x"]) * vx + (near.y - s["y"]) * vy > 0.9 * Point(s["x"], s["y"]).distance(near)
+    assert not any(ground.contains(Point(t[:2])) for t in a["trees"])
+    assert not any(Polygon(r[0]).intersects(ground) for r in a["houses"])
+    assert any(Polygon(r[0]).distance(ground) < 1 and Polygon(r[0]).intersects(road.buffer(1)) for r in a["roads"])
+    ca, cb = a["centre"], b["centre"]
+    assert (s["x"] + ca[0], s["y"] + ca[1], s["ang"]) == pytest.approx((s2["x"] + cb[0], s2["y"] + cb[1], s2["ang"]))
