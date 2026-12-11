@@ -231,7 +231,8 @@ a plan there and `client.battlemap_health()["ok"]`) -> `local.render_here` (the 
 `POST /api/battlemaps` (plan written to `uploads/*.battlemap.json`, not the job row) -> job kind `battlemap`
 (`pipeline/battlemaps.py`: POST/poll/GET the worker at `BATTLEMAP_URL`, `register_asset(source="battlemap")`,
 `db.set_view` scale at the worker's `px_per_square`, 70) -> `session.collect` links it like a painting. The worker
-runs one job at a time: `prep.prepare` (`at` = feature, `X,Y` m, or `lonlat:`), Blender subprocess, `grade`,
+runs jobs in two lanes (render: prep + Blender; paint: paint + furnish; one lane when ComfyUI is local or
+`BATTLEMAP_LANES=1`), each one job at a time: `prep.prepare` (`at` = feature, `X,Y` m, or `lonlat:`), Blender subprocess, `grade`,
 `paint.paint` only if `paint.reachable(COMFY_URL)` (else `painted: false`), `furnish` if titled. No grid is ever
 drawn (the table draws its own). Condition words live in `condition.WORDS`, read only from DM-written text (the
 town's description, a non-spot place's, the request's: a spot's generated brief says "these wilds");
