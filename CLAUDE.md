@@ -185,7 +185,7 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `symbols.BLOCKS_FROM`, `symbols._block_spots` scatters them per `BLOCK_PX` block of the map (seeded by cell and block),
   only for blocks in the frame (zoom 13 went from 2.9 s to 0.7 s a tile). From `PLANS_FROM` (12) a town with a plan on
   the globe (`towns/*.geojson`) gets clear ground (`avoid_shapes`) and no symbol; `townmap.place_on_globe` drops the
-  cached tiles round it (`forget_plan_tiles`). Parchment `VERSION` v13, `MAX_ZOOM` 15.
+  cached tiles round it (`forget_plan_tiles`). Parchment `VERSION` v14, `MAX_ZOOM` 15. The world round a region keeps out of its map frame (`region_frame`, from `source.full.json`) and a `HARD_RING_KM` off its coast, is `SEA_SHARE` 0.70 sea, and carries `outer.VERSION`: an older one is made again (`made()`).
 - **The rest of the world** (#74, `atlas/outer.py`): `generate_world` runs `sample_world.generate` (Voronoi) as a
   planet-sized region (`PLANET_KM` 360 x 160 deg, `CELL_KM` 100, `centre` = the region's longitude, `syllables` =
   `outer.SYLLABLES`, `province_km2`, `town_spacing_km`, `river_threshold` `RIVER_CELLS`, `edge_falloff` 0,

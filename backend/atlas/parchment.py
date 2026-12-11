@@ -48,7 +48,7 @@ TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the gl
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
 PLANS_FROM = 12  # a town with its plan on the globe (atlas/townmap.py) from this tile zoom: no woods on its streets,
 PLAN_CLEAR_M = 120  # nor this far round them, and no town symbol (the globe draws its plan from zoom 11)
-VERSION = "v13"  # bump when the drawing changes: older cached tiles are left behind
+VERSION = "v14"  # bump when the drawing changes: older cached tiles are left behind
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)

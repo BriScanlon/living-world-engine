@@ -91,7 +91,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
              adjust_heights: Any = None, syllables: list[list[str]] | None = None,
              province_km2: float = PROVINCE_KM2, town_spacing_km: float = TOWN_SPACING_KM,
              river_threshold: float | None = None, edge_falloff: float | None = None,
-             noise_scale: float = 1.0) -> dict[str, Any]:
+             noise_scale: float = 1.0, sea_share: float | None = None) -> dict[str, Any]:
     """A world in Azgaar Full JSON shape.
 
     Planet mode (default): the hex grid spans most of an Earth-sized planet (the demo and the tests).
@@ -109,7 +109,8 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     ``town_spacing_km`` coarsen it (a low-detail world), and ``river_threshold`` (cells of flux) sets how big a stream
     must be to be a river (by default it grows with the land); ``edge_falloff`` how much the land sinks toward the map's
     edges (a planet has none: its edges are the poles); ``noise_scale`` how much finer the terrain's noise is than the
-    map's size suggests (see ``worldgen.terrain.heightmap``). Leaving them out changes nothing."""
+    map's size suggests (see ``worldgen.terrain.heightmap``); ``sea_share`` how much of the map is sea (else the land
+    shape's own). Leaving them out changes nothing."""
     rng = random.Random(seed)
     nm = (lambda r, c, parts=None: _name(r, c, parts, syllables)) if syllables else _name
     region = region_km is not None
@@ -119,7 +120,8 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         height = int(round(width * hkm / wkm))
         km_px = wkm / width
         radius = cell_km / (math.sqrt(3) * km_px)
-    n_blobs, blob_r, sea_share = LAND_SHAPES.get(land, LAND_SHAPES["continents"])
+    n_blobs, blob_r, shape_sea = LAND_SHAPES.get(land, LAND_SHAPES["continents"])
+    sea_share = shape_sea if sea_share is None else sea_share
     culture_list = (culture_names or CULTURE_NAMES)[:max(1, n_cultures)]
     while len(culture_list) < n_cultures:
         culture_list = culture_list + [nm(rng, len(culture_list), 2) + "i"]
