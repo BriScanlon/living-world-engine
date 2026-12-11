@@ -42,6 +42,7 @@ def small(tmp_path_factory):
     folder.mkdir(parents=True, exist_ok=True)
     for name, fc in layers.items():
         (folder / f"{name}.geojson").write_text(json.dumps(fc), encoding="utf-8")
+    (folder / "source.full.json").write_text(json.dumps(raw), encoding="utf-8")  # the region's own map frame
     meta = outer.ensure(folder, "outer-test", wait=True)
     yield {"folder": folder, "layers": layers, "meta": meta, "raw": raw}
     mp.undo()
@@ -163,3 +164,28 @@ def test_a_lake_cut_by_the_frame_is_still_a_lake(tmp_path, monkeypatch):
     assert np.abs(a.astype(int) - b.astype(int)).max() <= 3
     party_map._split.cache_clear()
     get_settings.cache_clear()
+
+
+def test_the_world_round_keeps_out_of_the_regions_map_and_is_mostly_sea(small):
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    d = small["meta"]["dir"]
+    land = unary_union([shape(f["geometry"]) for f in json.loads((d / "land.geojson").read_text())["features"]])
+    w, s, e, n = outer.region_frame(small["folder"])
+    assert (w, s, e, n) == tuple(small["raw"]["mapCoordinates"][k] for k in ("lonW", "latS", "lonE", "latN"))
+    assert not land.intersects(box(w, s, e, n))  # the region's whole map is the region's
+    lon0, lat0 = small["raw"]["mapCoordinates"]["lonW"], 0  # the shrunk planet: PLANET_KM round the region
+    km2 = lambda g: sum(p.area * 111.32 ** 2 * math.cos(math.radians(p.centroid.y))  # noqa: E731
+                        for p in getattr(g, "geoms", [g]))
+    planet_km2 = outer.PLANET_KM[0] * outer.PLANET_KM[1]
+    assert km2(land) / planet_km2 < 0.42  # was about half land; Earth is under a third
+    assert json.loads((d / "meta.json").read_text())["version"] == outer.VERSION
+
+
+def test_an_older_world_round_is_made_again(small, monkeypatch):
+    folder = small["folder"]
+    assert outer.made(folder) and outer.ready(folder)
+    monkeypatch.setattr(outer, "VERSION", outer.VERSION + 1)
+    assert not outer.made(folder) and outer.ready(folder) is None  # stale: not drawn from, tiles not kept
+    from config import get_settings
+    assert outer.pending(folder) == get_settings().atlas_outer_world

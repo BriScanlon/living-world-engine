@@ -7,9 +7,11 @@ realms, towns, ports and roads), only coarser: cells of ``CELL_KM`` instead of ~
 apart. ``AzgaarWorld.layers`` then gives it the same layers and the same fractal coast detail (#62), so on the globe
 and on parchment it reads as one map with the region, just drawn with a broader brush.
 
-Round the region the generator's heights are reshaped before water and climate run (``Carve``): the sea is kept open
-off the region's coast (ragged, so it reads as a coast, not a moat), opened to the ocean on some sides, and land is
-raised across the water on others until enough of it is there for the region to have neighbours. The map is centred
+Round the region the generator's heights are reshaped before water and climate run (``Carve``): the region's whole
+map frame is sea (the region draws it; the world round it never reaches in), the sea is kept open off the region's
+coast (ragged, so it reads as a coast, not a moat, but never narrower than ``HARD_RING_KM``), opened to the ocean on
+some sides, and land is raised across the water on others until enough of it is there for the region to have
+neighbours. About ``SEA_SHARE`` of the planet is sea, as on Earth. The map is centred
 on the region's longitude, so its seam (the map's edge, where every generated map ends in sea) is on the far side of
 the planet.
 
@@ -53,6 +55,10 @@ SIMPLIFY_DEG = 0.02  # ~2 km: far finer than the cells, far lighter than the reg
 COAST_POINTS = 120_000  # fractal coast detail for the whole planet (the region alone gets up to 400k)
 N_STATES, N_CULTURES = 24, 8
 RING_KM = 900.0  # open sea kept off the region's coast (ragged)
+HARD_RING_KM = 500.0  # ... and never less than this, whatever the ragged edge does
+FRAME_MARGIN_DEG = 1.0  # sea this far beyond the region's own map frame too
+SEA_SHARE = 0.70  # of the planet's cells (the generator's "continents" is 0.60: half the planet came out land)
+VERSION = 2  # of what ``build`` makes: an older world round a region is made again
 NEIGHBOURS_KM = (1600.0, 750.0)  # land raised across the water: (distance, width)
 OPEN_KM = 2600.0  # how far the open ocean reaches out on the open sides
 NEAR_LAND_SHARE = 0.15  # of the band beyond the region's sea that is land, at least
@@ -79,9 +85,10 @@ def _xyz(lon, lat):
 class Carve:
     """Reshapes the generated heights round the region: its sea, its open sides, its neighbours."""
 
-    def __init__(self, seed: int, region_land):
+    def __init__(self, seed: int, region_land, frame: tuple[float, float, float, float] | None = None):
         import shapely
         self.seed = seed
+        self.frame = frame  # the region's map (lon W, lat S, lon E, lat N): it is all the region's
         self.region = region_land.simplify(0.1)
         shapely.prepare(self.region)
         self.box = tuple(self.region.bounds)
@@ -90,8 +97,8 @@ class Carve:
         self.coast = pts[:: max(1, len(pts) // 900)]  # the region's coast, sampled
         self.raised = 0.0
 
-    def ring_km(self, lon, lat) -> np.ndarray:
-        """Distance (km, roughly) from the region's coast (0 on its land), ragged by noise."""
+    def ring_km(self, lon, lat, ragged: bool = True) -> np.ndarray:
+        """Distance (km, roughly) from the region's coast (0 on its land), ragged by noise (unless not ``ragged``)."""
         import shapely
         x0, y0, x1, y1 = self.box
         lon, lat = np.asarray(lon, dtype=float).ravel(), np.asarray(lat, dtype=float).ravel()
@@ -109,6 +116,8 @@ class Carve:
             d[ix] = np.sqrt((ex * ex + ey * ey).min(axis=1))
         if len(close):
             d[close[shapely.contains_xy(self.region, dl[close], lat[close])]] = 0.0
+        if not ragged:
+            return d
         x, y, z = _xyz(lon, lat)
         wobble = (carto.value_noise3(x, y, z, self.seed + 5, ((1300, 0.5), (450, 0.32), (150, 0.18))) - 0.5) * 2 * 450
         return d + np.where(d > 0, wobble, 0)
@@ -120,6 +129,14 @@ class Carve:
         x, y, z = _xyz(lon, lat)
         sides = carto.value_noise3(x, y, z, self.seed + 7, ((2400, 1.0),))
         sea = np.clip(1 - d / RING_KM, 0, 1) ** 1.3  # the region's own sea
+        sea = np.where(self.ring_km(lon, lat, ragged=False) < HARD_RING_KM, 1.0, sea)
+        if self.frame is not None:
+            w, s, e, n = self.frame
+            lon_, lat_ = np.asarray(lon, dtype=float).ravel(), np.asarray(lat, dtype=float).ravel()
+            cx = (w + e) / 2
+            dl = (lon_ - cx + 180) % 360 - 180 + cx
+            m = FRAME_MARGIN_DEG
+            sea = np.where((dl > w - m) & (dl < e + m) & (lat_ > s - m) & (lat_ < n + m), 1.0, sea)
         sea = np.maximum(sea, 0.55 * np.clip((0.5 - sides) * 4, 0, 1) * np.exp(-(d / OPEN_KM) ** 2))  # open sides
         h = h * (1 - sea) + 6 * sea
         some = 0.35 + 0.65 * np.clip((sides - 0.5) * 4, 0, 1)  # neighbours, mostly on the other sides
@@ -150,8 +167,10 @@ def region_land(land_geojson: dict[str, Any]):
     return unary_union(geoms) if geoms else None
 
 
-def generate_world(land_geojson: dict[str, Any], slug: str) -> tuple[dict[str, Any], Carve] | None:
-    """The generator's raw world round a region (Azgaar Full JSON shape), or None for a map that is a planet."""
+def generate_world(land_geojson: dict[str, Any], slug: str,
+                   frame: tuple[float, float, float, float] | None = None) -> tuple[dict[str, Any], Carve] | None:
+    """The generator's raw world round a region (Azgaar Full JSON shape), or None for a map that is a planet.
+    ``frame``: the region's own map (lon W, lat S, lon E, lat N), kept sea."""
     from atlas.sample_world import generate
     land = region_land(land_geojson)
     if land is None or land.is_empty:
@@ -160,13 +179,13 @@ def generate_world(land_geojson: dict[str, Any], slug: str) -> tuple[dict[str, A
     if x1 - x0 > SKIP_SPAN_DEG or y1 - y0 > SKIP_SPAN_DEG * 0.6:
         return None
     seed = carto.seed_of("outer", slug)
-    carve = Carve(seed, land)
+    carve = Carve(seed, land, frame)
     rng = random.Random(seed)
     raw = generate(seed % (2 ** 31), name="The Wider World", region_km=PLANET_KM, cell_km=CELL_KM, mesh="voronoi",
                    centre=((x0 + x1) / 2, 0.0), adjust_heights=carve, syllables=SYLLABLES, land="continents",
                    n_states=N_STATES, n_cultures=N_CULTURES, culture_names=_foreign_names(rng, N_CULTURES),
                    max_towns=MAX_TOWNS, province_km2=PROVINCE_KM2, town_spacing_km=TOWN_SPACING_KM,
-                   river_threshold=RIVER_CELLS, edge_falloff=0.0, noise_scale=NOISE_SCALE)
+                   river_threshold=RIVER_CELLS, edge_falloff=0.0, noise_scale=NOISE_SCALE, sea_share=SEA_SHARE)
     return raw, carve
 
 
@@ -257,12 +276,12 @@ def build(folder: Path, slug: str) -> Path | None:
     land_file = folder / "land.geojson"
     if not land_file.exists():
         return None
-    made = generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug)
+    made = generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame(folder))
     tmp = folder / f"outer.{os.getpid()}.{threading.get_ident()}.part"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     if made is None:
-        (tmp / "meta.json").write_text(json.dumps({"none": "planet map"}), encoding="utf-8")
+        (tmp / "meta.json").write_text(json.dumps({"none": "planet map", "version": VERSION}), encoding="utf-8")
     else:
         raw, carve = made
         layers = AzgaarWorld(raw, f"{slug}-outer").layers(detail=True, extras=False, coast_points=COAST_POINTS)
@@ -285,11 +304,35 @@ def build(folder: Path, slug: str) -> Path | None:
         n_cells = len(layers["relief"]["features"])
         cell_km = math.sqrt(_km2(land) / max(1, n_cells)) if land is not None and n_cells else CELL_KM
         (tmp / "meta.json").write_text(json.dumps({"cell_km": round(cell_km, 2), "raised": carve.raised,
-                                                   "tiles": build_tiles(tmp)}), encoding="utf-8")
+                                                   "version": VERSION, "tiles": build_tiles(tmp)}), encoding="utf-8")
     out = outer_dir(folder)
     shutil.rmtree(out, ignore_errors=True)
     tmp.replace(out)
     return out
+
+
+def region_frame(folder: Path) -> tuple[float, float, float, float] | None:
+    """The region's own map (lon W, lat S, lon E, lat N) from its source file, if it has one."""
+    for name in ("source.full.json", "source.json"):
+        p = folder / name
+        if p.exists():
+            try:
+                mc = json.loads(p.read_text(encoding="utf-8")).get("mapCoordinates") or {}
+                return float(mc["lonW"]), float(mc["latS"]), float(mc["lonE"]), float(mc["latN"])
+            except (ValueError, KeyError, TypeError):
+                return None
+    return None
+
+
+def made(folder: Path) -> bool:
+    """Whether this folder's world round the region is built, and by the current ``VERSION``."""
+    p = outer_dir(folder) / "meta.json"
+    if not p.exists():
+        return False
+    try:
+        return json.loads(p.read_text(encoding="utf-8")).get("version", 1) >= VERSION
+    except ValueError:
+        return False
 
 
 _locks: dict[str, threading.Lock] = {}
@@ -299,7 +342,7 @@ _locks_guard = threading.Lock()
 def ensure(folder: Path, slug: str, *, wait: bool = True) -> dict[str, Any] | None:
     """The outer world's ``meta`` (with ``dir``) when it's ready; otherwise make it (``wait``) or start making it in
     the background and return None. None too for a planet map."""
-    if (outer_dir(folder) / "meta.json").exists():
+    if made(folder):
         return ready(folder)
     from config import get_settings
     if not get_settings().atlas_outer_world:
@@ -317,7 +360,7 @@ def ensure(folder: Path, slug: str, *, wait: bool = True) -> dict[str, Any] | No
             threading.Thread(target=run, name=f"outer-{slug}", daemon=True).start()
         return None
     with lock:
-        if not (outer_dir(folder) / "meta.json").exists():
+        if not made(folder):
             t0 = time.monotonic()
             build(folder, slug)
             log.info("The world round %s made in %.0f s", slug, time.monotonic() - t0)
@@ -328,14 +371,14 @@ def pending(folder: Path) -> bool:
     """Whether a world round this region is still to come (switched on, not made yet): tiles drawn now are
     provisional."""
     from config import get_settings
-    return get_settings().atlas_outer_world and not (outer_dir(folder) / "meta.json").exists()
+    return get_settings().atlas_outer_world and not made(folder)
 
 
 def ready(folder: Path) -> dict[str, Any] | None:
     """``meta`` (plus ``dir``) if the outer world is built and is a world (not the planet-map marker)."""
     p = outer_dir(folder) / "meta.json"
-    if not p.exists():
-        return None
+    if not made(folder):
+        return None  # not there, or an older one being made again: tiles drawn now aren't kept
     meta = json.loads(p.read_text(encoding="utf-8"))
     if meta.get("none"):
         return None
