@@ -794,6 +794,121 @@ def inside_kit():
     return _INSIDE
 
 
+# the open-air houses of show: a ring of roofed galleries round an open middle, as the Bankside playhouses and bear
+# gardens were built (polygons of 14 to 20 sides, about 22-30 m across, galleries some 3.5 m deep)
+ARENAS = {"playhouse", "fightpit"}
+
+
+def arena(ring, kind, roof_mat, wall):
+    """A playhouse or a fighting pit, as big as its footprint allows, its door to the open side. The galleries: an
+    outer wall, a roof ring pitched both ways over them, drawn back from the inner edge so the gallery front and its
+    rail show. A playhouse (three tiers, 9 m): an open yard of trodden earth and straw, the stage jutting a third of
+    the way in from the tiring house at the back, its trap, the heavens over it on two pillars, a flag over the
+    tiring house, an ale seller's barrels by the door. A fighting pit (one tier, 4.5 m): stepped benches down to a
+    timber barrier, a sanded pit inside, the stake in its middle, dark stains, a cage for the beasts and the gate in."""
+    k = inside_kit()
+    (cx, cy), a, b, _ = extent(ring)
+    play = kind == "playhouse"
+    R_ = min(min(a, b) / 2 - 0.3, 15.0 if play else 11.0)
+    n = 20 if R_ > 12 else 16 if R_ > 9 else 14
+    depth = min(3.6, R_ * 0.3) if play else min(2.4, R_ * 0.22)
+    Ri, H = R_ - depth, 7.0 if play else 3.6  # (lower than the real 9 m: a long shadow is painted as a pool)
+    (dx, dy), _, _ = open_side(ring)
+    ang = math.atan2(dy, dx)
+    ux, uy = math.cos(ang), math.sin(ang)
+
+    def L(s_, t):  # s towards the door, t across
+        return cx + ux * s_ - uy * t, cy + uy * s_ + ux * t
+
+    def circle(r_, m=n, off=0.0):
+        return [(cx + r_ * math.cos(ang + off + 2 * math.pi * q / m), cy + r_ * math.sin(ang + off + 2 * math.pi * q / m))
+                for q in range(m)]
+    off = math.pi / n  # a flat side to the door, not a corner
+    wood = k["furniture"]
+    boards = k["boards"]
+    earth = pbr("yard_earth", "dirt", 0, mult=1.0, tint=(0.74, 0.62, 0.42), grime=0.4)  # straw trodden in
+    parts = [poly_mesh([circle(R_, off=off), circle(R_ - 0.45, off=off)], H, wall, "arena_wall", depth=H)]
+    parts[0]["roof_z"] = H + 1.4
+    # the galleries' floor (the lowest tier) and their front posts, under the roof's inner edge
+    parts.append(poly_mesh([circle(R_ - 0.45, off=off), circle(Ri, off=off)], 0.6, boards, "gallery_floor", depth=0.6))
+    for q in range(n):
+        x_, y_ = circle(Ri + 0.15, off=off)[q]
+        parts.append(cyl(0.16, H, (x_, y_, H / 2), wood, 8))
+    rail = circle(Ri + 0.1, off=off)
+    for q in range(n):  # the rail along the gallery front
+        (x0, y0), (x1, y1) = rail[q], rail[(q + 1) % n]
+        parts.append(box(math.dist((x0, y0), (x1, y1)), 0.12, 0.1, ((x0 + x1) / 2, (y0 + y1) / 2, 1.6), wood,
+                         rot=math.atan2(y1 - y0, x1 - x0)))
+    if play:  # the upper tiers' fronts: a dark band where they look out over the yard
+        parts.append(poly_mesh([circle(Ri + 0.55, off=off), circle(Ri + 0.2, off=off)], H - 0.2, k["top"],
+                               "gallery_front"))
+    # the roof: each side a pair of slopes from a ridge halfway out, eaves past the wall, drawn back from the front
+    r_in, r_out, r_mid = Ri + (1.0 if play else 0.8), R_ + 0.5, (Ri + 1.0 + R_ + 0.5) / 2
+
+    def make(bm):
+        def ring_at(r_, z):
+            return [bm.verts.new((r_ * math.cos(off + 2 * math.pi * q / n), r_ * math.sin(off + 2 * math.pi * q / n), z))
+                    for q in range(n)]
+        o_, m_, i_ = ring_at(r_out, 0.0), ring_at(r_mid, 1.4), ring_at(r_in, 0.1)
+        for q in range(n):
+            q1 = (q + 1) % n
+            bm.faces.new([o_[q], o_[q1], m_[q1], m_[q]])
+            bm.faces.new([m_[q], m_[q1], i_[q1], i_[q]])
+    roof = mesh_object("galleries", make, (cx, cy, H), (0, 0, ang))
+    roof.data.materials.append(roof_mat)
+    parts.append(roof)
+    sx, sy = L(R_ + 0.9, 0)  # the way in: a porch through the galleries
+    parts.append(box(3.0, 1.8, 3.0, (sx, sy, 1.5), wall, rot=ang + math.pi / 2))
+    parts.append(gable(sx, sy, 3.0, 3.4, 2.2, 0.9, ang + math.pi / 2, roof_mat))
+    if play:
+        parts.append(poly_mesh([circle(Ri, off=off)], 0.03, earth, "playhouse_yard"))
+        ws, ds = min(Ri * 1.15, 13.0), Ri * 0.75  # the stage: a third of the way in from the back
+        s0 = -Ri - 0.3
+        parts.append(box(ds, ws, 1.5, (*L(s0 + ds / 2, 0), 0.75), boards, rot=ang))
+        parts.append(box(1.0, 1.4, 0.04, (*L(s0 + ds * 0.62, ws * 0.12), 1.52), k["top"], rot=ang))  # the trap
+        hs = ds * 0.4  # the heavens: a slim canopy over the back of the stage, on two pillars at its front
+        for t in (-ws * 0.36, ws * 0.36):
+            parts.append(cyl(0.3, 5.5, (*L(s0 + hs, t), 2.75), k["gold"], 12))
+        parts.append(gable(*L(s0 + hs / 2 + 0.2, 0), 5.5, ws * 0.86, hs + 0.4, 0.6, ang + math.pi / 2, roof_mat))
+        parts.append(box(0.3, ws * 0.8, 4.5, (*L(s0 + 0.2, 0), 3.0), k["runner"], rot=ang))  # the hangings behind
+        for t in (-ws * 0.3, ws * 0.15):  # what is set on the stage: a throne, a chest
+            parts.append(box(0.8, 0.8, 1.2, (*L(s0 + ds * 0.8, t), 2.1), k["gold"] if t < 0 else wood, rot=ang))
+        fx, fy = L(-R_ + depth / 2, 0)  # the flag over the tiring house: a play today
+        parts.append(cyl(0.1, 3.0, (fx, fy, H + 2.0), wood, 6))
+        parts.append(box(1.8, 1.1, 0.05, (*L(-R_ + depth / 2, 0.95), H + 3.2), k["runner"], rot=ang))
+        for q in range(3):  # the ale seller's barrels by the door
+            px, py = L(Ri - 1.2, -2.2 + q * 0.9)
+            parts.append(cyl(0.4, 0.9, (px, py, 0.48), wood, 12))
+    else:
+        Rp = max(2.2, Ri - 2.2)
+        steps = max(1, min(3, int((Ri - Rp) / 0.8)))
+        w_ = (Ri - Rp - 0.3) / steps
+        for j in range(steps):  # benches stepping down to the pit
+            z = 1.5 - j * 0.4
+            parts.append(poly_mesh([circle(Ri - j * w_, off=off), circle(Ri - (j + 1) * w_, off=off)], z, boards,
+                                   f"pit_tier{j}", depth=z))
+        parts.append(poly_mesh([circle(Rp + 0.3, off=off), circle(Rp, off=off)], 1.1, wood, "pit_barrier",
+                               depth=1.1))
+        sand = pbr("pit_sand", "dirt", 0, mult=1.2, tint=(0.9, 0.76, 0.52), grime=0.4)
+        parts.append(poly_mesh([circle(Rp, off=off)], 0.04, sand, "pit_floor"))
+        blood = colour("pit_stain", (0.22, 0.05, 0.03), 0.7)
+        for _ in range(5):
+            a_, d_ = rnd.uniform(0, 2 * math.pi), (Rp - 0.8) * math.sqrt(rnd.random())
+            parts.append(blob(rnd.uniform(0.3, 0.7), (cx + d_ * math.cos(a_), cy + d_ * math.sin(a_), 0.04), blood,
+                              0.05, 10))
+        parts.append(cyl(0.2, 1.8, (cx, cy, 0.9), wood, 10))  # the stake, its iron ring and chain
+        parts.append(cyl(0.3, 0.08, (cx, cy, 1.5), k["iron"], 12))
+        for q in range(4):
+            parts.append(box(0.3, 0.1, 0.06, (cx + 0.4 + q * 0.28, cy - 0.05 * q, 0.07), k["iron"], rot=0.3 * q))
+        gx, gy = L(Rp + 0.15, 0)  # the gate in from the door side
+        parts.append(box(0.35, 1.6, 1.3, (gx, gy, 0.65), k["top"], rot=ang))
+        bx, by = L(-(Rp - 1.0), 0)  # the cage for the beasts against the barrier at the back
+        parts.append(box(1.6, 2.2, 0.08, (bx, by, 1.6), k["iron"], rot=ang))
+        for q in range(6):
+            parts.append(box(0.06, 2.2, 1.6, (*L(-(Rp - 1.0) - 0.75 + q * 0.3, 0), 0.8), k["iron"], rot=ang))
+    return parts, (cx, cy)
+
+
 def cutaway(ring, kind, wall):
     """A trade's building with its roof off: its floor, its walls cut at waist height (a doorway on the street side),
     and inside what it is: a smithy's forge, anvil, quench tub and bench; an inn's or tavern's bar with its barrels,
@@ -2481,7 +2596,7 @@ def build_plan():
             kind = pick(condition.afford(mix, who))
             wall = wall_of(pick(condition.afford(wall_mix, who)))
             shape = "house" if kind in condition.FLAT_ROOFS else pick(STYLE["shapes"])
-            if bk in TRADE_HEIGHT or bk == "windmill":  # a trade's building is a house, whoever builds it
+            if bk in TRADE_HEIGHT or bk in ARENAS or bk == "windmill":  # a trade's building, whoever builds it
                 shape = "house"
             if shape == "mound" and area > 220:  # too big to dig: a long low cottage, thatched where they thatch
                 shape = "house"
@@ -2500,6 +2615,10 @@ def build_plan():
                 parts, centre = tower_mill(r[0], STEP, mill_wood, sailcloth,
                                            rnd.choice(variants["thatch" if "thatch" in variants else kind]))
                 parts[0]["roof_z"] = 2.0
+            elif bk in ARENAS and min(extent(r[0])[1:3]) >= 12:  # a playhouse, a fighting pit: open to the sky
+                parts, centre = arena(r[0], bk, rnd.choice(variants["thatch" if "thatch" in variants else kind]),
+                                      wall)
+                bk = "cut:" + bk
             elif bk in CUTAWAY and len(r[0]) == 4 and min(extent(r[0])[1:3]) >= 4.5:  # roofless: see inside
                 parts, centre = cutaway(r[0], bk, wall)
                 bk = "cut:" + bk  # (no roof, so nothing on it)

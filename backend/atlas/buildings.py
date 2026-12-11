@@ -4,7 +4,8 @@ A generator's plan (Watabou's, ours) draws buildings but doesn't say what they a
 where each stands and what the town is like: a temple and a guildhall front the main square, inns and smithies stand
 by the gates and on the main roads, warehouses on the quay, a mill by the water (or a windmill on the edge), barns
 round a village; a town's bathhouse on its square, its brewery, granaries, and the trades that stink or smoke
-(the tannery by the water downstream, the potters' kilns) out on the edge; how many of each from the population. The answer is stored in the plan on the globe (``buildings``
+(the tannery by the water downstream, the potters' kilns) out on the edge; a big town's playhouse out on its edge,
+as the Bankside playhouses stood outside the city, and a fighting pit; how many of each from the population. The answer is stored in the plan on the globe (``buildings``
 features grouped by ``kind``), so every battle map of the town agrees, and the globe can show it. Everything is
 seeded by the town, so a plan is given the same kinds every time.
 """
@@ -14,6 +15,7 @@ import hashlib
 import json
 import math
 import random
+import re
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +23,14 @@ import shapely
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
-VERSION = 2                       # bump when the rules change: plans are given kinds again
+VERSION = 3                       # bump when the rules change: plans are given kinds again
 M_PER_DEG_LAT = 110_574.0
 VILLAGE_MAX = 1000                # fewer people than this (and not a capital): a village's buildings
 KINDS = ("house", "temple", "chapel", "guildhall", "inn", "tavern", "smithy", "stables", "warehouse", "watermill",
-         "windmill", "barn", "bathhouse", "brewery", "granary", "tannery", "pottery")
+         "windmill", "barn", "bathhouse", "brewery", "granary", "tannery", "pottery", "playhouse", "fightpit")
+# what the lore says the town has, whatever its size
+SHOWS = {"playhouse": r"\b(play ?houses?|theat(re|er)s?|players|actors|troupes?|the stage)\b",
+         "fightpit": r"\b(fighting pits?|pit fights?|arenas?|gladiators?|(bear|bull)[- ]baiting|cock ?fights?)\b"}
 UNLABELLED = {"house", "barn", "stables"}
 
 
@@ -48,7 +53,7 @@ def _metres(fc: dict[str, Any]):
 
 
 def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bool = False,
-           seed: str = "") -> list[str]:
+           seed: str = "", shows: frozenset[str] = frozenset()) -> list[str]:
     """A kind for each building of the plan, in order (each ``buildings`` feature's polygons, feature by feature)."""
     to_m = _metres(fc)
     layers: dict[str, list] = {}
@@ -89,7 +94,7 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
     def d(h, g):
         return h.distance(g) if g is not None and not g.is_empty else 1e9
 
-    info = [{"area": h.area, "sq": d(h, main_sq), "road": d(h, roads), "gate": d(h, gates), "pier": d(h, piers),
+    info = [{"area": h.area, "short": _short(h), "sq": d(h, main_sq), "road": d(h, roads), "gate": d(h, gates), "pier": d(h, piers),
              "water": d(h, water), "r": h.centroid.distance(centre) / radius,
              "harbour": harbour is not None and not harbour.is_empty and harbour.contains(h.centroid)}
             for h in houses]
@@ -119,6 +124,14 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
         pick("chapel", 1, lambda b: 40 <= b["area"] <= 300, lambda b: 1 / (1 + b["sq"] / 15) + b["area"] / 400)
     if not village and p >= 2000:  # the guildhall: a big house on the main square
         pick("guildhall", 1, lambda b: b["area"] >= 100 and b["sq"] < 12, lambda b: b["area"])
+    # the shows, before the trades take the broad footprints: a ring of galleries wants one; the playhouse out on
+    # the edge, as the Bankside playhouses stood beyond the city; the pit nearer the docks and the poor streets
+    if "playhouse" in shows or (not village and p >= 5000):
+        pick("playhouse", 1 + min(1, p // 40_000), lambda b: b["area"] >= 300 and b["short"] >= 16,
+             lambda b: b["r"] + b["area"] / 1500, apart=200)
+    if "fightpit" in shows or (not village and p >= 3000):
+        pick("fightpit", 1 + min(1, p // 30_000), lambda b: b["area"] >= 180 and b["short"] >= 12,
+             lambda b: 0.6 * b["r"] + 0.5 / (1 + b["pier"] / 60) + b["area"] / 2000, apart=200)
     # inns where travellers come in: by the gates, on the roads; taverns round the square and along the streets
     pick("inn", 0 if p < 80 else max(1, min(12, p // 800)), lambda b: 70 <= b["area"] <= 500 and b["road"] < 10,
          lambda b: 1 / (1 + b["gate"] / 40) + 0.5 / (1 + b["sq"] / 40), apart=50)
@@ -164,6 +177,15 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
     return kinds
 
 
+def _short(h) -> float:
+    """A footprint's short side (of the smallest rectangle round it): how broad a building can stand on it."""
+    r = h.minimum_rotated_rectangle
+    if r.geom_type != "Polygon":
+        return 0.0
+    (ax, ay), (bx, by), (cx, cy) = list(r.exterior.coords)[:3]
+    return min(math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx, cy)))
+
+
 def grouped(fc: dict[str, Any], kinds: list[str]) -> dict[str, Any]:
     """The plan with its buildings regrouped as one feature per kind (``properties.kind``), in the same lon/lat."""
     parts = [p for f in fc["features"] if f.get("properties", {}).get("layer") == "buildings"
@@ -191,8 +213,11 @@ def given(fc: dict[str, Any], place: dict[str, Any], lore: str = "") -> dict[str
     from atlas.townplan import lore_features
     people = int(place.get("population") or 0) or 1000
     capital = place.get("location_type") == "capital"
-    temple = "temple" in lore_features(" ".join(t for t in (place.get("description"), lore) if t))
-    return grouped(fc, assign(fc, people=people, capital=capital, temple=temple, seed=place.get("@id") or ""))
+    words = " ".join(t for t in (place.get("description"), lore) if t)
+    temple = "temple" in lore_features(words)
+    shows = frozenset(k for k, pat in SHOWS.items() if re.search(pat, words, re.I))
+    return grouped(fc, assign(fc, people=people, capital=capital, temple=temple, seed=place.get("@id") or "",
+                              shows=shows))
 
 
 def ensure(path: Path, place: dict[str, Any] | None) -> bool:

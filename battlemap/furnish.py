@@ -64,7 +64,8 @@ def compass(img, cx, cy, r):
 # what a building of each kind (prep's ``house_kinds``) is called on the map; houses, barns and stables go unnamed
 NAMES = {"church": "Temple", "chapel": "Chapel", "inn": "Inn", "tavern": "Tavern", "smithy": "Smithy",
          "guildhall": "Guildhall", "warehouse": "Warehouse", "windmill": "Windmill", "watermill": "Watermill",
-         "bathhouse": "Baths", "brewery": "Brewery", "granary": "Granary", "tannery": "Tannery", "pottery": "Potter"}
+         "bathhouse": "Baths", "brewery": "Brewery", "granary": "Granary", "tannery": "Tannery", "pottery": "Potter",
+         "playhouse": "Playhouse", "fightpit": "Fighting Pit"}
 
 
 def labels(img, window: dict, px_per_square: float, margin: int = 0):

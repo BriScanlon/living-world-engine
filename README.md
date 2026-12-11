@@ -252,12 +252,15 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     and a guildhall front the main square, a village has a chapel; inns stand by the gates on the roads in, each with
     its stables; taverns along the streets; smithies on the roads in; warehouses by the piers; a watermill by the water
     or a windmill on the edge; barns round a village; a bathhouse near the square of a town of 3,000 or more; a
-    brewery, granaries, a tannery by the water (else on the edge) and potters' kilns on the edge. Seeded by the town, stored in the plan (`buildings` features
+    brewery, granaries, a tannery by the water (else on the edge) and potters' kilns on the edge; a playhouse out on
+    the edge of a town of 5,000 or more and a fighting pit in one of 3,000 or more (or any town whose lore names a
+    theatre, players, an arena, pit fights or bear-baiting), each on a broad footprint. Seeded by the town, stored in the plan (`buildings` features
     grouped by `kind`, plus `building-label` points), so every battle map of the town agrees. Plans saved before this
     are given kinds the first time a battle map is made there (`buildings.ensure`). The globe tints buildings by kind
     and names the special ones from zoom 16; the battle-map worker builds by kind (a temple as the climate builds its
     church, with a churchyard of graves round it; a tower mill; the smithy, inn, tavern, guildhall, bathhouse, brewery
-    and granary cut open, roofless, to show their insides; a tannery's dye vats, a potter's kilns) and names them on
+    and granary cut open, roofless, to show their insides; a tannery's dye vats, a potter's kilns; a playhouse's galleried ring round its yard and stage, a fighting pit's
+    benches stepping down to its sanded pit) and names them on
     the map with small parchment tags.
   * **Strongholds** (`atlas.local.strongholds_near`): a place named a watchtower, keep (castle, citadel...) or fort
     (stockade, outpost...) is built whole on its battle map, and on the maps next door where it reaches onto them; a

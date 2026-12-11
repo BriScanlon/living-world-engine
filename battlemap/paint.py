@@ -39,6 +39,21 @@ VILLAGE = ("dnd battle map, top down view, 2d, hand painted fantasy tabletop bat
            "roofs, soft shadows, vibrant colours, by Forgotten Adventures, Afternoon Maps")
 WATER = ("dnd battle map, top down view, 2d, hand painted calm sea water, gentle ripples and soft wave lines, "
          "deep teal water with lighter shallows, painterly brush strokes, fantasy tabletop battlemap")
+# what a stronghold or a house of show is, said so the painter keeps its stone, timber and bare earth
+STRONGHOLD_SAY = {
+    "watchtower": "round grey stone watchtower, crenellated stone top with flagstones, iron beacon basket of glowing "
+                  "coals, trodden bare earth round its foot",
+    "keep": "grey stone castle, square stone keep with grey lead roofs, crenellated grey stone curtain wall and round "
+            "stone towers, flagstone wall walk, bare packed earth courtyard, slate roofed hall",
+    "fort": "wooden palisade of sharpened log stakes, timber watch towers with plank platforms, muddy ditch, bare "
+            "trodden earth yard, thatched timber longhouse, fire pit",
+}
+SHOW_SAY = {
+    "playhouse": "open-air wooden playhouse, ring of thatched galleries round an open earth yard, timber stage "
+                 "with a canopy on two painted pillars",
+    "fightpit": "fighting pit, ring of thatched galleries, tiered wooden benches round a sanded arena with dark "
+                "bloodstains, timber barrier",
+}
 NEGATIVE = ("photo, photograph, 3d render, cgi, blurry, isometric, perspective, people, text, watermark, signature, "
             "grid lines, frame, border, lowres, jpeg artifacts")
 
@@ -204,6 +219,18 @@ def run(a) -> None:
         if wj.get("house_kinds") and any(k in ("church", "chapel") for k in wj["house_kinds"]):
             bits.append("stone church with clean blue-grey slate roof, churchyard with headstones")
             nots.append("ivy on roof, moss covered roof, green roof")
+        held = {s.get("kind") for s in wj.get("strongholds") or []}
+        for kind, say in STRONGHOLD_SAY.items():
+            if kind in held:
+                bits.append(say)
+        if held:  # in open country the meadow prompt grasses over stone, earth and roofs alike
+            nots.append("grass on roofs, grass on stone, moss covered stone, green roof, grassy courtyard, "
+                        "green battlements")
+        shows = {k for k in wj.get("house_kinds") or [] if k in SHOW_SAY}
+        for kind in sorted(shows):
+            bits.append(SHOW_SAY[kind])
+        if shows:  # its galleries' shadow, and its dark yard, are painted as a pool otherwise
+            nots.append("water, pool, pond, puddle")
         if wj.get("fields"):
             bits.append("ploughed fields, hedgerows")
         # what the houses are built of here, by whom, and who can afford what
