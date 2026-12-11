@@ -196,3 +196,10 @@ def test_the_sheet_prompt_and_note_reach_the_model(monkeypatch):
     assert "CHARACTER SHEET" in seen["system"] and '"NOTE"' in seen["user"]
     ex.llm_extract("text", [])
     assert "CHARACTER SHEET" not in seen["system"] and '"NOTE"' not in seen["user"]
+
+
+def test_a_relationship_label_without_a_number_still_says_how_warm():
+    from ingestion.pipeline import trust_from
+    assert trust_from("trusts") == 40 and trust_from("sworn to") == 40
+    assert trust_from("rival") == -40 and trust_from("distrusts") == -40 and trust_from("opposes") == -40
+    assert trust_from("employer") == 0 and trust_from(None) == 0

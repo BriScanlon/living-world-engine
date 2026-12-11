@@ -12,6 +12,7 @@ given a day before 0 for the recent past.
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -190,7 +191,7 @@ class GraphBuilder:
                 self.put(b.end(o, day))
         elif kind == "RELATIONSHIP" and tgt and stype in AGENTISH and tgt.split("/")[0] in AGENTISH:
             old = self._exists("RelationshipEdge", lambda d: d["from_id"] == src and d["to_id"] == tgt)
-            t = trust if trust is not None else 0
+            t = trust if trust is not None else trust_from(label)
             if old and (not may_change or (old[0]["trust_score"] == t and old[0]["label"] == (label or old[0]["label"]))):
                 return  # lore keeps the relationship already there (and the DM's label); session notes may change it
             if not self.put_new(b.relationship(src, tgt, t, label or "acquaintance", start=day, session=sess)):
@@ -249,6 +250,19 @@ class GraphBuilder:
                     b.knows(who, d["@id"], kind="KNOWS", confidence=1.0, start=day, session=self.session)):
                 self.edges += 1
         return d["@id"]
+
+
+WARM = re.compile(r"\b(trust|ally|allies|friend|love|admire|loyal|serve|sworn|family|kin|respect|protect)", re.I)
+COLD = re.compile(r"\b(rival|enem|hate|despise|loathe|distrust|fear|oppos|feud|betray|resent|threat)", re.I)
+
+
+def trust_from(label: str | None) -> int:
+    """A trust score when the model gave a label but no number: "trusts" 40, "rival" -40, else 0."""
+    if label and COLD.search(label):
+        return -40
+    if label and WARM.search(label):
+        return 40
+    return 0
 
 
 def _text_for(src: Source) -> tuple[str, str]:
