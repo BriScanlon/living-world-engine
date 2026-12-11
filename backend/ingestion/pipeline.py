@@ -26,7 +26,7 @@ from graph.store import GraphStore, get_store
 from graph.world import WorldView
 from ingestion import audio, documents
 from ingestion.catalogue_link import CatalogueLinker
-from ingestion.extract import ExtractedEdge, ExtractedEvent, extract, guess_type, is_sheet
+from ingestion.extract import ExtractedEdge, ExtractedEvent, extract, guess_type, is_sheet, tidy_text
 from ingestion.markdown import chunk_markdown, parse_markdown, strip_wikilinks
 from ingestion.resolution import EntityResolver, is_generic
 
@@ -179,7 +179,7 @@ class GraphBuilder:
             if not self.put_new(b.desire(src, kind, priority=priority or 0.6, target=tgt, text=target_text,
                                          start=day, session=sess)):
                 return
-        elif kind in ("CONTROLS", "OWNS") and tgt and stype in AGENTISH:
+        elif kind in ("CONTROLS", "OWNS") and tgt and stype in AGENTISH and not tgt.startswith("Character/"):
             if self._exists("ControlEdge", lambda d: d["target_id"] == tgt and d["kind"] == kind and d["from_id"] == src):
                 return
             old = self._exists("ControlEdge", lambda d: d["target_id"] == tgt and d["kind"] == kind)
@@ -398,7 +398,7 @@ def plan_source(world: WorldView, src: Source, text: str, day: int | None) -> tu
         hint = {"about": (about or {}).get("name") or (note.title if note else Path(src.name).stem),
                 "type": (about or {}).get("@type") or ("Character" if sheet else None),
                 "kind": "session notes" if is_session else "character sheet" if sheet else "lore"}
-    chunks = chunk_markdown(strip_wikilinks(body)) if body.strip() else []
+    chunks = chunk_markdown(tidy_text(strip_wikilinks(body))) if body.strip() else []
     for chunk in chunks:
         result = extract(chunk, gb.resolver, linker, note=hint, subject=me)
         for n in result.nodes:

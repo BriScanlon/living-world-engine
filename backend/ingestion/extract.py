@@ -54,7 +54,8 @@ class ExtractionResult(BaseModel):
 SYSTEM = """You extract a knowledge graph from ONE passage of tabletop RPG campaign notes (the TEXT).
 Return only what the TEXT itself states. Nodes are things with a proper name:
 - Character: one named person or creature with a mind ("Captain Hollis Brand"). Never a role on its own
-  ("the captain", "guards", "a wood elf assassin"), never an idea or a situation.
+  ("the captain", "guards", "a wood elf assassin"), never an office or post ("the Harbourmaster", "Warden of
+  the Docks": that is the role of whoever holds it), never an idea or a situation.
 - Faction: a named organised group (a guild, cult, kingdom, crew, family).
 - Location: a named place (a town, building, bridge, road, region).
 - Item: a named physical object someone could hold or own (a sword, ledger, crown). Spells, class features,
@@ -64,14 +65,17 @@ Ideas, situations and conditions ("hunger", "unrest", "peace") are never nodes: 
 is what someone wants, needs or fears, put it in target_text.
 Edges (source and target are node names from the TEXT or NAMES):
 - WANTS / NEEDS / FEARS (agent -> target node, or target_text) with priority 0..1, only when the TEXT gives the motive
-- CONTROLS / OWNS (agent -> place or item)
+- CONTROLS / OWNS (agent -> place or item; never a person)
 - RELATIONSHIP (agent -> agent) with trust -100..100 and a short label (ally, rival, debt, family, employer...)
 - KNOWS / BELIEVES (agent -> node it is aware of) with confidence 0..1
 - MEMBER_OF (character -> faction), LOCATED_IN (character/item/location -> location)
-An agent is a Character or Faction. Do not guess motives or knowledge the TEXT does not give.
-events: things that HAPPENED (a bridge burned, a murder, a battle, a deal struck), each with who did it (actors),
-who or what it was done to (targets), where, and days_ago only when the TEXT says how long ago. Use names from the
-TEXT or NAMES; leave a list empty rather than inventing who.
+An agent is a Character or Faction. Do not guess motives or knowledge the TEXT does not give, and leave out what
+it only suggests or speculates ("likely", "could", "may", "might", "perhaps", "potentially").
+events: things that already HAPPENED at a point in time (a bridge burned, a murder, a battle, a deal struck), named
+like a headline ("The burning of Millford Bridge"); never plans, plots, threats, possibilities or ongoing states.
+Each with who did it (actors), who or what it was done to (targets), where, and days_ago only when the TEXT says
+how long ago in words ("three days ago", "last week"); numbers in brackets are citations, not days. Use names from
+the TEXT or NAMES; leave a list empty rather than inventing who.
 NAMES lists the campaign's known entities this TEXT seems to refer to, with their types, for naming only: when the
 TEXT refers to one (by name, short name, title or nickname, e.g. "the bridge" for "Millford Bridge"), use the
 exact name from NAMES and list a new nickname as an alias. Never return an entity from NAMES the TEXT does not refer
@@ -124,6 +128,23 @@ ABILITY_HEADS = re.compile(r"\b(spells?|cantrips?|features?|traits?|abilit(?:y|i
                            r"languages?|saving throws?|senses|class|fighting styles?)\b", re.I)
 SHEET_MARKS = re.compile(r"\b(armou?r class|hit points|proficiency bonus|saving throws?|spell slots?|"
                          r"spell save dc|STR|DEX|CON|INT|WIS|CHA)\b")
+
+
+CITATION = re.compile(r"\s*\[(?:(?:Summary|Query|Sources?|Ref|Note)\b,?\s*)?[\d\s,;\u2013-]*\]")
+TIME_WORDS = re.compile(r"\b(ago|yesterday|last (?:night|week|month|year|season)|earlier this|the other day|"
+                        r"days? before|weeks? before)\b", re.I)
+
+
+def tidy_text(text: str) -> str:
+    """What the model reads: source citations ("[Source, 12, 40]", "[3-5]") dropped, so their numbers aren't taken for
+    days or counts, and a table's padding squeezed (wide Markdown tables are mostly spaces and dashes)."""
+    text = CITATION.sub("", text)
+    out = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("|"):
+            line = re.sub(r"-{3,}", "---", re.sub(r" {2,}", " ", line))
+        out.append(line)
+    return "\n".join(out)
 
 
 def is_sheet(text: str) -> bool:
@@ -189,7 +210,8 @@ def ground(result: ExtractionResult, chunk: str, resolver: EntityResolver,
 
     def entity(name: str) -> bool:
         known = resolver.resolve(name, near=mentioned) is not None  # "the Captain" when the chunk names one
-        return known or (_words(name) not in rules and not is_generic(name))
+        office = bool(re.search(r"[/()]", name))  # "Warden/Exciseman", "Keeper (Warden of the Docks)": a post
+        return known or (_words(name) not in rules and not is_generic(name) and not office)
 
     nodes = [n for n in result.nodes if grounded(n.name, n.aliases) and entity(n.name)]
     kept = {n.name for n in nodes}
@@ -202,9 +224,11 @@ def ground(result: ExtractionResult, chunk: str, resolver: EntityResolver,
         if src_ok and tgt_ok:
             edges.append(e)
     named = lambda xs: [x for x in xs if x not in dropped and (x in kept or grounded(x))]  # noqa: E731
+    timed = bool(TIME_WORDS.search(chunk))  # how long ago only when the text says so in words
     events = [ev.model_copy(update={"actors": named(ev.actors), "targets": named(ev.targets),
-                                    "location": (named([ev.location]) or [None])[0] if ev.location else None})
-              for ev in result.events if ev.summary.strip()]
+                                    "location": (named([ev.location]) or [None])[0] if ev.location else None,
+                                    "days_ago": ev.days_ago if timed else None})
+              for ev in result.events if ev.summary.strip() and len(ev.name.split()) >= 2]
     return ExtractionResult(nodes=nodes, edges=edges, events=events)
 
 
