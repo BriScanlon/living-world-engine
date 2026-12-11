@@ -16,16 +16,18 @@ def q(link: str) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(urlparse(link).query).items()}
 
 
-def test_towns_get_the_city_generator_and_small_places_the_village_one():
+def test_every_settlement_gets_the_city_generator_villages_too():
     city = townplan.plan(town("brinstead", "city", 24000), None, "w")
     assert city["generator"] == "city" and city["link"].startswith(townplan.CITY)
     p = q(city["link"])
     assert p["name"] == "Brinstead" and p["population"] == "24000" and p["style"] == "natural"
     assert 6 <= int(p["size"]) <= 100
     assert city["preview"] == city["link"] + "&preview=1"
-    small = townplan.plan(town("eastmere", "town", 900), None, "w")
-    assert small["generator"] == "village" and small["link"].startswith(townplan.VILLAGE)
-    assert q(small["link"])["width"] == "1000"
+    # villages and hamlets too: only the City Generator exports geometry, which puts a saved plan on the globe
+    for kind, people in (("town", 900), ("village", 150), ("hamlet", 30)):
+        small = townplan.plan(town("eastmere", kind, people), None, "w")
+        assert small["generator"] == "city" and small["link"].startswith(townplan.CITY)
+        assert q(small["link"])["population"] == str(people) and int(q(small["link"])["size"]) >= 6
     # a capital is always a city plan, walled with a citadel, however small
     cap = q(townplan.plan(town("ioneli", "capital", 800), None, "w")["link"])
     assert cap["citadel"] == "1" and cap["walls"] == "1" and cap["hub"] == "1"

@@ -1064,8 +1064,8 @@ export default function Atlas({ branches, route }: {
   );
 }
 
-/** A settlement's plan from Watabou's generators (City Generator for towns and cities, Village Generator for small
- * places), linked the way Azgaar's map generator links it. Drawn on Watabou's site; nothing is stored. */
+/** A settlement's plan from Watabou's Medieval Fantasy City Generator (villages too, so their plans go on the globe
+ * like a town's), linked the way Azgaar's map generator links it. Drawn on Watabou's site; nothing is stored. */
 function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
   plan: TownPlan; name: string; placeId: string; branch: string; day: number | null; dm: boolean; onSaved: () => void;
 }) {
@@ -1144,7 +1144,7 @@ function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: {
           )}
         </div>
       )}
-      {dm && plan.generator !== "village" && (
+      {dm && (
         <OwnPlan placeId={placeId} name={name} branch={branch} day={day} onSaved={onSaved} />
       )}
       {pinning && (
@@ -1524,7 +1524,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
                 target="_blank" rel="noreferrer">Open the plan ↗</a>
             </div>
             <p className="text-xs text-ink-300">
-              Its {brief.look.settlement.plan.generator === "village" ? "village" : "town"} plan from Watabou's generators,
+              Its {["village", "hamlet"].includes(brief.look.settlement.kind) ? "village" : "town"} plan from Watabou's City Generator,
               saved to your tabletop's library{brief.look.settlement.id ? "" : " (the village is added to the world)"}.
             </p>
             <div className="flex flex-wrap items-center gap-1.5">

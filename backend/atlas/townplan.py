@@ -1,11 +1,12 @@
 """Town plans: a link to Watabou's generators for a settlement, built the way Azgaar's Fantasy Map Generator builds them.
 
-Azgaar's burg editor shows each settlement's plan from Watabou's free web generators: the Medieval Fantasy City
-Generator (https://watabou.github.io/city-generator/) for towns, cities and capitals, the Village Generator
-(https://watabou.github.io/village-generator/) for villages and hamlets (under 2,000 people). The plan is drawn on
+Every settlement's plan, from a hamlet to a capital, comes from Watabou's free Medieval Fantasy City Generator
+(https://watabou.github.io/city-generator/), the generator Azgaar's burg editor links towns to. Villages get it too,
+not Watabou's Village Generator: only the City Generator exports its geometry, which lays a saved plan on the globe and
+lets battle maps be built from its streets, so a village's local map is made the way a town's is. The plan is drawn on
 Watabou's site from the link's parameters, so the same settlement always gets the same plan; nothing is stored here.
 
-Parameters follow Azgaar (``createWatabouCityLinks`` / ``createWatabouVillageLinks`` in FMG v1.157, default units:
+Parameters follow Azgaar (``createWatabouCityLinks`` in FMG v1.157, default units:
 population scale 1000, urbanization rate 1, density 10). An Azgaar import keeps each burg's own features (citadel,
 walls, plaza, temple, shanty, MFCG seed or custom link) in ``burgs.geojson``; otherwise they are decided like Azgaar's
 ``defineFeatures``, seeded from the place, so they never change between visits.
@@ -25,11 +26,8 @@ from urllib.parse import urlencode
 from atlas.settlements import population_for
 
 CITY = "https://watabou.github.io/city-generator/"
-VILLAGE = "https://watabou.github.io/village-generator/"
-VILLAGE_MAX = 2000  # people: Azgaar's "village" group ends at 2 population points
 DENSITY = 10        # Azgaar's urbanization density
 RIVER_KM = 1.5      # a river this close runs through the place
-DESERT, COLD = {1, 2}, {9, 10, 11}  # Azgaar biome ids: hot/cold desert; tundra, glacier, wetland-ish cold
 
 
 def _seed(*parts: Any) -> int:
@@ -85,20 +83,6 @@ def city_link(name: str, people: int, seed: int | str, *, river: bool, coast: bo
     if coast and sea is not None:
         params["sea"] = f"{sea:.2f}"
     return f"{CITY}?{urlencode(params)}"
-
-
-def village_link(name: str, people: int, seed: int | str, *, river: bool, coast: bool, road: bool,
-                 farms: bool, plaza: bool, walls: bool, biome: int | None = None) -> str:
-    tags = ["coast" if coast else "river" if river else None,
-            "highway" if road else "isolated", "farmland" if farms else "uncultivated",
-            None if plaza else "no square", "palisade" if walls else None,
-            "sparse" if people < 100 else "dense" if people > 300 else None]
-    width = 1600 if people > 1500 else 1400 if people > 1000 else 1000 if people > 500 else \
-        800 if people > 200 else 600 if people > 100 else 400
-    style = "sand" if biome in DESERT else "snow" if biome in COLD else "default"
-    params = {"pop": str(people), "name": name, "seed": str(seed), "width": str(width),
-              "height": str(round(width / 2.05)), "style": style, "tags": ",".join(t for t in tags if t)}
-    return f"{VILLAGE}?{urlencode(params)}"
 
 
 def _preview(link: str) -> str:
@@ -188,10 +172,6 @@ def plan(doc: dict[str, Any], folder: Path | None, world_seed: str, *, coastal: 
     from_lore = lore_features(lore)
     feats.update({k: 1 for k in from_lore})
     name = doc.get("name") or ""
-    if people < VILLAGE_MAX and not capital:
-        link = village_link(name, people, seed, river=river, coast=coast, road=True, farms=farms,
-                            plaza=bool(feats["plaza"]), walls=bool(feats["walls"]), biome=biome)
-        return {"generator": "village", "link": link, "preview": _preview(link), "from_lore": from_lore}
     link = city_link(name, people, seed, river=river, coast=coast, farms=farms, feats=feats,
                      hub=capital, sea=burg.get("sea"))
     return {"generator": "city", "link": link, "preview": _preview(link), "from_lore": from_lore}

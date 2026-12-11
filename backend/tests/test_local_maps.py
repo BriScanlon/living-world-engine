@@ -128,7 +128,7 @@ def test_a_village_dot_becomes_a_place_with_the_same_plan(world, vtt, monkeypatc
     props, g, _ = next(f for f in _features(folder, "villages") if f[0].get("kind") == "village")
     seen = brief(world, g.x, g.y)["look"]["settlement"]
     assert seen["id"] is None and seen["name"] == props["name"]
-    assert seen["plan"]["generator"] == "village"
+    assert seen["plan"]["generator"] == "city"  # a town's generator: its saved plan goes on the globe
     out = plan_here(world, g.x, g.y, push=True)
     assert out["place"].startswith("Location/") and out["name"] == props["name"]
     linked = collect(world, out["job"])["linked"]
