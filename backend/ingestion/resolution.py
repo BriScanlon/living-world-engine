@@ -36,12 +36,16 @@ ROLE_WORDS = {
     "knights", "tollmaster", "innkeeper", "barkeep", "bartender", "blacksmith", "smith", "farmer", "farmers",
     "villager", "villagers", "townsfolk", "locals", "stranger", "strangers", "traveller", "travellers", "traveler",
     "mercenary", "mercenaries", "cultist", "cultists", "envoy", "emissary", "messenger", "scout", "scouts", "spy",
-    "spies", "agent", "agents", "leader", "boss", "chief", "elder", "elders", "council", "crew", "group", "gang",
+    "spies", "agent", "agents", "leader", "boss", "chief", "crew", "group", "gang",
     "band", "party", "company", "army", "patrol", "men", "man", "woman", "women", "folk", "people", "child",
     "children", "wood", "dark", "elf", "elves", "dwarf", "dwarves", "human", "humans", "halfling", "gnome",
     "orc", "orcs", "goblin", "goblins", "half-elf", "half-orc", "tiefling", "dragonborn", "aasimar", "bridge",
     "gate", "gatehouse", "tower", "inn", "tavern", "road", "river", "town", "city", "village", "market", "docks",
     "temple", "castle", "keep", "camp", "a", "an", "young", "western", "eastern", "northern", "southern",
+    # offices and posts: "the Harbourmaster", "the Steward", "Warden of the Docks"
+    "treasurer", "scholar", "librarian", "scribe", "steward", "chancellor", "minister", "advisor", "adviser",
+    "chamberlain", "marshal", "magistrate", "judge", "herald", "harbourmaster", "warden", "court", "royal", "of",
+    "heir", "prince", "princess", "queen", "king",
 }
 
 

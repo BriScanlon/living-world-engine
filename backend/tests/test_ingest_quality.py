@@ -203,3 +203,35 @@ def test_a_relationship_label_without_a_number_still_says_how_warm():
     assert trust_from("trusts") == 40 and trust_from("sworn to") == 40
     assert trust_from("rival") == -40 and trust_from("distrusts") == -40 and trust_from("opposes") == -40
     assert trust_from("employer") == 0 and trust_from(None) == 0
+
+
+# ------------------------------------------------------------------------- research notes: citations, offices
+NOTE = """The docks are lawless [Source, 12, 40, 41] and the Steward takes bribes [3-5]. The Ashen Guild burned the
+Millford Bridge [Source, 77, 80]. The Guild could perhaps buy the watch [9, 10].
+
+| Dock Post            | Duties                          |
+| -------------------- | ------------------------------- |
+| **Harbour Warden/Exciseman**   | Collects the tolls.   |
+"""
+
+
+def test_citations_are_not_days_and_tables_lose_their_padding():
+    t = ex.tidy_text(NOTE)
+    assert "[" not in t.replace("[[", "") and "77" not in t and "3-5" not in t
+    assert "| Dock Post | Duties |" in t and "| --- | --- |" in t
+    assert ex.tidy_text("Seen [here](http://x) and [[Tamsin Reed]].") == "Seen [here](http://x) and [[Tamsin Reed]]."
+
+
+def test_offices_plans_and_untimed_days_are_dropped(world, model):
+    model["result"] = ExtractionResult(
+        nodes=[ExtractedNode(name="Harbour Warden/Exciseman", type="Character"),
+               ExtractedNode(name="Keeper Hollow (Warden of the Docks)", type="Character"),
+               ExtractedNode(name="Warden of the Docks", type="Character")],
+        edges=[ExtractedEdge(kind="CONTROLS", source="The Ashen Guild", target="Captain Hollis Brand")],
+        events=[ExtractedEvent(name="The burning of Millford Bridge", summary="The Guild burned the bridge.",
+                               actors=["The Ashen Guild"], days_ago=77),
+                ExtractedEvent(name="elimination", summary="The guard may be eliminated.")])
+    gb = _plan(world, NOTE + "Captain Hollis Brand serves the Ashen Guild. A Warden of the Docks keeps watch.")
+    assert not _written(gb, "Character") and not _written(gb, "ControlEdge")
+    (burned,) = _written(gb, "Event")
+    assert burned["in_world_start"] == 0  # "[Source, 77, 80]" is a citation, not 77 days ago
