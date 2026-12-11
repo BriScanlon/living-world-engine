@@ -448,3 +448,45 @@ def test_a_stronghold_is_sited_clear_of_the_road_facing_it(tmp_path, kind):
     assert any(Polygon(r[0]).distance(ground) < 1 and Polygon(r[0]).intersects(road.buffer(1)) for r in a["roads"])
     ca, cb = a["centre"], b["centre"]
     assert (s["x"] + ca[0], s["y"] + ca[1], s["ang"]) == pytest.approx((s2["x"] + cb[0], s2["y"] + cb[1], s2["ang"]))
+
+
+def test_the_next_map_renders_while_the_last_is_painted(tmp_path, monkeypatch):
+    import threading
+
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from battlemap import worker
+    monkeypatch.setattr(worker, "WORK", tmp_path)
+    monkeypatch.setattr(worker, "LANES", 2)
+    renders, painting = [], threading.Event()
+    release = threading.Event()
+
+    def fake_blender(cmd, **kw):
+        renders.append(painting.is_set())  # was a map being painted while this one rendered?
+        Image.new("RGB", (280, 196), (120, 110, 90)).save(cmd[cmd.index("--") + 2])
+        return type("R", (), {"returncode": 0})()
+
+    def fake_paint(src, out, **kw):
+        painting.set()
+        release.wait(10)  # the painter holds the first map until the second has rendered
+        Image.open(src).save(out)
+
+    monkeypatch.setattr(worker.subprocess, "run", fake_blender)
+    monkeypatch.setattr(worker.paint, "reachable", lambda url=None: True)
+    monkeypatch.setattr(worker.paint, "paint", fake_paint)
+    with TestClient(worker.app) as client:
+        ids = [client.post("/jobs", json={"plan": town(), "at": "market"}).json()["id"] for _ in range(2)]
+        for _ in range(200):
+            if len(renders) == 2:
+                break
+            time.sleep(0.05)
+        assert renders == [False, True]  # the second rendered while the first was painted
+        assert client.get(f"/jobs/{ids[1]}").json()["stage"] == "rendered"  # and waits its turn to be painted
+        release.set()
+        for _ in range(200):
+            jobs = [client.get(f"/jobs/{j}").json() for j in ids]
+            if all(j["status"] in ("done", "error") for j in jobs):
+                break
+            time.sleep(0.05)
+        assert [j["status"] for j in jobs] == ["done", "done"] and all(j["painted"] for j in jobs)

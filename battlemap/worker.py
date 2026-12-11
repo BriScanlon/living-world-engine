@@ -3,8 +3,11 @@
     BLENDER=/path/to/blender BATTLEMAP_ASSETS=/path/to/assets COMFY_URL=http://gpu-pc:8188 \\
         uvicorn battlemap.worker:app --host 0.0.0.0 --port 8095
 
-Runs where Blender (and a GPU for Cycles) is; the painted finish runs on ComfyUI, which may be another machine. One
-job at a time, in order:
+Runs where Blender (and a GPU for Cycles) is; the painted finish runs on ComfyUI, which may be another machine. Jobs
+go through two lanes, each one job at a time and in order: the render lane (prep and render, on this machine's card)
+and the paint lane (paint and furnish), so with ComfyUI on another machine the next map renders while the last one is
+painted. With ComfyUI here (``COMFY_URL`` on this machine, or ``BATTLEMAP_LANES=1``) the two share one card, so a job
+goes through both before the next starts. The stages:
 
 1. ``prep``: the window of the plan (``at``: a feature such as ``market`` or ``gate``, a point in plan metres
    ``X,Y``, or ``lonlat:LON,LAT`` for a plan laid on the globe), its condition from ``condition`` or the place's
@@ -33,6 +36,7 @@ import traceback
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
@@ -52,6 +56,9 @@ SCALE = float(os.environ.get("BATTLEMAP_SCALE", "0.5"))  # of 140 px a square: 0
 RENDER_TIMEOUT_S = int(os.environ.get("BATTLEMAP_RENDER_TIMEOUT_S", "1800"))
 KEEP_S = 24 * 3600
 PX_PER_SQUARE = round(140 * SCALE)
+# render the next map while the last is painted: only when the painter has a card of its own
+LANES = int(os.environ.get("BATTLEMAP_LANES") or
+            (1 if (urlparse(COMFY_URL).hostname or "") in ("127.0.0.1", "localhost", "::1") else 2))
 
 
 class JobRequest(BaseModel):
@@ -79,8 +86,10 @@ class JobRequest(BaseModel):
 
 
 JOBS: dict[str, dict[str, Any]] = {}
-_queue: "queue.Queue[str]" = queue.Queue()
+_queue: "queue.Queue[str]" = queue.Queue()  # waiting to render
+_paints: "queue.Queue[tuple[str, dict[str, Any]]]" = queue.Queue()  # rendered, waiting to paint
 _lock = threading.Lock()
+_started = False
 
 
 def _check_key(x_battlemap_key: str | None = Header(default=None)) -> None:
@@ -91,7 +100,12 @@ def _check_key(x_battlemap_key: str | None = Header(default=None)) -> None:
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
     WORK.mkdir(parents=True, exist_ok=True)
-    threading.Thread(target=_loop, name="battlemap-jobs", daemon=True).start()
+    global _started
+    with _lock:  # the lanes start once a process, however often the app starts (tests)
+        if not _started:
+            _started = True
+            threading.Thread(target=_render_loop, name="battlemap-render", daemon=True).start()
+            threading.Thread(target=_paint_loop, name="battlemap-paint", daemon=True).start()  # idle with one lane
     yield
 
 
@@ -102,7 +116,7 @@ app = FastAPI(title="Battle-map worker", lifespan=_lifespan)
 def health() -> dict[str, Any]:
     blender = shutil.which(BLENDER) or (BLENDER if Path(BLENDER).exists() else None)
     return {"ok": bool(blender) and (ASSETS / "textures").is_dir(), "blender": blender,
-            "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize(),
+            "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize() + _paints.qsize(), "lanes": LANES,
             "px_per_square": PX_PER_SQUARE, "conditions": list(condition.LEVELS),
             "climates": list(condition.CLIMATES), "peoples": list(condition.PEOPLES),
             "cultures": list(condition.CULTURES), "districts": list(condition.DISTRICTS)}
@@ -171,6 +185,11 @@ def _set(jid: str, **kw) -> None:
 
 def run_job(jid: str) -> None:
     """Every stage of one job, in its own folder under WORK."""
+    finish_job(jid, render_job(jid))
+
+
+def render_job(jid: str) -> dict[str, Any]:
+    """The render lane: the window laid out and rendered (and graded); what the paint lane needs to finish it."""
     job = JOBS[jid]
     req = JobRequest(**job["req"])
     d = WORK / jid
@@ -203,7 +222,15 @@ def run_job(jid: str) -> None:
         raise RuntimeError(f"Blender failed (exit {rc}): {tail}")
     graded = d / "graded.png"
     grade(str(png), str(graded), req.mode)
+    return {"window": window, "graded": graded}
 
+
+def finish_job(jid: str, rendered: dict[str, Any]) -> None:
+    """The paint lane: the render painted, cropped to the tile, named and titled."""
+    req = JobRequest(**JOBS[jid]["req"])
+    d = WORK / jid
+    m = req.margin
+    window, graded = rendered["window"], rendered["graded"]
     final = graded
     painted = False
     if req.paint and paint.reachable(COMFY_URL):
@@ -275,12 +302,30 @@ def _context(context: list[dict[str, Any]], render: Path, d: Path):
     return K, M
 
 
-def _loop() -> None:
+def _failed(jid: str, e: Exception) -> None:
+    traceback.print_exc()
+    _set(jid, status="error", stage="error", error=str(e)[:2000])
+
+
+def _render_loop() -> None:
     while True:
         jid = _queue.get()
         try:
-            run_job(jid)
+            if LANES > 1:
+                rendered = render_job(jid)
+                _set(jid, stage="rendered", progress=0.3)  # waiting for the painter
+                _paints.put((jid, rendered))
+            else:
+                run_job(jid)
         except Exception as e:  # noqa: BLE001 - a failed job is reported, the worker carries on
-            traceback.print_exc()
-            _set(jid, status="error", stage="error", error=str(e)[:2000])
+            _failed(jid, e)
+
+
+def _paint_loop() -> None:
+    while True:
+        jid, rendered = _paints.get()
+        try:
+            finish_job(jid, rendered)
+        except Exception as e:  # noqa: BLE001
+            _failed(jid, e)
 
