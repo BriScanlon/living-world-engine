@@ -105,7 +105,7 @@ SDXL out of VRAM and make tiles take minutes. Stop it, or give ComfyUI a card of
 
 `plan` is GeoJSON: a generator's export (Watabou's City Generator "Export as JSON" or the engine's own `citygen`:
 features keyed by `id`, metres) or a plan as the engine lays it on the globe (`layer` on every feature, lon/lat round
-`properties.anchor`; send `land` with it so the sea is sea). One job runs at a time; the rest wait in order.
+`properties.anchor`; send `land` with it so the sea is sea). Jobs go through two lanes, each one job at a time and in order: render (prep and Blender) and paint (ComfyUI, furnish), so with ComfyUI on another machine the next map renders while the last is painted (`BATTLEMAP_LANES=1`, or ComfyUI on the same machine: one lane).
 
 ## Tests
 

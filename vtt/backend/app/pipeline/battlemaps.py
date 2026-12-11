@@ -28,7 +28,7 @@ Report = Callable[[str, float, str], Awaitable[None]]
 POLL_S = 2.0
 POLL_DROPS = 10  # polls in a row that may fail to connect before the job is given up
 STAGES = {"queued": "Waiting for the battle-map worker", "prep": "Laying out the map", "render": "Rendering in 3D",
-          "paint": "Painting", "furnish": "Adding the title and compass"}
+          "rendered": "Rendered, waiting for the painter", "paint": "Painting", "furnish": "Adding the title and compass"}
 
 
 class BattlemapError(RuntimeError):
