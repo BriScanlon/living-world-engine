@@ -7,7 +7,7 @@ planet is detailed **in blocks** of about ``BLOCK_KM``, each made on its own and
 
 Blocks must agree where they meet, so they all follow one **frame**: the coarse pass itself (the same
 ``outer.generate_world`` the outer world is drawn from, same seed, so the same planet). It keeps what has to be
-planet-wide: per cell its position, height, biome, realm, culture and flux; the big rivers as lines with their
+planet-wide: per cell its position, height, biome, realm, culture, flux and rain; the big rivers as lines with their
 discharge; the trunk roads and sea lanes; the realms and their capitals; and the block grid, each block marked as
 holding land, sea only, or part of the region's own map (which the region draws: no block detail goes there).
 
@@ -70,6 +70,7 @@ class Frame:
     state: np.ndarray
     culture: np.ndarray
     flux: np.ndarray
+    rain: np.ndarray  # relative yearly rain (land mean 1), planet-wide: blocks share one climate
     rivers: list[dict[str, Any]] = field(default_factory=list)  # {i, name, discharge, parent, points [[lon, lat]...]}
     routes: list[dict[str, Any]] = field(default_factory=list)  # {i, group, points [[lon, lat]...]}
     states: list[dict[str, Any]] = field(default_factory=list)  # {i, name, fullName, color, culture, capital}
@@ -146,7 +147,11 @@ def from_world(raw: dict[str, Any], centre_lon: float, region_frame: tuple[float
     col = lambda k, dt=np.int32: np.array([c.get(k) or 0 for c in cells], dtype=dt)  # noqa: E731
     fr = Frame(lon=np.round(to_lon(p[:, 0]), 5), lat=np.round(to_lat(p[:, 1]), 5), h=col("h", np.int16),
                biome=col("biome", np.int16), state=col("state"), culture=col("culture", np.int16),
-               flux=col("fl", np.float32))
+               flux=col("fl", np.float32), rain=np.zeros(len(cells), dtype=np.float32))
+    from atlas.worldgen import climate
+    centres = [tuple(c["p"]) for c in cells]
+    nbrs = [c.get("c") or [] for c in cells]
+    fr.rain = np.round(climate.precipitation(centres, nbrs, [int(x) for x in fr.h], fr.lat), 3).astype(np.float32)
 
     def line(idx: list[int]) -> list[list[float]]:
         return [[round(float(fr.lon[c]), 4), round(float(fr.lat[c]), 4)] for c in idx]
@@ -201,7 +206,7 @@ def classify(blocks: list[Block], fr: Frame, centre_lon: float, region_frame) ->
 
 # --- on disk -------------------------------------------------------------------------------------------------------
 
-ARRAYS = ("lon", "lat", "h", "biome", "state", "culture", "flux")
+ARRAYS = ("lon", "lat", "h", "biome", "state", "culture", "flux", "rain")
 
 
 def save(fr: Frame, out_dir: Path) -> None:
