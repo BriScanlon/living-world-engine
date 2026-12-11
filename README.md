@@ -229,10 +229,11 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   feature-state, so dragging the day slider recolours borders without re-tiling), places with who is there,
   events of the last 30 days (ringed when new on the branch), and tavern rumors. `GET /api/atlas/place/{id}` gives
   a place's holder, people, history and rumors.
-* **Town plans** (`backend/atlas/townplan.py`): a town, city or capital's panel shows its street plan from Watabou's
-  free [Medieval Fantasy City Generator](https://watabou.github.io/city-generator/), and a small place (under 2,000
-  people, or a village dot on the globe) its [Village Generator](https://watabou.github.io/village-generator/) plan,
-  linked exactly as Azgaar's burg editor links them: size from population, river, coast, walls, citadel, plaza,
+* **Town plans** (`backend/atlas/townplan.py`): a settlement's panel (a village dot on the globe's too) shows its
+  street plan from Watabou's free [Medieval Fantasy City Generator](https://watabou.github.io/city-generator/), villages
+  and hamlets included: only that generator exports the geometry that lays a saved plan on the globe and lets battle
+  maps be built from its streets, so a village's local map is made the way a town's is. It is linked as Azgaar's burg
+  editor links towns: size from population, river, coast, walls, citadel, plaza,
   temple and shanty town, and a fixed seed, so a place always gets the same plan. An Azgaar import keeps each burg's
   own features, MFCG seed and custom link (in `burgs.geojson`); other places get them by Azgaar's rules, seeded from
   the place. Plans are drawn on Watabou's site (an embedded preview plus "Open full size"). The
