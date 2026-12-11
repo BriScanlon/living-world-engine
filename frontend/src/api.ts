@@ -245,8 +245,12 @@ export interface IngestJob {
     edges: number;
     catalogue_links?: number;
     in_world_day: number;
+    events?: { id: string; name: string; day: number }[];
+    /** A dry run: what would be written, in words. */
+    preview?: { type: string; id: string; text: string; change: "new" | "changed" | "ended" }[];
   }[];
   error: string | null;
+  dry_run?: boolean;
 }
 
 /** A forecast run as the backend remembers it (runs are kept on disk and survive restarts). */
@@ -526,14 +530,15 @@ export const api = {
   forecasts: () => req<RunSummary[]>("/forecasts"),
   resumeForecast: (id: string) => req<{ run_id: string; branch: string }>(`/forecasts/${id}/resume`, { method: "POST" }),
   seed: () => req<any>("/admin/seed?reset=true", { method: "POST" }),
-  ingestText: (body: { title: string; text: string; branch: string; is_session: boolean; in_world_day: number | null }) =>
+  ingestText: (body: { title: string; text: string; branch: string; is_session: boolean; in_world_day: number | null; dry_run?: boolean }) =>
     req<IngestJob>("/ingest/text", json(body)),
-  ingestFiles: (files: File[], branch: string, isSession: boolean, day: number | null) => {
+  ingestFiles: (files: File[], branch: string, isSession: boolean, day: number | null, dryRun = false) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f));
     fd.append("branch", branch);
     fd.append("is_session", String(isSession));
     if (day !== null) fd.append("in_world_day", String(day));
+    if (dryRun) fd.append("dry_run", "true");
     return req<IngestJob>("/ingest/files", { method: "POST", body: fd });
   },
   transcribe: (file: File) => {

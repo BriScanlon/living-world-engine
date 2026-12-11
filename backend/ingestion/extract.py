@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from config import get_settings
 from ingestion.resolution import EntityResolver
 
-NodeType = Literal["Character", "Faction", "Location", "Item", "Monster", "Goal", "Event"]
+NodeType = Literal["Character", "Faction", "Location", "Item", "Monster"]
 EdgeKind = Literal["WANTS", "NEEDS", "FEARS", "CONTROLS", "OWNS", "RELATIONSHIP", "KNOWS", "BELIEVES", "MEMBER_OF", "LOCATED_IN"]
 
 
@@ -35,25 +35,54 @@ class ExtractedEdge(BaseModel):
     confidence: float | None = Field(default=None, ge=0, le=1)
 
 
+class ExtractedEvent(BaseModel):
+    name: str = Field(description="A short title, e.g. 'The burning of the Millford Bridge'")
+    summary: str
+    actors: list[str] = Field(default_factory=list, description="Names of who did it")
+    targets: list[str] = Field(default_factory=list, description="Names of who or what it was done to")
+    location: str | None = None
+    days_ago: int | None = Field(default=None, ge=0, description="Only when the TEXT says how long ago")
+    visibility: Literal["public", "secret"] = "public"
+
+
 class ExtractionResult(BaseModel):
     nodes: list[ExtractedNode] = Field(default_factory=list)
     edges: list[ExtractedEdge] = Field(default_factory=list)
+    events: list[ExtractedEvent] = Field(default_factory=list)
 
 
-SYSTEM = """You extract a knowledge graph from ONE passage of tabletop RPG campaign lore (the TEXT).
-Return only nodes and edges that the TEXT itself mentions or clearly implies:
-- nodes: Character, Faction, Location, Item, Monster, Goal, Event
-- WANTS / NEEDS / FEARS (source agent -> target node or target_text) with priority 0..1
-- CONTROLS / OWNS (source -> territory/resource/item)
-- RELATIONSHIP (source -> target) with trust -100..100 and a short label (ally, rival, debt, family...)
+SYSTEM = """You extract a knowledge graph from ONE passage of tabletop RPG campaign notes (the TEXT).
+Return only what the TEXT itself states. Nodes are things with a proper name:
+- Character: one named person or creature with a mind ("Captain Hollis Brand"). Never a role on its own
+  ("the captain", "guards", "a wood elf assassin"), never an idea or a situation.
+- Faction: a named organised group (a guild, cult, kingdom, crew, family).
+- Location: a named place (a town, building, bridge, road, region).
+- Item: a named physical object someone could hold or own (a sword, ledger, crown). Spells, class features,
+  abilities, skills, proficiencies, languages and feats are NOT items and not nodes at all.
+- Monster: a kind of creature met as a threat ("Marsh Wights", "Giant Rats").
+Ideas, situations and conditions ("hunger", "unrest", "peace") are never nodes: when one
+is what someone wants, needs or fears, put it in target_text.
+Edges (source and target are node names from the TEXT or NAMES):
+- WANTS / NEEDS / FEARS (agent -> target node, or target_text) with priority 0..1, only when the TEXT gives the motive
+- CONTROLS / OWNS (agent -> place or item)
+- RELATIONSHIP (agent -> agent) with trust -100..100 and a short label (ally, rival, debt, family, employer...)
 - KNOWS / BELIEVES (agent -> node it is aware of) with confidence 0..1
 - MEMBER_OF (character -> faction), LOCATED_IN (character/item/location -> location)
-Infer plausible WANTS/NEEDS from motives the TEXT describes.
-NAMES is a lookup table for naming only, not content to extract: when the TEXT refers to one of those entities
-(by name, title or nickname), use the exact name from NAMES and list a new nickname as an alias. Never return an
-entity from NAMES that the TEXT does not refer to. If the TEXT mentions nothing new, return empty lists.
+An agent is a Character or Faction. Do not guess motives or knowledge the TEXT does not give.
+events: things that HAPPENED (a bridge burned, a murder, a battle, a deal struck), each with who did it (actors),
+who or what it was done to (targets), where, and days_ago only when the TEXT says how long ago. Use names from the
+TEXT or NAMES; leave a list empty rather than inventing who.
+NAMES lists the campaign's known entities this TEXT seems to refer to, with their types, for naming only: when the
+TEXT refers to one (by name, short name, title or nickname, e.g. "the bridge" for "Millford Bridge"), use the
+exact name from NAMES and list a new nickname as an alias. Never return an entity from NAMES the TEXT does not refer
+to. NOTE (when given) says what the whole note is about: "the subject" means that entity. If the TEXT mentions
+nothing new, return empty lists.
 CATALOGUE (when given) lists the campaign's own creatures, peoples and treasures that the TEXT names: use those exact
 names. A creature is a Monster node, a treasure an Item node, and a people is a Character's species, not a node."""
+SHEET = """
+This note is a CHARACTER SHEET for the subject. Return the subject (with species and role, e.g. "ranger"), the
+people, places and factions the sheet names, and physical items the subject carries. Ignore stats, spells, features,
+traits, proficiencies and abilities entirely."""
 
 MAX_NAMES = 60
 _CAPS = re.compile(r"\b[A-Z][\w'’-]+(?:\s+(?:of|the|de|von)?\s*[A-Z][\w'’-]+){0,4}")
@@ -76,14 +105,52 @@ def relevant_names(chunk: str, resolver: EntityResolver, limit: int = MAX_NAMES)
     return names[:limit]
 
 
-def llm_extract(chunk: str, known: list[str], catalogue: list[dict[str, str]] | None = None) -> ExtractionResult:
+def llm_extract(chunk: str, known: list, catalogue: list[dict[str, str]] | None = None,
+                note: dict | None = None) -> ExtractionResult:
     from llm.client import get_llm
 
     payload: dict = {"TEXT": chunk, "NAMES": known[:MAX_NAMES]}
+    if note:
+        payload["NOTE"] = note
     if catalogue:
         payload["CATALOGUE"] = catalogue
     user = json.dumps(payload)
-    return get_llm().structured(SYSTEM, user, ExtractionResult, temperature=0.1)
+    system = SYSTEM + (SHEET if note and note.get("kind") == "character sheet" else "")
+    return get_llm().structured(system, user, ExtractionResult, temperature=0.1)
+
+
+# headings (or "Label:" lines) whose lists are a character's rules, not the world: names under them aren't entities
+ABILITY_HEADS = re.compile(r"\b(spells?|cantrips?|features?|traits?|abilit(?:y|ies)|proficienc(?:y|ies)|skills?|feats?|"
+                           r"languages?|saving throws?|senses|class|fighting styles?)\b", re.I)
+SHEET_MARKS = re.compile(r"\b(armou?r class|hit points|proficiency bonus|saving throws?|spell slots?|"
+                         r"spell save dc|STR|DEX|CON|INT|WIS|CHA)\b")
+
+
+def is_sheet(text: str) -> bool:
+    """Does this read like a character sheet (stats, AC, hit points, spell slots)?"""
+    return len(set(m.lower() for m in SHEET_MARKS.findall(text))) >= 3
+
+
+def ability_names(text: str) -> set[str]:
+    """Normalised names listed under a spells/features/traits/proficiencies heading, or after such a label."""
+    out: set[str] = set()
+    under = False
+    for line in text.splitlines():
+        t = line.strip()
+        head = re.match(r"^(#{1,6}\s+|\*\*|__)?([^:*_#]{2,40}?)(\*\*|__)?\s*:?\s*$", t) if t else None
+        if t.startswith("#") or (head and not t.startswith(("-", "*  ", "+"))):
+            under = bool(ABILITY_HEADS.search(t))
+            continue
+        label = re.match(r"^[-*+]?\s*\**([^:*]{2,40}?)\**\s*:\s*(.+)$", t)
+        if label and ABILITY_HEADS.search(label.group(1)):
+            out |= {_words(x) for x in re.split(r"[,;]", label.group(2)) if x.strip()}
+            continue
+        if under and t:
+            item = re.sub(r"^[-*+\d.)\s]+", "", t)
+            name = re.split(r"\s*[:(\u2014\u2013-]\s", item, maxsplit=1)[0].strip("*_ ")
+            if name:
+                out.add(_words(name))
+    return {n for n in out if n}
 
 
 def _words(s: str) -> str:
@@ -99,11 +166,18 @@ def _in_text(name: str, text: str) -> bool:
                if len(k) > 2)
 
 
-def ground(result: ExtractionResult, chunk: str, resolver: EntityResolver) -> ExtractionResult:
+def ground(result: ExtractionResult, chunk: str, resolver: EntityResolver,
+           subject: str | None = None) -> ExtractionResult:
     """Keep only what the chunk refers to. A node stays if its name or an alias occurs in the chunk, or it is a
-    known entity the chunk mentions; an edge stays if its source does and its target does or is any known entity.
-    Stops a model that copies the NAMES list (or invents) from writing those entities into the graph."""
+    known entity the chunk mentions (or the note's ``subject``); an edge stays if its source does and its target does
+    or is any known entity. Stops a model that copies the NAMES list (or invents) from writing those entities into
+    the graph. Also drops what is never an entity: a role with no name ("the Captain"), and anything listed under a
+    sheet's spells/features/traits ("Cure Wounds")."""
+    from ingestion.resolution import is_generic
     mentioned = {m.doc_id for m in resolver.find_mentions(chunk)}
+    if subject:
+        mentioned.add(subject)
+    rules = ability_names(chunk)
 
     def grounded(name: str | None, aliases: list[str] = ()) -> bool:
         if not name:
@@ -113,16 +187,25 @@ def ground(result: ExtractionResult, chunk: str, resolver: EntityResolver) -> Ex
         hit = resolver.resolve(name)
         return bool(hit and hit in mentioned)
 
-    nodes = [n for n in result.nodes if grounded(n.name, n.aliases)]
+    def entity(name: str) -> bool:
+        known = resolver.resolve(name, near=mentioned) is not None  # "the Captain" when the chunk names one
+        return known or (_words(name) not in rules and not is_generic(name))
+
+    nodes = [n for n in result.nodes if grounded(n.name, n.aliases) and entity(n.name)]
     kept = {n.name for n in nodes}
+    dropped = {n.name for n in result.nodes} - kept
     edges = []
     for e in result.edges:
-        src_ok = e.source in kept or grounded(e.source)
-        tgt_ok = (e.target is None and bool(e.target_text)) or (e.target is not None and (
-            e.target in kept or grounded(e.target) or resolver.resolve(e.target) is not None))
+        src_ok = e.source not in dropped and (e.source in kept or grounded(e.source)) and entity(e.source)
+        tgt_ok = (e.target is None and bool(e.target_text)) or (e.target is not None and e.target not in dropped and (
+            e.target in kept or grounded(e.target) or resolver.resolve(e.target) is not None) and entity(e.target))
         if src_ok and tgt_ok:
             edges.append(e)
-    return ExtractionResult(nodes=nodes, edges=edges)
+    named = lambda xs: [x for x in xs if x not in dropped and (x in kept or grounded(x))]  # noqa: E731
+    events = [ev.model_copy(update={"actors": named(ev.actors), "targets": named(ev.targets),
+                                    "location": (named([ev.location]) or [None])[0] if ev.location else None})
+              for ev in result.events if ev.summary.strip()]
+    return ExtractionResult(nodes=nodes, edges=edges, events=events)
 
 
 # --------------------------------------------------------------------------- mock heuristic
@@ -200,11 +283,18 @@ def mock_extract(chunk: str, resolver: EntityResolver, linker=None) -> Extractio
     return ExtractionResult(nodes=list(nodes.values()), edges=edges)
 
 
-def extract(chunk: str, resolver: EntityResolver, linker=None) -> ExtractionResult:
+def extract(chunk: str, resolver: EntityResolver, linker=None, note: dict | None = None,
+            subject: str | None = None) -> ExtractionResult:
     """Extract a chunk. ``linker`` (an ``ingestion.catalogue_link.CatalogueLinker``) adds the campaign's own
-    catalogue: hints for the model, or name and people scans in mock mode."""
+    catalogue: hints for the model, or name and people scans in mock mode. ``note`` tells the model what the whole
+    note is (``{"about": name, "type": ..., "kind": "lore" | "session notes" | "character sheet"}``) and ``subject`` is
+    that entity's id, if it is known."""
     if get_settings().mock_llm:
         return mock_extract(chunk, resolver, linker)  # works from the text alone, so nothing to ground
     hints = linker.hints(chunk) if linker is not None else None
     names = relevant_names(chunk, resolver)
-    return ground(llm_extract(chunk, names, hints) if hints else llm_extract(chunk, names), chunk, resolver)
+    if subject and resolver.names.get(subject) and resolver.names[subject] not in names:
+        names.insert(0, resolver.names[subject])
+    known = [{"name": n, "type": resolver.types.get(resolver.resolve(n) or "", "")} for n in names]
+    out = llm_extract(chunk, known, hints, note) if (hints or note) else llm_extract(chunk, known)
+    return ground(out, chunk, resolver, subject)
