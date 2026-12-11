@@ -267,3 +267,30 @@ def test_a_plan_with_a_house_drawn_crossing_itself_is_still_given_kinds():
     fc["features"][0]["geometry"] = mapping(MultiPolygon(houses + [bow]))
     kinds = buildings.assign(fc, people=6000, seed="Location/toy")
     assert len(kinds) == len(houses) + 1 and "temple" in kinds
+
+
+def test_a_place_named_a_stronghold_is_built_on_its_map(tmp_path, monkeypatch):
+    """A place named a watchtower, keep or fort near the spot goes on the plan as a landmark of that kind, seeded by
+    the place (so every map showing it builds it alike); a town or an inn with such a name doesn't; a map made here
+    under such a name builds one; and open country with no road through can be mapped when one stands there."""
+    from graph import builders as b
+    from graph.world import WorldView
+
+    from atlas import local
+    docs = [b.entity("Location", "The Old Watchtower", location_type="building", lon=LON + 30 / K, lat=LAT),
+            b.entity("Location", "Fort Hollow", location_type="town", lon=LON, lat=LAT),
+            b.entity("Location", "The Tower Inn", location_type="tavern", lon=LON, lat=LAT),
+            b.entity("Location", "Castle Grey", location_type="building", lon=LON + 0.01, lat=LAT)]
+    w = WorldView(docs, 0)
+    near = local.strongholds_near(w, LON, LAT)
+    assert [(f["properties"]["kind"], f["properties"]["seed"]) for f in near] == \
+        [("watchtower", "Location/the-old-watchtower")]
+    assert near[0]["properties"]["layer"] == "landmarks"
+    assert local.strongholds_near(w, LON + 0.01, LAT)[0]["properties"]["kind"] == "keep"
+    named = local.strongholds_near(WorldView([], 0), LON, LAT, "Stockade on the Ford")
+    assert named[0]["properties"]["kind"] == "fort" and named[0]["properties"]["seed"].startswith("Location/")
+    assert local.stronghold_kind("Mill Lane") is None
+    monkeypatch.setattr(local, "atlas_ways", lambda folder, lon, lat, avoid=None: [])
+    assert local.wild_plan(tmp_path, LON, LAT, 6) is None
+    plan = local._spot_plan(tmp_path, {"on_land": True, "biome": {"index": 6}}, LON, LAT, near)
+    assert plan and near[0] in plan["features"]

@@ -37,6 +37,9 @@ except ImportError:  # run as a script
 
 SQ = 1.524  # metres in a five-foot square
 ROAD_LAYERS = ("roads", "streets", "alleys")
+# strongholds a plan marks as landmarks, built whole on one map: the half length and half width of the ground each
+# takes (a watchtower and its yard; a keep in its walled bailey; a palisade fort and the ditch round it)
+STRONGHOLDS = {"watchtower": (11.0, 9.0), "keep": (20.0, 15.0), "fort": (19.0, 16.0)}
 
 
 # ----------------------------------------------------------------------------------------------- reading plans
@@ -74,6 +77,61 @@ def read_plan(path: str, land_path: str | None):
     elif "earth" in layers:
         land = shapely.make_valid(unary_union([g for g, _ in layers["earth"]]))
     return layers, land
+
+
+def stronghold_ground(x, y, ang, kind):
+    """The rectangle a stronghold takes, its long side along ``ang``."""
+    hw, hh = STRONGHOLDS[kind]
+    return shapely.affinity.rotate(box(x - hw, y - hh, x + hw, y + hh), ang, origin=(x, y), use_radians=True)
+
+
+def strongholds(layers, road_u, land, win_big, out, rings, polys):
+    """The plan's strongholds (landmarks of a ``STRONGHOLDS`` kind), sited where they can stand: clear of the road
+    (the nearest clear spot, tried in rings round the mark), the gate side turned to the nearest road, a track from
+    the gate out to it. Writes ``out["strongholds"]`` (kind, centre, angle, seed) and adds the tracks to the roads;
+    returns the ground they take, which houses and trees keep off. Everything comes from the plan, not the window,
+    so every map that shows a stronghold sites it alike."""
+    out["strongholds"], ground = [], []
+    for g, p in layers.get("landmarks", []):
+        kind = p.get("kind")
+        if kind not in STRONGHOLDS or g.geom_type != "Point":
+            continue
+        seed = str(p.get("seed") or p.get("name") or kind)
+        r = random.Random(f"stronghold:{seed}")
+        best = None
+        for d in [0.0] + [4.0 * i for i in range(1, 11)]:
+            for k in range(1 if d == 0 else 12):
+                a = k * math.pi / 6 + r.uniform(0, 0.3) * (d > 0)
+                x, y = g.x + d * math.cos(a), g.y + d * math.sin(a)
+                if road_u.is_empty:
+                    face = r.uniform(0, 2 * math.pi)
+                else:
+                    near = shapely.ops.nearest_points(Point(x, y), road_u)[1]
+                    face = math.atan2(near.y - y, near.x - x) if near.distance(Point(x, y)) > 0.5 else 0.0
+                fp = stronghold_ground(x, y, face - math.pi / 2, kind)  # the gate side (+v) faces the road
+                if fp.buffer(4.0).intersects(road_u) or not land.buffer(0.5).contains(fp):  # a verge to the road
+                    continue
+                best = (x, y, face)
+                break
+            if best:
+                break
+        if best is None:  # nowhere clear: where it was put
+            best = (g.x, g.y, r.uniform(0, 2 * math.pi))
+        x, y, face = best
+        ang = face - math.pi / 2
+        fp = stronghold_ground(x, y, ang, kind)
+        ground.append(fp)
+        if not fp.intersects(win_big):
+            continue
+        out["strongholds"].append({"kind": kind, "x": x, "y": y, "ang": ang, "seed": seed})
+        if not road_u.is_empty:  # a track from inside the gate out to the road
+            hh = STRONGHOLDS[kind][1] * 0.6
+            gate = Point(x + math.cos(face) * hh, y + math.sin(face) * hh)
+            near = shapely.ops.nearest_points(gate, road_u)[1]
+            if gate.distance(near) > 0.5:
+                track = LineString([(gate.x, gate.y), (near.x, near.y)]).buffer(1.4).intersection(land)
+                out["roads"] += [rings(q) for q in polys(track)]
+    return unary_union(ground) if ground else shapely.Polygon()
 
 
 def union(layers, name):
@@ -434,6 +492,7 @@ def _run(a) -> dict:
                 else:
                     gates.append([c.x, c.y, width, 0.0, 8.0])
     out["walls"], out["towers"], out["gates"] = walls, towers, gates
+    held = strongholds(layers, road_u, land, win_big, out, rings, polys)
     # houses: plan footprints squared up; town-scale blocks split into plots; kept off the quay and the roads
     quay = win_big.difference(land).buffer(5)
     houses = []
@@ -466,6 +525,9 @@ def _run(a) -> dict:
                     new = squared(q.difference(keep_off))
                 houses += new
                 house_kinds += [kind] * len(new)
+    if not held.is_empty:  # a stronghold's ground is its own
+        keep_h = [i for i, h in enumerate(houses) if not h.intersects(held)]
+        houses, house_kinds = [houses[i] for i in keep_h], [house_kinds[i] for i in keep_h]
     out["houses"] = [rings(h) for h in houses]
     out["house_kinds"] = house_kinds
     # who lives in each house: the district it stands in (a house on a quarter's edge as its own quarter builds)
@@ -583,6 +645,9 @@ def _run(a) -> dict:
                 out["tufts"].append([pt.x, pt.y, r.choices(["tuft", "flowers", "bush"],
                                                            [8, 0 if dry else 1, cond["weeds"] / (1.5 if dry else 3)])[0]])
     out["drifts"] = drifts(cond, scatter, blocks, wall_geoms, road_u, town, rural, land, win, polys, rings)
+    if not held.is_empty:
+        trees = [t for t in trees if held.distance(Point(t[:2])) > t[2] * 0.6]
+        out["tufts"] = [t for t in out["tufts"] if not held.contains(Point(t[:2]))]
     out["trees"] = trees
     out["landmarks"] = [{"x": g.x, "y": g.y, **p} for g, p in layers.get("landmarks", [])
                         if g.geom_type == "Point" and win.contains(g)]

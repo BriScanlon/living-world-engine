@@ -19,7 +19,7 @@ from typing import Any
 
 from atlas.travel import coords, haversine_km
 from graph import builders as b
-from graph.schema import stable_uid
+from graph.schema import doc_id, stable_uid
 from graph.store import GraphStore
 from graph.world import WorldView
 from srd import catalogue as srd
@@ -30,6 +30,12 @@ NEAR_KM = {"road": 3.0, "river": 3.0, "coast": 5.0, "event": 25.0, "same_spot": 
            "outskirts": 2.0,
            "village": 0.4, "hamlet": 0.25}
 SETTLEMENTS = ("capital", "city", "town", "village", "hamlet")
+# a battle map builds a stronghold whole where a place's name says it is one (battlemap.prep.STRONGHOLDS)
+STRONGHOLD_WORDS = (("keep", r"\b(keep|castle|citadel|donjon|stronghold|bastion)\b"),
+                    ("fort", r"\b(fort|fortlet|stockade|palisade|outpost|garrison)\b"),
+                    ("watchtower", r"\b(watch ?tower|tower|lookout|beacon)\b"))
+NOT_STRONGHOLDS = (*SETTLEMENTS, "district", "tavern", "theater", "temple", "shop")  # "Fort Hollow" is a town
+STRONGHOLD_KM = 0.1  # how far from a map's middle a stronghold can stand and still reach onto it
 
 
 def town_reach_km(people: int | None) -> float:
@@ -213,7 +219,7 @@ def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: 
         # a battle map can be rendered from its streets once the plan is on the globe
         seen["settlement"]["on_globe"] = globe_plan(_atlas_dir(w), seen["settlement"]) is not None
     # rendered from the atlas (a town plan, or a road or river through open country), roads lined up with the globe's
-    seen["renderable"] = _spot_plan(_atlas_dir(w), seen, lon, lat) is not None
+    seen["renderable"] = _spot_plan(_atlas_dir(w), seen, lon, lat, strongholds_near(w, lon, lat)) is not None
     return {"name": existing["name"] if existing else name, "description": text, "day": w.day, "look": seen,
             "existing": existing["@id"] if existing else None}
 
@@ -249,6 +255,33 @@ def plan_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main"
         store.upsert([doc], branch, f"[atlas] add the {v['location_type']} '{v['name']}' for its plan")
         place_id = doc["@id"]
     return {"place": place_id, "name": s["name"], **save_town_plan(store, place_id, branch, info["day"], push=push)}
+
+
+def stronghold_kind(name: str | None) -> str | None:
+    """watchtower, keep or fort, if the name says so."""
+    for kind, pattern in STRONGHOLD_WORDS:
+        if name and re.search(pattern, name, re.I):
+            return kind
+    return None
+
+
+def strongholds_near(w: WorldView, lon: float, lat: float, name: str | None = None) -> list[dict[str, Any]]:
+    """The strongholds round a spot, as plan landmarks: places named a watchtower, keep or fort within
+    ``STRONGHOLD_KM`` (not towns, quarters, inns...), and, when a map is being made here under such a ``name`` and
+    none stands here yet, the spot's own place. Each is seeded by its place's id, so every map that shows it builds it
+    alike."""
+    def mark(kind: str, lon_: float, lat_: float, seed: str) -> dict[str, Any]:
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon_, lat_]},
+                "properties": {"layer": "landmarks", "kind": kind, "seed": seed}}
+    out = []
+    for l in w.of_type("Location"):
+        kind = stronghold_kind(l.get("name"))
+        if kind and l.get("lon") is not None and l.get("location_type") not in NOT_STRONGHOLDS                 and haversine_km((lon, lat), (l["lon"], l["lat"])) <= STRONGHOLD_KM:
+            out.append(mark(kind, l["lon"], l["lat"], l["@id"]))
+    kind = stronghold_kind(name)
+    if kind and not out:  # the place _spot_place will make here
+        out.append(mark(kind, lon, lat, doc_id("Location", stable_uid("spot", round(lon, 4), round(lat, 4)))))
+    return out
 
 
 def _existing_spot(w: WorldView, lon: float, lat: float, km: float = NEAR_KM["same_spot"]) -> dict[str, Any] | None:
@@ -363,15 +396,16 @@ def _built_up(plan: dict[str, Any]):
     return unary_union(parts).buffer(0.00015) if parts else None
 
 
-def wild_plan(folder: Path, lon: float, lat: float, biome: int | None) -> dict[str, Any] | None:
+def wild_plan(folder: Path, lon: float, lat: float, biome: int | None, bare_ok: bool = False) -> dict[str, Any] | None:
     """A plan of open country round the spot, from the atlas: its roads and rivers, and trees as thick as the
-    biome's. None where the renderer can't draw the ground (deserts, snow) or nothing passes through to line up."""
+    biome's. None where the renderer can't draw the ground (deserts, snow) or nothing passes through to line up
+    (unless ``bare_ok``: a stronghold stands there, which is enough to make a map of)."""
     from shapely.geometry import Point, shape
     from shapely.ops import unary_union
     if biome not in TREES_PER_HA:
         return None
     ways = atlas_ways(folder, lon, lat)
-    if not ways:
+    if not ways and not bare_ok:
         return None
     k = 111_320 * math.cos(math.radians(lat))
     span = 120.0  # metres either side of the spot: trees well past the map's edge
@@ -404,17 +438,22 @@ def _land_near(folder: Path, lon: float, lat: float) -> dict[str, Any] | None:
     return None if near.is_empty else {"type": "Feature", "geometry": mapping(near)}
 
 
-def _spot_plan(folder: Path, look_: dict[str, Any], lon: float, lat: float) -> dict[str, Any] | None:
+def _spot_plan(folder: Path, look_: dict[str, Any], lon: float, lat: float,
+               strongholds: list[dict[str, Any]] = ()) -> dict[str, Any] | None:
     """What the renderer builds a map of this spot from: the town's plan on the globe with the atlas's roads up to
-    it, or open country from the atlas; None if neither can be had here."""
+    it, or open country from the atlas; plus the ``strongholds`` standing there (:func:`strongholds_near`); None if
+    neither can be had here."""
     path = globe_plan(folder, look_.get("settlement"))
     if path:
         plan = json.loads(path.read_text("utf-8"))
         plan["features"] = plan.get("features", []) + atlas_ways(folder, lon, lat, avoid=_built_up(plan))
-        return plan
-    if look_.get("on_land"):
-        return wild_plan(folder, lon, lat, (look_.get("biome") or {}).get("index"))
-    return None
+    elif look_.get("on_land"):
+        plan = wild_plan(folder, lon, lat, (look_.get("biome") or {}).get("index"), bare_ok=bool(strongholds))
+    else:
+        plan = None
+    if plan and strongholds:
+        plan["features"] = plan["features"] + list(strongholds)
+    return plan
 
 
 def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "main") -> bool:
@@ -424,7 +463,7 @@ def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "ma
     docs = store.all_documents(branch)
     w = WorldView(docs, WorldView(docs).max_day())  # look() needs a day (recent events)
     folder = _atlas_dir(w)
-    if not _spot_plan(folder, look(w, folder, lon, lat), lon, lat):
+    if not _spot_plan(folder, look(w, folder, lon, lat), lon, lat, strongholds_near(w, lon, lat)):
         return False
     try:
         return bool(client.battlemap_health().get("ok"))
@@ -461,7 +500,9 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
             ensure(saved, w.get(s["id"]))
         except Exception:  # never in the way of the map: its houses are built as houses
             log.exception("Couldn't give the buildings of %s's plan their kinds", s.get("name"))
-    plan = _spot_plan(folder, info["look"], lon, lat)
+    # a watchtower, keep or fort standing here (or the place being made here is one) is built whole
+    held = strongholds_near(w, lon, lat, None if info["existing"] else name)
+    plan = _spot_plan(folder, info["look"], lon, lat, held)
     if not plan:
         raise ValueError("Nothing here to build a battle map from: no town plan on the globe, and no road or river "
                          "through open country")

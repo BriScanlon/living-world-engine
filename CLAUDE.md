@@ -247,7 +247,7 @@ part of a house carries `roof_z`. `pbr(..., mossy=)` scales the moss: thatch is 
 scale grime and green it with moss, and adds `ivy()`; `paint.py` adds `say`/`avoid` to the prompt. Prompts are built
 from the window's layers (`paint.run`): a generic "cobblestones" prompt paved village grass and turned trees to
 boulders. Blender scripts take the code folder as argv[0] and textures/models from `BATTLEMAP_ASSETS`.
-`local._spot_plan`: the town's globe plan + `atlas_ways` (atlas roads by `group` -> `ROAD_WIDTH_M`, rivers
+Strongholds: `local.strongholds_near` (places named by `STRONGHOLD_WORDS` within `STRONGHOLD_KM`, seeded by place id) adds `landmarks` points of kind watchtower/keep/fort; `prep.strongholds` sites them (`STRONGHOLDS` sizes), build.py `build_strongholds`. `local._spot_plan`: the town's globe plan + `atlas_ways` (atlas roads by `group` -> `ROAD_WIDTH_M`, rivers
 `RIVER_WIDTH_M`, sea routes skipped, clipped to `REACH_DEG` and off `_built_up`), else `wild_plan` (open country:
 needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` tells the panel. The worker keeps a
 `clean` copy (before `furnish`), the VTT stores it as the asset's still (so the thumbnail too), and the globe draws
