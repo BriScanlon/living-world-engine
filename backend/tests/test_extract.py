@@ -40,7 +40,7 @@ def test_grounding_drops_echoed_entities_and_their_edges(resolver):
                ExtractedNode(name="Customs Seal of Greywater", type="Item"),
                ExtractedNode(name="Lord Aldric Vane", type="Character"),  # known, mentioned as "the Baron"
                ExtractedNode(name="Alal Shire", type="Location"),          # copied from NAMES
-               ExtractedNode(name="Conquer Dortor", type="Goal")],         # invented
+               ExtractedNode(name="Conquer Dortor", type="Faction")],      # invented
         edges=[ExtractedEdge(kind="WANTS", source="Ysolde Fenwright", target="Customs Seal of Greywater"),
                ExtractedEdge(kind="RELATIONSHIP", source="Ysolde Fenwright", target="Lord Aldric Vane", trust=-40),
                ExtractedEdge(kind="FEARS", source="Lord Aldric Vane", target="The Lantern Company"),

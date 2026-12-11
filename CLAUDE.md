@@ -38,8 +38,11 @@ backend/
             mutations.py (Mutator: applies WorldEventDrafts as docs), runs.py (run registry on disk, SSE),
             strength.py (battle strength from challenge ratings: Forces.side/lair/contest)
   llm/      client.py (OpenAI-compatible structured client), mock.py (deterministic stand-ins for every call)
-  ingestion/ markdown (Obsidian), documents (pypdf/docling), audio (whisper), extract.py (LLM -> graph), resolution,
-            catalogue_link.py (mentions -> SRD/homebrew srd_ref, challenge, species)
+  ingestion/ markdown (Obsidian), documents (pypdf/docling), audio (whisper), extract.py (LLM -> graph: nodes, edges,
+            events; `ground` drops roles, ideas and sheet abilities), resolution.py (aliases, realms, short names
+            and titles among the note's own entities via `near`), pipeline.py (`plan_source` = everything a note
+            would write, `dry_run`; never revives what the DM ended, `put_new`), catalogue_link.py (mentions ->
+            SRD/homebrew srd_ref, challenge, species)
   atlas/    azgaar.py (Full JSON importer -> GeoJSON + PMTiles), sample_world.py (generated planet or region; `mesh="voronoi"` uses `atlas/worldgen/`),
             worldgen/ (native generation, epic #45: mesh.py Voronoi cells, terrain.py heightmap + plates,
             water.py priority-flood lakes, drainage, rivers + tributaries, harbours, climate.py temperature,

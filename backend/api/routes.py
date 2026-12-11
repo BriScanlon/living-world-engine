@@ -1351,13 +1351,14 @@ class TextIngest(BaseModel):
     text: str = Field(min_length=1)
     branch: str = MAIN
     is_session: bool = False
-    in_world_day: int | None = None
+    in_world_day: int | None = None  # blank = the branch's latest day; below 0 = before the campaign's day 0
+    dry_run: bool = False  # work out what the notes would write, write nothing
 
 
 @router.post("/ingest/text")
 def ingest_text(body: TextIngest) -> dict[str, Any]:
     job = start_job([Source(name=body.title, kind="markdown", text=body.text, is_session=body.is_session)],
-                    body.branch, body.in_world_day)
+                    body.branch, body.in_world_day, dry_run=body.dry_run)
     return job.dump()
 
 
@@ -1372,7 +1373,8 @@ def _save_upload(f: UploadFile) -> str:
 
 @router.post("/ingest/files")
 def ingest_files(files: list[UploadFile] = File(...), branch: str = Form(MAIN),
-                 is_session: bool = Form(False), in_world_day: int | None = Form(None)) -> dict[str, Any]:
+                 is_session: bool = Form(False), in_world_day: int | None = Form(None),
+                 dry_run: bool = Form(False)) -> dict[str, Any]:
     sources = []
     for f in files:
         ext = Path(f.filename or "").suffix.lower()
@@ -1388,7 +1390,7 @@ def ingest_files(files: list[UploadFile] = File(...), branch: str = Form(MAIN),
             raise HTTPException(400, f"Unsupported file type: {f.filename}")
         sources.append(Source(name=f.filename or "upload", kind=kind, path=_save_upload(f),
                               is_session=is_session or kind == "audio"))
-    return start_job(sources, branch, in_world_day).dump()
+    return start_job(sources, branch, in_world_day, dry_run=dry_run).dump()
 
 
 @router.post("/ingest/audio")

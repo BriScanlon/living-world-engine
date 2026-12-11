@@ -168,12 +168,15 @@ until they investigate; rumors spread `BELIEVES` edges to locals.
 | Obsidian / Markdown | YAML frontmatter → node properties (`type`, `aliases`, `faction`, `location`, `wants`, `needs`, `fears`, `controls`, `owns`, `allies`, `rivals`, `enemies`, `knows`…); `[[Wikilinks]]` → baseline edges (an agent's note linking `[[X]]` ⇒ it KNOWS X; unknown links become stub nodes) |
 | PDF / Word / HTML | `docling` → Markdown (fallback `pypdf` / `python-docx`), chunked by heading |
 | Session notes / audio | text, or `faster-whisper` transcript; facts stamped with the in-world day |
-| Extraction | LLM → `{nodes, edges}` (incl. inferred WANTS/NEEDS and KNOWS). Mock mode uses pattern heuristics ("X fears Y", "X owes Y"…) |
-| Entity resolution | alias table + honorific stripping + `rapidfuzz` — "The Baron", "Lord Vane", "Baron Vane" → `Character/lord-aldric-vane`; new surface forms are saved as `Alias` docs |
+| Extraction | LLM → `{nodes, edges, events}`: only what the text states (no guessed motives). Nodes are named things; a role on its own ("the captain", "guards") or an idea ("hunger", "unrest") is never a node, and a wanted or feared idea is kept as words. Spells, features and traits are never items: a **character sheet** (stats, AC, hit points) is read as one character with species, role and gear. Mock mode uses pattern heuristics ("X fears Y", "X owes Y"…) |
+| Entity resolution | alias table + honorific and realm stripping + `rapidfuzz` — "The Baron", "Lord Vane", "Baron Vane" → `Character/lord-aldric-vane`, "Varn" → the Kingdom of Varn; inside one note, a short name or title only one of its entities fits ("the bridge", "the Captain") links to it, and a first name only one character has links to them. A note titled with a known entity's name (`Tamsin Reed.md`) is about them. New nicknames are saved as `Alias` docs (titles and plain nouns are not) |
+| Events | what happened (who, to whom, where) becomes an `Event` on the ingest's day, less "N days ago" when the text says so; those in it know of it. Give **a day below 0** for the recent past, before the campaign's day 0 |
+| Your edits stand | a note never brings back what the DM ended (a removed entity, edge or event stays removed and isn't linked to), the model only fills fields an entity lacks, and lore keeps existing relationships and owners (session notes and a note's own frontmatter may change them) |
 | Catalogue links | inside the campaign's homebrew layer: a creature or treasure that matches an SRD or **homebrew** entry gets its `srd_ref` (a creature also its challenge rating and threat, so it counts in battle strength), and a character's people becomes its `species` ("Ysolde, a Mirefolk smuggler", "two Marsh Wights", "the trolls" all match; homebrew wins over the SRD). The model is told which homebrew names the passage uses; mock mode finds them by name |
 
-Each file is one commit. Ingest into a scratch branch (e.g. `ingest-session-15`), review it in
-the map (or Library → Ingest's drafts), then merge.
+Each file is one commit. **Preview** (`dry_run`) reads the notes and lists what they would add or change without
+writing anything; or ingest into a scratch branch (e.g. `ingest-session-15`), review it in the map (or Library →
+Ingest's drafts), then merge.
 
 ### 3. Simulation (`backend/simulation/engine.py`)
 
@@ -765,7 +768,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
-| POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion |
+| POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
 | POST | `/api/admin/seed?reset=true` | reset to the demo world |
 
 ---
