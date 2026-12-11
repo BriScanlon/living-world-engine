@@ -223,6 +223,31 @@ def test_a_towns_buildings_are_given_what_they_are():
     assert "chapel" in vk and "barn" in vk and "temple" not in vk and "guildhall" not in vk
 
 
+def test_a_big_town_has_a_playhouse_and_a_fighting_pit_on_broad_footprints():
+    """A playhouse wants a broad footprint, out on the edge; a fighting pit a smaller one; a small town has neither
+    unless its lore says so."""
+    from shapely.geometry import MultiPolygon, box, mapping
+    from atlas import buildings
+    fc, houses = _toy_town()
+    k = 1 / 111_000
+    # broad footprints out past the walls (24 m and 16 m across): more than the temple and the tannery would take
+    big = [box(90 * k, -12 * k, 114 * k, 12 * k), box(-114 * k, -12 * k, -90 * k, 12 * k),
+           box(-112 * k, 40 * k, -96 * k, 56 * k), box(96 * k, -56 * k, 112 * k, -40 * k)]
+    fc["features"].append({"type": "Feature", "properties": {"layer": "buildings"},
+                           "geometry": mapping(MultiPolygon(big))})
+    kinds = buildings.assign(fc, people=8000, seed="Location/toy")
+    assert kinds.count("playhouse") == kinds.count("fightpit") == 1
+    # each on a broad footprint (the toy town's own houses are 10 m across), the playhouse on a 24 m one
+    assert kinds[-4:].index("playhouse") in (0, 1) and "fightpit" in kinds[-4:]
+    small = buildings.assign(fc, people=1500, seed="Location/toy")
+    assert "playhouse" not in small and "fightpit" not in small
+    told = buildings.assign(fc, people=1500, seed="Location/toy", shows=frozenset({"playhouse"}))
+    assert told.count("playhouse") == 1 and "fightpit" not in told
+    lore = {"@id": "Location/toy", "population": 1500, "description": "Famed for its bear-baiting."}
+    assert "fightpit" in [f["properties"]["kind"] for f in buildings.given(fc, lore)["features"]
+                          if f["properties"].get("layer") == "buildings"]
+
+
 def test_a_plan_on_the_globe_keeps_its_buildings_kinds(tmp_path):
     """The plan's buildings regrouped by kind, the same buildings in the same place; given once, then kept."""
     import json

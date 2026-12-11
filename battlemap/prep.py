@@ -210,6 +210,16 @@ def plots(block, keep_off, rnd):
     return out
 
 
+ARENAS = ("playhouse", "fightpit")  # built round (blender/build.py arena)
+
+
+def arena_plot(rect):
+    """The round plot of a playhouse or a fighting pit: the circle in its rectangle (as a 32-gon)."""
+    xy = list(rect.exterior.coords)[:4]
+    r = min(math.dist(xy[0], xy[1]), math.dist(xy[1], xy[2])) / 2
+    return rect.centroid.buffer(r, quad_segs=8)
+
+
 def squared(g):
     """Each part as a house: a rectangle inside it (square to it) when it is nearly one or a bit odd, nothing when it
     is a sliver. Inside, never round it: a plan's houses share walls, and a rectangle round a skewed one pokes into
@@ -523,6 +533,8 @@ def _run(a) -> dict:
                     continue
                 else:
                     new = squared(q.difference(keep_off))
+                    if kind in ARENAS:  # a ring of galleries: its plot is the circle in the footprint's rectangle
+                        new = [arena_plot(h) for h in new]
                 houses += new
                 house_kinds += [kind] * len(new)
     if not held.is_empty:  # a stronghold's ground is its own
