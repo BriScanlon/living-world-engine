@@ -78,7 +78,7 @@ def view(w: WorldView) -> PartyView:
     how: dict[str, int] = {}
 
     def saw(place: str, day: int, rank: int) -> None:
-        if day > been.get(place, -1) or (day == been[place] and rank > how[place]):
+        if place not in been or day > been[place] or (day == been[place] and rank > how[place]):  # days may be < 0
             been[place], how[place] = day, rank
 
     for e in w.of_type("EpistemicEdge"):
