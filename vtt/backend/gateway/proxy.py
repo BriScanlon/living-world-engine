@@ -141,13 +141,12 @@ def dm_app() -> FastAPI:
             return
         await pipe_socket(ws, name, str(ws.url.query))
 
-    @app.put("/api/comfy-pool")
-    async def comfy_pool(request: Request) -> Response:
-        """The engine's list of helper machines' ComfyUI (#143), kept here for every table's process: only the
-        engine (its key) may set it."""
+    async def _pool(request: Request, what: str, file: str, field: str, keep) -> Response:
+        """An engine's list of helper machines' services, kept here for every table's process: only the engine (its
+        key) may set it."""
         given = request.headers.get("X-LWE-Engine-Key", "")
         if not (ENGINE_KEY and secrets.compare_digest(given, ENGINE_KEY)):
-            return JSONResponse({"detail": "Only the engine sets the ComfyUI pool"}, 403)
+            return JSONResponse({"detail": f"Only the engine sets the {what}"}, 403)
         import json
         import time
         from .tables import DATA_DIR
@@ -155,16 +154,28 @@ def dm_app() -> FastAPI:
             body = await request.json()
         except ValueError:
             return JSONResponse({"detail": "Not JSON"}, 422)
-        keep = [{"url": s["url"].rstrip("/"), "name": str(s.get("name") or "")[:60],
-                 "models": s.get("models") if isinstance(s.get("models"), dict) else None}
-                for s in (body.get("servers") or []) if isinstance(s, dict) and isinstance(s.get("url"), str)
-                and s["url"].startswith(("http://", "https://"))]
-        p = DATA_DIR / "comfy_pool.json"
+        kept = keep([s for s in (body.get(field) or []) if isinstance(s, dict) and isinstance(s.get("url"), str)
+                     and s["url"].startswith(("http://", "https://"))])
+        p = DATA_DIR / file
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        tmp.write_text(json.dumps({"at": time.time(), "servers": keep}), encoding="utf-8")
+        tmp.write_text(json.dumps({"at": time.time(), field: kept}), encoding="utf-8")
         os.replace(tmp, p)
-        return JSONResponse({"servers": len(keep)})
+        return JSONResponse({field: len(kept)})
+
+    @app.put("/api/comfy-pool")
+    async def comfy_pool(request: Request) -> Response:
+        """Helper machines' ComfyUI (#143)."""
+        return await _pool(request, "ComfyUI pool", "comfy_pool.json", "servers", lambda ss: [
+            {"url": s["url"].rstrip("/"), "name": str(s.get("name") or "")[:60],
+             "models": s.get("models") if isinstance(s.get("models"), dict) else None} for s in ss])
+
+    @app.put("/api/battlemap-pool")
+    async def battlemap_pool(request: Request) -> Response:
+        """Helper machines' battle-map workers (#158), with their keys: the file stays in the gateway's data."""
+        return await _pool(request, "battle-map pool", "battlemap_pool.json", "workers", lambda ws: [
+            {"url": w["url"].rstrip("/"), "name": str(w.get("name") or "")[:60], "key": str(w.get("key") or "")[:200]}
+            for w in ws])
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
     async def anything(path: str, request: Request) -> Response:

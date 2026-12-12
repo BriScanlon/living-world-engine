@@ -22,7 +22,8 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from ..config import settings
-from . import flows
+from . import battlemap_pool, flows
+from .battlemap_pool import Worker
 
 Report = Callable[[str, float, str], Awaitable[None]]
 POLL_S = 2.0
@@ -35,25 +36,40 @@ class BattlemapError(RuntimeError):
     pass
 
 
-def _headers() -> dict[str, str]:
-    return {"X-Battlemap-Key": settings.battlemap_key} if settings.battlemap_key else {}
+_handing_out: asyncio.Lock | None = None  # a worker is picked and given the job under it: the next pick counts it
 
 
-def _client() -> httpx.AsyncClient:  # tests swap this for one on a mock transport
-    return httpx.AsyncClient(base_url=settings.battlemap_url, headers=_headers(), timeout=60)
+def _lock() -> asyncio.Lock:
+    global _handing_out
+    if _handing_out is None:
+        _handing_out = asyncio.Lock()
+    return _handing_out
+
+
+def _client(w: Worker) -> httpx.AsyncClient:  # tests swap this for one on a mock transport
+    return httpx.AsyncClient(base_url=w.url, headers=w.headers(), timeout=60)
 
 
 async def health() -> dict[str, Any]:
-    """The worker's own health (Blender, assets, ComfyUI), or why it can't be reached."""
-    if not settings.battlemap_url:
-        return {"ok": False, "configured": False, "error": "No battle-map worker configured (BATTLEMAP_URL)"}
-    try:
-        async with _client() as cli:
-            r = await cli.get("/health", timeout=10)
-            r.raise_for_status()
-            return {**r.json(), "configured": True}
-    except httpx.HTTPError as e:
-        return {"ok": False, "configured": True, "error": f"Battle-map worker unreachable: {e}"}
+    """A worker's own health (Blender, assets, ComfyUI): the configured one's, or the first of the farm's (#158) that
+    is ok; else why none can be used. ``workers``: how many there are."""
+    ws = battlemap_pool.workers()
+    if not ws:
+        return {"ok": False, "configured": False, "workers": 0,
+                "error": "No battle-map worker configured (BATTLEMAP_URL) and none on the helper machines"}
+    first: dict[str, Any] | None = None
+    for w in ws:
+        try:
+            async with _client(w) as cli:
+                r = await cli.get("/health", timeout=10)
+                r.raise_for_status()
+                h = {**r.json(), "configured": True, "workers": len(ws), "worker": w.name or w.url}
+        except httpx.HTTPError as e:
+            h = {"ok": False, "configured": True, "workers": len(ws), "error": f"Battle-map worker unreachable: {e}"}
+        if h.get("ok"):
+            return h
+        first = first or h
+    return first or {}
 
 
 def context_pictures(context: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -82,8 +98,6 @@ def plan_geometry(plan_id: str) -> dict[str, Any]:
 
 async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
     """Have the worker render and paint the map; returns the new library asset."""
-    if not settings.battlemap_url:
-        raise BattlemapError("No battle-map worker configured (set BATTLEMAP_URL)")
     land = payload.get("land")
     if payload.get("geometry_path"):  # given whole, kept on disk by the route
         from pathlib import Path
@@ -99,13 +113,18 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
     from . import comfy_pool
     if pool := comfy_pool.servers():  # helper machines' ComfyUI: the worker may paint there (#143)
         req["comfy"] = pool
-    await report("queued", 0.0, STAGES["queued"])
+    async with _lock():  # the farm's least busy worker (#158), given the job before the next map picks
+        w = await battlemap_pool.pick()
+        if w is None:
+            raise BattlemapError("No battle-map worker configured (set BATTLEMAP_URL, or add a helper machine with one)")
+        await report("queued", 0.0, STAGES["queued"] + (f" ({w.name})" if w.name else ""))
+        async with _client(w) as cli:
+            r = await cli.post("/jobs", json=req)
+            if r.status_code >= 400:
+                raise BattlemapError(f"Battle-map worker refused the job: {r.text[:300]}")
+            jid = r.json()["id"]
     deadline = time.monotonic() + settings.comfy_timeout_s + 1800
-    async with _client() as cli:
-        r = await cli.post("/jobs", json=req)
-        if r.status_code >= 400:
-            raise BattlemapError(f"Battle-map worker refused the job: {r.text[:300]}")
-        jid = r.json()["id"]
+    async with _client(w) as cli:
         dropped = 0
         while True:
             await asyncio.sleep(POLL_S)

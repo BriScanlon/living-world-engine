@@ -118,6 +118,8 @@ def health() -> dict[str, Any]:
     blender = shutil.which(BLENDER) or (BLENDER if Path(BLENDER).exists() else None)
     return {"ok": bool(blender) and (ASSETS / "textures").is_dir(), "blender": blender,
             "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize() + _paints.qsize(), "lanes": LANES,
+            # jobs not finished (waiting or being worked on): the farm's measure of how busy it is (#158)
+            "active": sum(1 for j in list(JOBS.values()) if j["status"] in ("queued", "running")),
             "px_per_square": PX_PER_SQUARE, "conditions": list(condition.LEVELS),
             "climates": list(condition.CLIMATES), "peoples": list(condition.PEOPLES),
             "cultures": list(condition.CULTURES), "districts": list(condition.DISTRICTS)}

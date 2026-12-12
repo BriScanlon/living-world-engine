@@ -123,3 +123,15 @@ def test_the_engine_sets_one_comfyui_pool_for_every_table(gw):
     for who in (alice, bob):
         got = httpx.get(gw["dm"] + "/api/comfy-pool", headers=who, timeout=90).json()["servers"]
         assert [s["name"] for s in got] == ["gpu-box"]
+
+
+def test_the_engine_sets_one_battlemap_farm_for_every_table(gw):
+    """#158: only the engine's key sets it; each DM's table sees the same workers, never their keys."""
+    alice = {"X-LWE-Proxy-Key": SECRET, "X-authentik-username": "alice"}
+    farm = {"workers": [{"url": "http://10.0.0.7:8095", "name": "render-box", "key": "k1"},
+                        {"url": "ftp://10.0.0.8", "name": "nope"}]}
+    assert httpx.put(gw["dm"] + "/api/battlemap-pool", headers=alice, json=farm).status_code == 403
+    r = httpx.put(gw["dm"] + "/api/battlemap-pool", headers={"X-LWE-Engine-Key": ENGINE}, json=farm)
+    assert r.status_code == 200 and r.json() == {"workers": 1}
+    got = httpx.get(gw["dm"] + "/api/battlemap-pool", headers=alice, timeout=90).json()["workers"]
+    assert [w["name"] for w in got] == ["render-box"] and "key" not in got[0]

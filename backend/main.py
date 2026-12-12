@@ -76,6 +76,11 @@ def _world_blocks() -> None:
         comfy_pool.start()
     except Exception:  # noqa: BLE001
         log.exception("Could not start sending the ComfyUI pool")
+    try:  # helper machines' battle-map workers, sent to the VTT (#158)
+        from vtt_link import battlemap_pool
+        battlemap_pool.start()
+    except Exception:  # noqa: BLE001
+        log.exception("Could not start sending the battle-map farm")
 
 
 def _warm_parchment(store) -> None:

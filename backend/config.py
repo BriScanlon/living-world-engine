@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     llm_concurrency: int = 4  # calls at once per LLM server (LLM_BASE_URL, and each helper's Ollama)
     llm_pool: bool = True  # helper machines' Ollama take calls too (#142)
     comfy_pool: bool = True  # helper machines' ComfyUI are sent to the VTT for its paintings (#143)
+    battlemap_farm: bool = True  # helper machines' battle-map workers are sent to the VTT (#158)
     llm_timeout_seconds: float = 120.0
     llm_max_retries: int = 2
     # Cap on each reply, so a model that starts looping stops instead of running until the timeout.

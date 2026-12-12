@@ -805,8 +805,15 @@ If that fails the old code stays, the page shows "update failed" with the reason
 Helpers run by hand from a checkout are never updated in place. Helpers installed before this need their installer
 run once more to get the launcher.
 
-**What each machine is given**: under each machine, *Give it:* switches world building (CPU), its Ollama and its
-ComfyUI on or off separately, e.g. a GPU PC that should paint and answer model calls but not build the world map.
+**The battle-map farm** (#157, phase 1 #158): a helper machine that also runs a battle-map worker (`battlemap/`, on
+port 8095 or `BATTLEMAP_PORT`; its key from `BATTLEMAP_KEY`, `BATTLEMAP_KEY_FILE` or `battlemap_key` in the helper's
+settings) joins the farm: the engine sends it to the VTT, and each battle map goes to the worker with the fewest jobs
+in hand for each of its lanes (the configured `VTT_BATTLEMAP_URL` wins a tie). Battle maps no longer wait behind the
+VTT's other jobs: up to 8 from a table run at once, spread over the farm. `BATTLEMAP_FARM=false` keeps them on the
+configured worker.
+
+**What each machine is given**: under each machine, *Give it:* switches world building (CPU), its Ollama, its
+ComfyUI and its battle-map worker on or off separately, e.g. a GPU PC that should paint and answer model calls but not build the world map.
 Switching world building off sends the areas it holds back to the server. An Ollama that is the server's own
 (`LLM_BASE_URL`) is always used by the server. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
