@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
@@ -1479,6 +1479,77 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
 const LOCAL_ZOOM = 9; // close enough to pick a spot for a battle map
 
 /** Zoomed in close: paint a battle map of the spot under the crosshair, described from the world around it. */
+/** Battle maps of a whole area at once (#160): the tiles round the spot or the town's whole plan, sent across the
+ * battle-map farm in waves so each is painted to match the ones made before it; followed in the job tray. */
+function AreaMaps({ lon, lat, branch, day, town, cond, onStarted }: {
+  lon: number; lat: number; branch: string; day: number | null; town: string | null; cond: Condition | "";
+  onStarted: (message: string) => void;
+}) {
+  const [area, setArea] = useState<string>("");
+  const [redo, setRedo] = useState(false);
+  const [plan, setPlan] = useState<LocalMaps | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const body = useMemo(() => area ? {
+    lon, lat, branch, day, redo, area: (area === "town" ? "town" : "around") as "town" | "around",
+    radius: area === "town" ? 1 : Number(area), condition: cond || null,
+  } : null, [area, lon, lat, branch, day, redo, cond]);
+  useEffect(() => {
+    setPlan(null); setErr(null);
+    if (!body) return;
+    let live = true;
+    api.localMaps({ ...body, preview: true }).then((p) => { if (live) setPlan(p); })
+      .catch((e) => { if (live) setErr((e as Error).message); });
+    return () => { live = false; };
+  }, [body]);
+  const start = async () => {
+    if (!body || !plan || !confirmWrite("Making the battle maps")) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.localMaps(body);
+      onStarted(r.job ? `${r.tiles} battle maps queued in ${r.waves.length} waves: follow them in the job tray.`
+        : "Every tile there already has a battle map.");
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-1 border-t border-ink-800 pt-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select className={cx(inputCls, "w-auto py-1 text-xs")} value={area} onChange={(e) => setArea(e.target.value)}
+          title="Battle maps that join up edge to edge, made across your battle-map machines">
+          <option value="">Or a whole area at once…</option>
+          <option value="1">This map and the 8 round it (3 × 3)</option>
+          <option value="2">5 × 5 maps round here</option>
+          <option value="3">7 × 7 maps round here</option>
+          {town && <option value="town">All of {town}</option>}
+        </select>
+        {area && (
+          <label className="flex items-center gap-1 text-xs text-ink-300" title="Make tiles that already have a map again">
+            <input type="checkbox" checked={redo} onChange={(e) => setRedo(e.target.checked)} /> Redo existing
+          </label>
+        )}
+      </div>
+      {area && !plan && !err && <p className="text-xs text-ink-400"><Spinner className="h-3 w-3" /> Counting the maps…</p>}
+      {plan && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-ink-300">
+            {plan.tiles ? `${plan.tiles} battle maps in ${plan.waves.length} waves (neighbours never at once, so they join up)`
+              : "Nothing to make"}
+            {plan.existing ? `; ${plan.existing} already made, left as they are` : ""}
+          </span>
+          {plan.tiles > 0 && (
+            <Button variant="primary" disabled={busy} onClick={start}
+              title="Rendered across your battle-map machines; tiles with nothing to build are skipped">
+              {busy ? <Spinner /> : "✦"} Make {plan.tiles} battle maps
+            </Button>
+          )}
+        </div>
+      )}
+      {err && <p className="text-xs text-rose-300">{err}</p>}
+    </div>
+  );
+}
+
 function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
   mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null; today: number | null;
   onToday: () => void; onLinked: (place: string) => void;
@@ -1620,6 +1691,9 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
                   </Button>
                   {condSelect}
                 </div>
+                <AreaMaps lon={brief.look.lon} lat={brief.look.lat} branch={branch} day={day} cond={cond}
+                  town={brief.look.settlement.name}
+                  onStarted={(m) => { setBrief(null); setStatus(m); }} />
               </div>
             )}
           </div>
@@ -1636,6 +1710,10 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
                 </Button>
                 {condSelect}
               </div>
+            )}
+            {brief.look.renderable && (
+              <AreaMaps lon={brief.look.lon} lat={brief.look.lat} branch={branch} day={day} cond={cond} town={null}
+                onStarted={(m) => { setBrief(null); setStatus(m); }} />
             )}
             <div className="flex items-center gap-1.5">
               <Button variant={brief.look.renderable ? "secondary" : "primary"} disabled={busy || text.trim().length < 3}

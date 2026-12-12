@@ -668,6 +668,11 @@ export const api = {
   paintLocal: (body: { lon: number; lat: number; branch: string; day: number | null; name?: string; description?: string;
     renderer?: "auto" | "plan" | "paint"; condition?: Condition | null }) =>
     req<{ place: string; name: string; job: string; renderer: "plan" | "paint" }>("/atlas/local-map", json(body)),
+  /** Battle maps of a whole area (#160): the tiles round the spot (`radius` 1 = 3 x 3) or the town's whole plan, sent
+   * across the battle-map farm in waves as one job in the tray; `preview` only counts them */
+  localMaps: (body: { lon: number; lat: number; branch: string; day: number | null; area: "around" | "town";
+    radius?: number; condition?: Condition | null; redo?: boolean; preview?: boolean }) =>
+    req<LocalMaps>("/atlas/local-maps", json(body)),
   /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
   planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
     req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
@@ -678,6 +683,7 @@ export const api = {
   jobs: () => req<{ jobs: TrayJob[] }>("/jobs"),
   /** Take a finished job off the tray ("finished": all of them) */
   dismissJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}`, { method: "DELETE" }),
+  stopJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}/stop`, { method: "POST" }),
   machines: () => req<Machines>("/machines"),
   machineJoinCode: () => req<{ code: string; expires: number }>("/machines/join-codes", { method: "POST" }),
   setMachine: (id: string, enabled: boolean) =>
@@ -692,7 +698,7 @@ export const api = {
 /** A long job in the job tray: a painting, a town plan, portraits, or a forecast. */
 export interface TrayJob {
   id: string;
-  kind: "paint" | "town-plan" | "own-plan" | "portraits" | "plan-pins" | "forecast" | "world";
+  kind: "paint" | "town-plan" | "own-plan" | "portraits" | "plan-pins" | "forecast" | "world" | "battlemaps";
   title: string;
   place: string | null;
   branch: string;
@@ -703,9 +709,15 @@ export interface TrayJob {
   progress: number | null;
   error: string | null;
   resumable?: boolean;
+  /** a batch of battle maps: Stop lets the maps in hand finish and starts no more */
+  stoppable?: boolean;
+  stop?: boolean;
   started_at: number;
   finished_at: number | null;
 }
+
+/** What a batch of battle maps makes: tiles to make, per wave, and how many already have a map (left alone). */
+export interface LocalMaps { name: string | null; tiles: number; waves: number[]; existing: number; job: string | null }
 
 /** How well kept a place looks on a battle map rendered from its plan (clean stone ... ivy and weeds). */
 export type Condition = "pristine" | "kept" | "worn" | "overgrown";

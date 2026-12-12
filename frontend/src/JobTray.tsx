@@ -76,6 +76,10 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
     setJobs((js) => js.filter((x) => x.id !== j.id));
     await api.dismissJob(j.id).catch(() => undefined);
   };
+  const stop = async (j: TrayJob) => {
+    setJobs((js) => js.map((x) => x.id === j.id ? { ...x, stop: true, message: "Stopping: the maps in hand will finish" } : x));
+    await api.stopJob(j.id).catch(() => undefined);
+  };
   const clearFinished = async () => {
     markSeen();
     setJobs((js) => js.filter((x) => x.status === "running" || x.kind === "forecast"));
@@ -149,6 +153,12 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
                         Open
                       </Button>
                     ) : null}
+                    {j.status === "running" && j.stoppable && (
+                      <Button variant="ghost" className="px-2 py-0.5 text-xs" disabled={j.stop}
+                        title="The maps being made finish; no more are started" onClick={() => stop(j)}>
+                        {j.stop ? "Stopping…" : "Stop"}
+                      </Button>
+                    )}
                     {j.status !== "running" && j.kind !== "forecast" && j.kind !== "world" && (
                       <button type="button" aria-label={`Remove ${j.title} from the list`} title="Remove from the list"
                         className="rounded px-1 text-ink-500 hover:text-ink-100" onClick={() => dismiss(j)}>✕</button>
