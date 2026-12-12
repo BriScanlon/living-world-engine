@@ -31,7 +31,9 @@ import condition  # noqa: E402
 COND = condition.get(WINDOW.get("condition"), WINDOW.get("climate"))
 BUILT = condition.buildings(WINDOW.get("climate"), WINDOW.get("people"), WINDOW.get("culture"))  # what with, by whom
 STYLE = condition.style(BUILT)  # how houses are shaped here
-CX, CY = WINDOW.get("centre") or (0.0, 0.0)  # the window's centre on its plan: where "here" is, for the seeds
+# where the window's middle is, for the seeds: in the world's frame (prep.world_at) when the map is laid on the globe,
+# so every map showing a piece of ground seeds it alike; else on its plan
+CX, CY = WINDOW.get("world") or WINDOW.get("centre") or (0.0, 0.0)
 
 
 def at(x, y, salt=""):
@@ -2821,7 +2823,39 @@ def build_plan():
         draw_ground(flat, ink=False)
     frame(sc, WM, HM)
     sc.render.resolution_x, sc.render.resolution_y = round(SW * PX * SCALE), round(SH * PX * SCALE)
+    if WINDOW.get("world"):
+        world_textures(CX, CY)
     render(sc, OUT_PNG)
+
+
+def world_textures(wx: float, wy: float) -> int:
+    """Every procedural texture read from object coordinates (grass, earth, verges, paving, water) read from the
+    world's instead: the scene is built round the map's middle, so the same piece of ground had another pattern on
+    each map that showed it, and the painter, following its render, painted the maps next door unlike each other.
+    Object coordinates plus the object's location plus where the map's middle is are the same on every map: for
+    what is made in place (origin at the map's middle) that is the world position; for what is placed (a stall, a
+    cart), its own pattern stays turned with it. Returns how many texture inputs were moved."""
+    moved = 0
+    trees = [m.node_tree for m in bpy.data.materials if m.use_nodes and m.node_tree] + list(bpy.data.node_groups)
+    for nt in trees:
+        for n in list(nt.nodes):
+            if n.bl_idname != "ShaderNodeTexCoord" or not n.outputs["Object"].links:
+                continue
+            info = nt.nodes.new("ShaderNodeObjectInfo")
+            here = nt.nodes.new("ShaderNodeVectorMath")  # the object's location, in the world's frame
+            here.operation = "ADD"
+            here.inputs[1].default_value = (wx, wy, 0.0)
+            nt.links.new(info.outputs["Location"], here.inputs[0])
+            add = nt.nodes.new("ShaderNodeVectorMath")
+            add.operation = "ADD"
+            nt.links.new(here.outputs["Vector"], add.inputs[1])
+            for link in list(n.outputs["Object"].links):
+                to = link.to_socket
+                nt.links.remove(link)
+                nt.links.new(add.outputs["Vector"], to)
+                moved += 1
+            nt.links.new(n.outputs["Object"], add.inputs[0])
+    return moved
 
 
 build_plan()
