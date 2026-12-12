@@ -984,9 +984,10 @@ def _world_block_jobs(now: float) -> list[dict[str, Any]]:
             continue
         status = "running" if st["running"] else "failed" if st["failed"] else "done"
         total = st["total"] or 0
+        helped = f" ({st['helpers']} by helper machines)" if st.get("helpers") else ""
         out.append({"id": f"world-{slug}", "kind": "world", "title": "Detailing the world map", "place": None,
                     "branch": "main", "campaign": None, "ref": slug, "status": status,
-                    "message": f"{st['done']} of {total} areas" if total else "Starting…",
+                    "message": f"{st['done']} of {total} areas{helped}" if total else "Starting…",
                     "progress": (st["done"] / total) if total else None, "error": st["failed"],
                     "started_at": st["started_at"], "finished_at": st["finished_at"]})
     return out
@@ -1460,9 +1461,12 @@ def _admin() -> None:
 
 @router.get("/machines")
 def list_machines() -> dict[str, Any]:
+    """Helper machines, the versions they must match, and where they reach the engine."""
     import agents
+    from atlas import blockgen, blocks
     _admin()
-    return {"machines": agents.machines()}
+    return {"machines": agents.machines(), "engine_url": get_settings().agent_public_url or None,
+            "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION}}
 
 
 @router.post("/machines/join-codes")

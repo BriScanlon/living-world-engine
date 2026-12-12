@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     # worker processes (0 = one at a time in the background thread)
     atlas_world_blocks: bool = True
     atlas_block_workers: int = 4
+    # Where helper machines reach the engine (shown on the Machines page); empty: this page's host on port 8000
+    agent_public_url: str = ""
     parchment_warm_zoom: int = 8
     parchment_warm_tiles: int = 1500
     # Processes drawing parchment tiles side by side (0 = in the request's own thread, one at a time)

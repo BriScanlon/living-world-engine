@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, Machine, Machines as MachineList, Me } from "../api";
+import { Badge, Button, Card, Empty, ErrorBox, Spinner } from "../ui";
+
+const ago = (t: number) => {
+  const s = Math.max(0, Date.now() / 1000 - t);
+  return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago`
+    : `${Math.round(s / 86400)} days ago`;
+};
+
+/** Helper machines (epic #137): other PCs on the network that take work off the server. Admins only. */
+export default function Machines({ me }: { me: Me | null }) {
+  const [list, setList] = useState<MachineList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState<{ code: string; expires: number } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.machines().then((m) => { setList(m); setError(null); }).catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  if (me && !me.admin) return <Empty>Only admins manage helper machines.</Empty>;
+
+  const engine = list?.engine_url || `http://${location.hostname}:8000`;
+  const act = async (id: string, f: () => Promise<unknown>) => {
+    setBusy(id); setError(null);
+    try { await f(); load(); } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+  };
+  const newCode = () => act("code", async () => setCode(await api.machineJoinCode()));
+
+  return (
+    <div className="space-y-4">
+      <Card title="Helper machines"
+        subtitle="Other computers on your network that take work off the server: they build the world map's detail now, and later will share their Ollama and ComfyUI."
+        actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}>✦ Add a machine</Button>}>
+        <ErrorBox error={error} />
+        {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
+        {!list ? <Spinner /> : list.machines.length === 0 ? (
+          <Empty>No helper machines yet. Add one to share the work.</Empty>
+        ) : (
+          <ul className="divide-y divide-ink-800">
+            {list.machines.map((m) => (
+              <MachineRow key={m.id} m={m} versions={list.versions} busy={busy === m.id} removing={removing === m.id}
+                onSwitch={() => act(m.id, () => api.setMachine(m.id, !m.enabled))}
+                onRemove={() => (removing === m.id
+                  ? act(m.id, () => api.removeMachine(m.id)).then(() => setRemoving(null))
+                  : setRemoving(m.id))}
+                onKeep={() => setRemoving(null)} />
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }: {
+  m: Machine; versions: MachineList["versions"]; busy: boolean; removing: boolean;
+  onSwitch: () => void; onRemove: () => void; onKeep: () => void;
+}) {
+  const cpu = m.capabilities.cpu;
+  const behind = m.version.block !== undefined && (m.version.block !== versions.block || m.version.frame !== versions.frame);
+  return (
+    <li className="flex flex-wrap items-start gap-3 py-3">
+      <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${!m.enabled ? "bg-ink-600" : m.online ? "bg-emerald-400" : "bg-rose-400"}`} />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink-100">{m.name}</span>
+          {!m.enabled ? <Badge>switched off</Badge> : m.online ? <Badge tone="green">online</Badge>
+            : <Badge tone="red">offline · {ago(m.last_seen)}</Badge>}
+          {behind && <Badge tone="ember" title="It runs older code: it's given no work until it's updated">needs update</Badge>}
+        </div>
+        <div className="text-xs text-ink-400">
+          {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}
+          {m.added_by ? ` · added by ${m.added_by}` : ""}
+        </div>
+        {m.jobs.length > 0 && (
+          <div className="text-xs text-ink-300">
+            Building {m.jobs.map((j) => j.block ? `${j.slug} area ${j.block}` : j.kind).join(", ")}
+          </div>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Button disabled={busy} onClick={onSwitch}>{m.enabled ? "Switch off" : "Switch on"}</Button>
+        {removing ? (
+          <>
+            <Button variant="danger" disabled={busy} onClick={onRemove}>Remove it</Button>
+            <Button onClick={onKeep}>Keep</Button>
+          </>
+        ) : <Button disabled={busy} onClick={onRemove}>Remove…</Button>}
+      </div>
+    </li>
+  );
+}
+
+function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: number }; engine: string; onClose: () => void }) {
+  const run = `python -m helper --engine ${engine} --join ${code.code}`;
+  return (
+    <div className="mb-4 space-y-2 rounded-lg border border-ember-600/40 bg-ember-600/10 p-3 text-sm text-ink-200">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          Join code <code className="rounded bg-ink-900 px-1.5 py-0.5 text-ember-300">{code.code}</code>, good once,
+          until {new Date(code.expires * 1000).toLocaleString()}.
+        </div>
+        <Button onClick={onClose}>Done</Button>
+      </div>
+      <p className="text-xs text-ink-400">
+        On the other computer, from a copy of this app's code with Python 3.11 and the backend's requirements
+        installed (<code>pip install -r backend/requirements.txt</code>), in the <code>backend</code> folder:
+      </p>
+      <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{run}</pre>
+      <p className="text-xs text-ink-400">
+        It joins, then keeps helping until stopped; next time just <code>python -m helper</code>. It must run the same
+        version of the app as this server. Installers for Windows and Linux are on the way.
+      </p>
+    </div>
+  );
+}

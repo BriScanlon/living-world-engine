@@ -16,6 +16,26 @@ export interface Campaign {
   demo: boolean;
 }
 
+/** A helper machine (epic #137): another PC on the LAN that takes work off the server. */
+export interface Machine {
+  id: string;
+  name: string;
+  enabled: boolean;
+  online: boolean;
+  last_seen: number;
+  added_by: string | null;
+  added_at: number | null;
+  capabilities: { cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean } } & Record<string, any>;
+  version: { block?: number; frame?: number; python?: string };
+  jobs: { id: string; kind: string; started: number; slug?: string; block?: string }[];
+}
+
+export interface Machines {
+  machines: Machine[];
+  engine_url: string | null;
+  versions: { block: number; frame: number };
+}
+
 export interface Me {
   name: string;
   display: string;
@@ -647,6 +667,11 @@ export const api = {
   jobs: () => req<{ jobs: TrayJob[] }>("/jobs"),
   /** Take a finished job off the tray ("finished": all of them) */
   dismissJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}`, { method: "DELETE" }),
+  machines: () => req<Machines>("/machines"),
+  machineJoinCode: () => req<{ code: string; expires: number }>("/machines/join-codes", { method: "POST" }),
+  setMachine: (id: string, enabled: boolean) =>
+    req<{ ok: boolean }>(`/machines/${enc(id)}`, { ...json({ enabled }), method: "PATCH" }),
+  removeMachine: (id: string) => req<{ ok: boolean }>(`/machines/${enc(id)}`, { method: "DELETE" }),
   villagePlan: (name: string, kind: string, lon: number, lat: number) =>
     req<TownPlan>(`/atlas/village-plan?name=${enc(name)}&kind=${enc(kind)}&lon=${lon}&lat=${lat}`),
 };

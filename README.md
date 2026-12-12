@@ -745,8 +745,9 @@ with the forecast winning on documents it changed.
 
 Other PCs on the same network can take work off the server (epic #137). So far they build the world's blocks (#128):
 the server's own workers go outward from the region while helpers start from the far side of the planet, and every
-block is made once. An admin makes a join code (`POST /api/machines/join-codes`); on the helper, from a checkout of
-this repository with the backend's requirements installed:
+block is made once. An admin opens **Helper machines** (in the status menu, top right) and clicks *Add a machine*
+for a join code and the line to run; on the helper, from a checkout of this repository with the backend's
+requirements installed:
 
 ```bash
 cd backend
@@ -759,7 +760,10 @@ whole; the server checks it (only a block's files, its id and version) and makes
 tippecanoe. A job a helper stops reporting on goes back to the queue after two minutes. In multi-user mode the API
 isn't published, so set `LWE_AGENT_BIND` to the server's LAN address: `/api/agents/` is then reachable on
 `LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy. Installers
-(Linux script, Windows .msi), the Machines page and Ollama/ComfyUI sharing are the epic's next phases.
+(Linux script, Windows .msi) and Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
+switched off, or "needs update" when it runs older code and gets no work), what it is building, and switches it off or
+removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from
+`LWE_AGENT_BIND`) is the address the page tells helpers to use.
 
 ---
 

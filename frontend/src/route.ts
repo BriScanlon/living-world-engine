@@ -9,6 +9,7 @@
 //   #/library/ingest · #/library/homebrew
 //   #/history                   canon's history (undo)
 //   #/new                       a new world
+//   #/machines                  helper machines (admins)
 
 export type LibraryTab = "ingest" | "homebrew";
 export type WorldRoute = { page: "world"; place?: string; day?: number; forecast?: string; look?: string };
@@ -17,7 +18,8 @@ export type Route =
   | WorldRoute
   | { page: "library"; tab: LibraryTab }
   | { page: "history" }
-  | { page: "new" };
+  | { page: "new" }
+  | { page: "machines" };
 
 // the old one-word hashes still open the right screen
 const OLD: Record<string, Route> = {
@@ -49,6 +51,8 @@ export function parse(hash: string): Route {
       return { page: "history" };
     case "new":
       return { page: "new" };
+    case "machines":
+      return { page: "machines" };
     default:
       return { page: "world" };
   }

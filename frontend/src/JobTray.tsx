@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, friendly, Health, Me, TrayJob, WROTE_EVENT } from "./api";
 import { Button, cx, Spinner } from "./ui";
+import { navigate } from "./route";
 
 const SEEN_KEY = "lwe-jobs-seen";
 
@@ -198,6 +199,12 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
         <div role="dialog" aria-label="Status"
           className="absolute right-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-1.5rem))] rounded-xl border border-ink-700 bg-ink-900 p-3 text-xs shadow-2xl shadow-black/60">
           {me?.multi_user && <div className="mb-2 text-sm text-ink-100">Signed in as {me.display}{me.admin ? " (admin)" : ""}</div>}
+          {me?.admin && (
+            <button type="button" onClick={() => { setOpen(false); navigate({ page: "machines" }); }}
+              className="mb-2 w-full rounded-md px-2 py-1.5 text-left text-ink-200 ring-1 ring-ink-700 hover:bg-ink-800">
+              🖥 Helper machines…
+            </button>
+          )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             {rows.map(([k, v]) => (
               <div key={k} className="contents">
