@@ -545,6 +545,19 @@ class Helper:
                 time.sleep(0.5)
 
 
+def _without_join(argv: list[str]) -> list[str]:
+    """The arguments again for the helper helper.launch starts: a join code is used once (it joined just now)."""
+    out, skip = [], False
+    for x in argv:
+        if skip:
+            skip = False
+        elif x == "--join":
+            skip = True
+        elif not x.startswith("--join="):
+            out.append(x)
+    return out
+
+
 def stop(why: str) -> None:
     log.error(why)
     sys.exit(why)
@@ -563,6 +576,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-comfyui", action="store_true", help="don't share this machine's ComfyUI with the engine")
     ap.add_argument("--no-battlemap", action="store_true", help="don't put this machine's battle-map worker in the farm")
     ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
+    ap.add_argument("--no-update", action="store_true",
+                    help="run this copy's own code and never update it (default: run the engine's, kept up to date)")
+    argv = sys.argv[1:] if argv is None else list(argv)
     a = ap.parse_args(argv)
     handlers = None
     if a.log:
@@ -594,6 +610,11 @@ def main(argv: list[str] | None = None) -> None:
         return
     if not cfg.get("key"):
         stop("This machine hasn't joined yet: run once with --join CODE (from the Machines page)")
+    if not (a.once or a.no_update or launched() or os.environ.get("LWE_HELPER_NO_UPDATE") == "1"):
+        # however it was started, a helper runs under helper.launch, so it updates itself to the engine's code
+        from helper import launch
+        log.info("Handing over to helper.launch, which keeps this helper on the engine's code")
+        sys.exit(launch.main(_without_join(argv)))
     h = Helper(client, cfg["key"], 0 if a.once else a.workers)
     if a.once:
         log.info("Sent %s jobs", h.run_once())

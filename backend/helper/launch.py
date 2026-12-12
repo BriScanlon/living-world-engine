@@ -8,6 +8,12 @@ starts the helper again. A failure keeps the old code and is written to ``update
 reports to the Machines page (and waits ``RETRY_S`` before trying again). Any other exit ends this with the child's
 code, and the service restarts it as before.
 
+A helper started any other way (``python -m helper`` from a checkout, or an older service that runs the helper itself)
+hands over to this too (``run.main``), so every helper connected to the engine updates itself. Outside an installer's
+layout the code it runs is a copy of the engine's package kept beside the helper's settings (``<settings>/code/app``),
+run with the same Python: fetched on the first start, swapped like an installer's on every update. A checkout is only
+what starts it, never changed in place. ``--no-update`` (or ``LWE_HELPER_NO_UPDATE=1``) runs the checkout's own code.
+
 Only the standard library: it must run whatever the packages' state.
 """
 from __future__ import annotations
@@ -27,6 +33,7 @@ if __package__ in (None, ""):  # run by its path (the Windows task): the code fo
 
 UPDATE = 75
 RETRY_S = 3600
+AGAIN_S = 300  # updated to the same code twice within this: the engine's package isn't the code it names
 
 
 def layout() -> tuple[Path, Path] | None:
@@ -39,12 +46,19 @@ def layout() -> tuple[Path, Path] | None:
     return None
 
 
-def config_file() -> Path:
+def managed() -> tuple[Path, Path]:
+    """(folder, code folder) of the engine's code kept for a helper not installed by an installer: beside its
+    settings, so a checkout (or any copy) that starts the helper runs the engine's code and updates with it."""
+    prefix = config_file().parent / "code"
+    return prefix, prefix / "app"
+
+
+def config_file() -> Path:  # as helper.run.config_path (this module may import nothing outside the standard library)
     if os.environ.get("LWE_HELPER_CONFIG"):
         return Path(os.environ["LWE_HELPER_CONFIG"])
     if os.name == "nt":
-        return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "LivingWorldHelper" / "helper.json"
-    return Path.home() / ".config" / "lwe-helper" / "helper.json"
+        return Path(os.environ.get("PROGRAMDATA") or Path.home()) / "LivingWorldHelper" / "helper.json"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lwe-helper" / "helper.json"
 
 
 def say(msg: str) -> None:
@@ -56,6 +70,7 @@ def update(prefix: Path, app: Path) -> str:
     cfg = json.loads(config_file().read_text(encoding="utf-8"))
     engine = cfg["engine"].rstrip("/")
     new, old = prefix / "app.new", prefix / "app.old"
+    prefix.mkdir(parents=True, exist_ok=True)
     for d in (new, old):
         if d.exists():
             shutil.rmtree(d)
@@ -71,12 +86,22 @@ def update(prefix: Path, app: Path) -> str:
     wanted = ["requirements-helper.txt"]
     if cfg.get("battlemap_blender"):  # set up to run a battle-map worker (#159): its packages too
         wanted.append("battlemap/requirements.txt")
+    def current(name: str) -> Path:
+        """The requirements the code runs with now: the code folder's, or on a first fetch this copy's (a checkout
+        keeps battlemap/ beside the backend)."""
+        if app.exists():
+            return app / name
+        here = Path(__file__).resolve().parent.parent
+        return here / name if (here / name).exists() else here.parent / name
     for name in wanted:
-        req_old, req_new = app / name, new / name
+        req_old, req_new = current(name), new / name
         if req_new.exists() and (not req_old.exists() or req_old.read_bytes() != req_new.read_bytes()):
             say("installing packages")
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
                             str(req_new)], check=True, timeout=1800)
+    if not app.exists():
+        new.rename(app)
+        return version
     app.rename(old)
     try:
         new.rename(app)
@@ -87,16 +112,24 @@ def update(prefix: Path, app: Path) -> str:
     return version
 
 
-def main() -> int:
+def main(args: list[str] | None = None) -> int:
+    args = sys.argv[1:] if args is None else list(args)
     where = layout()
-    args = sys.argv[1:]
-    if where is None:  # not an installed helper: just the helper, never updated
-        from helper.run import main as run
-        run(args)
-        return 0
+    if where is None:  # not an installer's layout: the engine's code, kept beside the helper's settings
+        where = managed()
+        if not where[1].exists():
+            try:
+                say(f"fetching the engine's code into {where[1]}")
+                update(*where)
+            except Exception as e:  # noqa: BLE001 - no engine yet, or no room: run this copy, not updated
+                say(f"couldn't fetch the engine's code ({e}): running this copy, which won't update itself")
+                from helper.run import main as run
+                run([*args, "--no-update"])
+                return 0
     prefix, app = where
     os.chdir(prefix)  # nothing keeps the code folder open
     err_file = prefix / "update-error.json"
+    last: tuple[str, float] | None = None
     while True:
         env = {**os.environ, "PYTHONPATH": str(app), "LWE_HELPER_LAUNCHER": "1",
                "LWE_HELPER_UPDATE_ERROR": str(err_file)}
@@ -106,6 +139,9 @@ def main() -> int:
         say("updating to the engine's code")
         try:
             version = update(prefix, app)
+            if last and last[0] == version and time.time() - last[1] < AGAIN_S:  # else it would update for ever
+                raise RuntimeError(f"updated to {version} again: the engine's package doesn't match the code it names")
+            last = (version, time.time())
             err_file.unlink(missing_ok=True)
             say(f"updated to {version}")
         except Exception as e:  # noqa: BLE001 - keep the old code, say why, and carry on

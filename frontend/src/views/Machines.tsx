@@ -160,8 +160,8 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemov
             : (behind || older) && m.version.updates && !m.version.update_error
               ? <Badge tone="slate" title="It updates itself to the server's code once its current work is done">update pending</Badge>
               : <>
-                  {behind && <Badge tone="ember" title="It runs older code: it's given no work until it's updated (run its installer again)">needs update</Badge>}
-                  {older && <Badge tone="slate" title="Its code differs from the server's, but it can still do the work: run the installer again to update it">older code</Badge>}
+                  {behind && <Badge tone="ember" title="It runs older code and can't update itself: it's given no work until it's started again with today's helper (from then on it keeps itself up to date), or its installer is run again">needs update</Badge>}
+                  {older && <Badge tone="slate" title="Its code differs from the server's and it can't update itself, but it can still do the work: start it again with today's helper (from then on it keeps itself up to date), or run its installer again">older code</Badge>}
                 </>}
           {m.version.update_error && <Badge tone="red" title={m.version.update_error}>update failed</Badge>}
         </div>
