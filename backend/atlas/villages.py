@@ -66,22 +66,28 @@ def syllables(name: str) -> list[str]:
     return [word[a:b] for a, b in zip(bounds, bounds[1:]) if b > a]
 
 
+_STUTTER = re.compile(r"(.)\1\1|([a-z]{2})\2")
+
+
 def make_name(rng: random.Random, pool: list[list[str]], taken: set[str], tries: int = 60) -> str | None:
     """A new name from the syllables of nearby town names: the start of one and the end of another."""
     pool = [p for p in pool if p]
     if not pool:
         return None
+    choice, randint, rand = rng.choice, rng.randint, rng.random  # hot: ~20k calls a world block (#128)
     for _ in range(tries):
-        a, b = rng.choice(pool), rng.choice(pool)
-        head = a[:rng.randint(1, max(1, len(a) - 1))]
-        tail = b[-rng.randint(1, max(1, min(2, len(b) - 1))):] if len(b) > 1 else b
+        a, b = choice(pool), choice(pool)
+        head = a[:randint(1, max(1, len(a) - 1))]
+        tail = b[-randint(1, max(1, min(2, len(b) - 1))):] if len(b) > 1 else b
         parts = head + tail
-        if rng.random() < 0.2 and len("".join(parts)) <= 6:
-            parts = parts + [rng.choice(pool)[-1]]
-        word = "".join(parts)
-        if not (4 <= len(word) <= 12) or len(parts) > 3:
+        if rand() < 0.2 and len("".join(parts)) <= 6:
+            parts = parts + [choice(pool)[-1]]
+        if len(parts) > 3:
             continue
-        if any(x == y for x, y in zip(parts, parts[1:])) or re.search(r"(.)\1\1|([a-z]{2})\2", word):
+        word = "".join(parts)
+        if not (4 <= len(word) <= 12):
+            continue
+        if any(x == y for x, y in zip(parts, parts[1:])) or _STUTTER.search(word):
             continue  # "Makaka", "Tototona"
         name = word.capitalize()
         if name.lower() not in taken:

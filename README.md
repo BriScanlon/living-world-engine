@@ -572,10 +572,10 @@ only what they know, on that branch and day.
   the trunk roads; towns are spaced by the land at each spot (45 km on the best), not by a quota per block. Lakes are
   the frame's. Known seams: provinces stop at a block's edge, and towns near one don't see the neighbour's.
   **Every block is built in the background** (`backend/atlas/blockrun.py`, #131): nearest the region first, in
-  `ATLAS_BLOCK_WORKERS` (2) low-priority processes, once the coarse world round the region is made; at start-up for
+  `ATLAS_BLOCK_WORKERS` (4) low-priority processes, once the coarse world round the region is made; at start-up for
   every world on disk and whenever the atlas is opened. Blocks already made are skipped and half-written ones cleared,
   so a restart carries on where it stopped. The job tray shows "Detailing the world map: N of M areas". A full planet
-  is ~100 land blocks, about 50 minutes on two workers. Setting `ATLAS_WORLD_BLOCKS` (on).
+  is ~100 land blocks, about 25 minutes on four workers (6-core server). Setting `ATLAS_WORLD_BLOCKS` (on).
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
   towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from

@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     # ... and that world at the region's own detail, block by block in the background (epic #128), in this many
     # worker processes (0 = one at a time in the background thread)
     atlas_world_blocks: bool = True
-    atlas_block_workers: int = 2
+    atlas_block_workers: int = 4
     parchment_warm_zoom: int = 8
     parchment_warm_tiles: int = 1500
     # Processes drawing parchment tiles side by side (0 = in the request's own thread, one at a time)
