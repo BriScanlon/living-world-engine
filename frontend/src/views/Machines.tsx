@@ -66,6 +66,7 @@ function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }:
 }) {
   const cpu = m.capabilities.cpu;
   const behind = m.version.block !== undefined && (m.version.block !== versions.block || m.version.frame !== versions.frame);
+  const older = !behind && m.version.code !== undefined && m.version.code !== versions.code;
   return (
     <li className="flex flex-wrap items-start gap-3 py-3">
       <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${!m.enabled ? "bg-ink-600" : m.online ? "bg-emerald-400" : "bg-rose-400"}`} />
@@ -75,6 +76,7 @@ function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }:
           {!m.enabled ? <Badge>switched off</Badge> : m.online ? <Badge tone="green">online</Badge>
             : <Badge tone="red">offline · {ago(m.last_seen)}</Badge>}
           {behind && <Badge tone="ember" title="It runs older code: it's given no work until it's updated">needs update</Badge>}
+          {older && <Badge tone="slate" title="Its code differs from the server's, but it can still do the work: run the installer again to update it">older code</Badge>}
         </div>
         <div className="text-xs text-ink-400">
           {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}
@@ -100,7 +102,8 @@ function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }:
 }
 
 function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: number }; engine: string; onClose: () => void }) {
-  const run = `python -m helper --engine ${engine} --join ${code.code}`;
+  const linux = `curl -fsSL ${engine}/api/agents/install.sh | sudo sh -s -- --join ${code.code}`;
+  const byHand = `python -m helper --engine ${engine} --join ${code.code}`;
   return (
     <div className="mb-4 space-y-2 rounded-lg border border-ember-600/40 bg-ember-600/10 p-3 text-sm text-ink-200">
       <div className="flex items-start justify-between gap-3">
@@ -111,14 +114,16 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
         <Button onClick={onClose}>Done</Button>
       </div>
       <p className="text-xs text-ink-400">
-        On the other computer, from a copy of this app's code with Python 3.11 and the backend's requirements
-        installed (<code>pip install -r backend/requirements.txt</code>), in the <code>backend</code> folder:
+        <b className="text-ink-200">Linux</b> (Debian, Ubuntu, Fedora…): installs Python if needed, the engine's code
+        and a <code>lwe-helper</code> service that starts with the machine. Run it again later to update.
       </p>
-      <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{run}</pre>
+      <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{linux}</pre>
       <p className="text-xs text-ink-400">
-        It joins, then keeps helping until stopped; next time just <code>python -m helper</code>. It must run the same
-        version of the app as this server. Installers for Windows and Linux are on the way.
+        <b className="text-ink-200">Windows</b> (an installer is on the way), or by hand anywhere: from a copy of this
+        app's code with Python 3.11 and <code>pip install -r backend/requirements.txt</code>, in the
+        {" "}<code>backend</code> folder:
       </p>
+      <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{byHand}</pre>
     </div>
   );
 }

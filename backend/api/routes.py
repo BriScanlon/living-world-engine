@@ -1466,7 +1466,7 @@ def list_machines() -> dict[str, Any]:
     from atlas import blockgen, blocks
     _admin()
     return {"machines": agents.machines(), "engine_url": get_settings().agent_public_url or None,
-            "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION}}
+            "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]}}
 
 
 @router.post("/machines/join-codes")
@@ -1603,3 +1603,46 @@ def agent_fail(lid: str, body: AgentFail, request: Request) -> dict[str, Any]:
     import agents
     agents.fail(_agent(request), lid, body.error[:500])
     return {"ok": True}
+
+
+# Linux helpers (#140): the engine's own code for them, and the scripts that install and remove one (no key: a machine
+# installing hasn't joined yet; the code is the public repository's)
+_package_cache: dict[str, Any] = {}
+
+
+def _helper_package() -> tuple[str, bytes]:
+    from helper.package import backend_root, code_version, tarball
+    root = backend_root()
+    version = code_version(root)
+    if _package_cache.get("version") != version:
+        _package_cache.update(version=version, data=tarball(root))
+    return version, _package_cache["data"]
+
+
+@router.get("/agents/package.tar.gz")
+def agent_package():
+    from fastapi import Response
+    version, data = _helper_package()
+    return Response(data, media_type="application/gzip",
+                    headers={"Content-Disposition": f'attachment; filename="lwe-helper-{version}.tar.gz"',
+                             "X-LWE-Code-Version": version})
+
+
+def _engine_url(request: Request) -> str:
+    return get_settings().agent_public_url or str(request.base_url).rstrip("/")
+
+
+@router.get("/agents/install.sh")
+def agent_install_script(request: Request):
+    from fastapi.responses import PlainTextResponse
+    from helper.package import backend_root
+    text = (backend_root() / "helper" / "install.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
+    return PlainTextResponse(text.replace("@ENGINE@", _engine_url(request)), media_type="text/x-shellscript")
+
+
+@router.get("/agents/uninstall.sh")
+def agent_uninstall_script(request: Request):
+    from fastapi.responses import PlainTextResponse
+    from helper.package import backend_root
+    text = (backend_root() / "helper" / "uninstall.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
+    return PlainTextResponse(text.replace("@ENGINE@", _engine_url(request)), media_type="text/x-shellscript")

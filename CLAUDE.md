@@ -258,6 +258,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   (`main.AGENT_PATHS`); `/api/machines` is in `OWN_CHECKS` and checks `auth.current().admin`. Machines page
   (#139): `views/Machines.tsx`, route `#/machines`, linked from `StatusMenu` for admins; `/api/machines` also gives
   `engine_url` (`agent_public_url`) and `versions` (a machine on other versions shows "needs update").
+  Linux installer (#140): `helper/install.sh` / `uninstall.sh` served by `/api/agents/install.sh` with `@ENGINE@`
+  filled in (LF only: `.gitattributes`); it unpacks `/api/agents/package.tar.gz` (`helper/package.py`: the backend
+  less tests and caches, fixed mtimes; `code_version` = its fingerprint, sent in `versions()["code"]`, "older code" on
+  the page) into `/opt/lwe-helper/app`, a venv of `requirements-helper.txt`, joins with `--join-only`, and writes a
+  systemd unit (`LWE_HELPER_CONFIG` = settings path). The helper's code must not import the graph store, FastAPI or
+  AI clients (`test_a_helper_needs_only_its_own_requirements`): that's why `build_tiles` lives in
+  `atlas/vector_tiles.py` (re-exported by `atlas.service`).
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

@@ -6,7 +6,6 @@ import json
 import logging
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +17,9 @@ from graph import builders as b
 from graph.store import GraphStore
 from graph.world import WorldView
 
+from atlas.vector_tiles import LAYERS, build_tiles  # noqa: F401 - kept here for its callers
+
 log = logging.getLogger(__name__)
-LAYERS = ["land", "biomes", "provinces", "rivers", "roads", "burgs"]
 EVENT_WINDOW_DAYS = 30
 
 
@@ -32,25 +32,6 @@ def atlas_path(slug: str) -> Path:
 
 
 # =========================================================================== import
-def build_tiles(folder: Path, layers: "list[str] | tuple[str, ...]" = tuple(LAYERS)) -> bool:
-    """GeoJSON layers -> one PMTiles archive (tippecanoe >= 2.17 writes .pmtiles directly)."""
-    exe = shutil.which(get_settings().tippecanoe_bin)
-    if not exe:
-        log.info("tippecanoe not found: the atlas will serve GeoJSON layers instead of PMTiles")
-        return False
-    out = folder / "tiles.pmtiles"
-    cmd = [exe, "-o", str(out), "--force", "-Z0", "-z9", "--no-tile-size-limit", "--no-feature-limit",
-           "--quiet"]
-    for name in layers:
-        cmd += ["-L", f"{name}:{folder / f'{name}.geojson'}"]
-    try:
-        subprocess.run(cmd, check=True, capture_output=True, timeout=600)
-        return out.exists()
-    except (subprocess.SubprocessError, OSError) as e:
-        log.warning("tippecanoe failed, falling back to GeoJSON: %s", getattr(e, "stderr", e))
-        return False
-
-
 def import_world(store: GraphStore, path: str | Path, *, branch: str = "main", slug: str | None = None,
                  place_greywater: bool = True) -> dict[str, Any]:
     world = AzgaarWorld.load(path, slug)

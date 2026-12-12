@@ -746,8 +746,18 @@ with the forecast winning on documents it changed.
 Other PCs on the same network can take work off the server (epic #137). So far they build the world's blocks (#128):
 the server's own workers go outward from the region while helpers start from the far side of the planet, and every
 block is made once. An admin opens **Helper machines** (in the status menu, top right) and clicks *Add a machine*
-for a join code and the line to run; on the helper, from a checkout of this repository with the backend's
-requirements installed:
+for a join code and the line to run. On **Linux** (Debian, Ubuntu, Fedora; needs root):
+
+```bash
+curl -fsSL http://<server>:8010/api/agents/install.sh | sudo sh -s -- --join <code> [--workers N]
+```
+
+The script installs Python 3.11+ and tippecanoe if the package manager has them, downloads the engine's own code
+(`/api/agents/package.tar.gz`: the backend without tests, so a helper always runs the server's version) into
+`/opt/lwe-helper` with a venv of `backend/requirements-helper.txt` (no database or AI clients), joins, and starts a
+`lwe-helper` systemd service (user `lwe-helper`, nice 10, idle I/O, restarts itself). Run it again without `--join`
+to update; `--no-service` installs without systemd; `/api/agents/uninstall.sh` removes it. Anywhere else, from a
+checkout of this repository with `backend/requirements-helper.txt` installed:
 
 ```bash
 cd backend
@@ -759,9 +769,10 @@ It builds up to `--workers` blocks at once (default: all cores but two) at a low
 whole; the server checks it (only a block's files, its id and version) and makes its globe tiles if the helper has no
 tippecanoe. A job a helper stops reporting on goes back to the queue after two minutes. In multi-user mode the API
 isn't published, so set `LWE_AGENT_BIND` to the server's LAN address: `/api/agents/` is then reachable on
-`LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy. Installers
-(Linux script, Windows .msi) and Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
-switched off, or "needs update" when it runs older code and gets no work), what it is building, and switches it off or
+`LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy. A Windows
+installer (.msi) and Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
+switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
+fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from
 `LWE_AGENT_BIND`) is the address the page tells helpers to use.
 
@@ -817,6 +828,7 @@ Interactive docs at `/docs`. Highlights:
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET · POST · PATCH · DELETE | `/api/machines` · `/machines/join-codes` · `/machines/{id}` | admins: helper machines (no keys) · a one-time join code · switch one on/off · remove it |
+| GET | `/api/agents/install.sh` · `/agents/uninstall.sh` · `/agents/package.tar.gz` | Linux helper installer and remover (the engine's address filled in) · the engine's backend code for helpers (no key needed) |
 | POST · GET · PUT | `/api/agents/join` · `/agents/lease` · `/agents/jobs/{id}/renew\|fail` · `/agents/jobs/{id}/frame/{file}` · `/agents/jobs/{id}/result` | helper machines (header `X-LWE-Agent-Key`, outside sign-in): join with a code · next job (204: none) · keep / give up a job · a world's frame · the finished job (a tar) |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |

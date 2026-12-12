@@ -544,7 +544,7 @@ def build_block(folder: Path, slug: str, fr: Frame, block_id: str) -> dict[str, 
     land_cells = sum(1 for c in raw["pack"]["cells"] if c["h"] >= LAND_H)
     meta = {"version": BLOCK_VERSION, "block": block_id, "bounds": list(block.bounds), "cell_km": CELL_KM,
             "cells": len(raw["pack"]["cells"]), "land_cells": land_cells, "counts": counts}
-    from atlas.service import build_tiles
+    from atlas.vector_tiles import build_tiles
     t3 = time.monotonic()
     meta["tiles"] = build_tiles(tmp, TILE_LAYERS)  # False without tippecanoe: the parchment still draws the block
     stats["tiles_s"] = round(time.monotonic() - t3, 1)
