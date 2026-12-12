@@ -337,3 +337,20 @@ def test_a_place_typed_city_in_capitals_is_still_the_city_under_the_spot(tmp_pat
     gb = GraphBuilder(WorldView([], 5), 5, None)
     made = gb.node("Saltmere", "Location", props={"location_type": "Town"})
     assert gb.pending[made]["location_type"] == "town"
+
+
+def test_a_plan_with_a_shape_crossing_itself_still_has_a_built_up_area():
+    """A town plan with a district drawn crossing itself (a bow tie) made the battle-map brief fail with a GEOS
+    "side location conflict"; its shapes are mended before they are joined."""
+    from atlas.local import _built_up
+    bow = [_at(0, 0), _at(100, 100), _at(100, 0), _at(0, 100), _at(0, 0)]
+    house = [_at(20, 20), _at(30, 20), _at(30, 30), _at(20, 30), _at(20, 20)]
+    plan = {"features": [
+        {"type": "Feature", "properties": {"layer": "districts"}, "geometry": {"type": "Polygon", "coordinates": [bow]}},
+        {"type": "Feature", "properties": {"layer": "buildings"}, "geometry": {"type": "Polygon", "coordinates": [house]}},
+        {"type": "Feature", "properties": {"layer": "roads"}, "geometry": {"type": "LineString", "coordinates": [_at(0, 0), _at(1, 1)]}}]}
+    from shapely.geometry import Point
+    area = _built_up(plan)
+    # both halves of the bow tie (left and right of where it crosses) are built up
+    assert area is not None and area.is_valid and area.contains(Point(_at(10, 50))) and area.contains(Point(_at(90, 50)))
+    assert _built_up({"features": []}) is None

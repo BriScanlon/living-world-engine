@@ -387,13 +387,24 @@ def atlas_ways(folder: Path, lon: float, lat: float, avoid=None) -> list[dict[st
 
 
 def _built_up(plan: dict[str, Any]):
-    """A town plan's built-up area (lon/lat), with a street's width round it."""
+    """A town plan's built-up area (lon/lat), with a street's width round it. A plan's shapes may be drawn crossing
+    themselves (as in #117): each is mended first, and if the union still fails ("side location conflict"), it is
+    taken again on shapes snapped to a ~1 cm grid."""
+    import shapely
+    from shapely.errors import GEOSException
     from shapely.geometry import shape
     from shapely.ops import unary_union
     parts = [shape(f["geometry"]) for f in plan.get("features", [])
              if (f.get("properties") or {}).get("layer") in ("buildings", "districts", "walls", "squares")
              and f.get("geometry")]
-    return unary_union(parts).buffer(0.00015) if parts else None
+    parts = [g if g.is_valid else shapely.make_valid(g) for g in parts]
+    if not parts:
+        return None
+    try:
+        return unary_union(parts).buffer(0.00015)
+    except GEOSException:
+        snapped = [shapely.make_valid(shapely.set_precision(g, 1e-7)) for g in parts]
+        return unary_union(snapped).buffer(0.00015)
 
 
 def wild_plan(folder: Path, lon: float, lat: float, biome: int | None, bare_ok: bool = False) -> dict[str, Any] | None:
