@@ -228,3 +228,32 @@ def test_the_windows_installer(client, monkeypatch):
         assert r.status_code == 200 and r.content[:8] == bytes.fromhex("d0cf11e0a1b11ae1")  # an OLE compound file
     monkeypatch.setattr(auth, "current", lambda: auth.User("someone", "Someone", (), False))
     assert client.get("/api/machines/helper.msi").status_code == 403
+
+
+def test_machines_offer_their_ollama(client, monkeypatch):
+    """#142: what an online, switched-on machine reports of its Ollama reaches the pool; the page says if it's usable."""
+    from llm import pool
+    code = client.post("/api/machines/join-codes").json()["code"]
+    key = client.post("/api/agents/join", json={"code": code, "name": "gpu-box"}).json()["key"]
+    caps = {"ollama": {"url": "http://10.0.0.9:11434/v1", "models": ["llama3:latest"]}}
+    hdr = {"X-LWE-Agent-Key": key}
+    assert client.post("/api/agents/lease", json={"kinds": [], "capabilities": caps}, headers=hdr).status_code == 204
+    assert [(s["name"], s["models"]) for s in agents.services("ollama")] == [("gpu-box", ["llama3:latest"])]
+    monkeypatch.setattr(pool, "healthy", lambda url: url == "http://10.0.0.9:11434/v1")
+    monkeypatch.setenv("LLM_MODEL", "llama3")
+    from config import get_settings
+    get_settings.cache_clear()
+    try:
+        m = client.get("/api/machines").json()["machines"][0]
+        assert m["capabilities"]["ollama"]["serves"] and m["capabilities"]["ollama"]["reachable"]
+        assert [e.name for e in pool.helper_endpoints("llama3")] == ["gpu-box"]
+        assert pool.helper_endpoints("other:7b") == []
+        aid = m["id"]
+        client.patch(f"/api/machines/{aid}", json={"enabled": False})
+        assert agents.services("ollama") == []  # switched off: nothing of it is used
+        client.patch(f"/api/machines/{aid}", json={"enabled": True})
+        caps["ollama"]["url"] = "file:///etc/passwd"  # only http(s) addresses are taken
+        client.post("/api/agents/lease", json={"kinds": [], "capabilities": caps}, headers=hdr)
+        assert agents.services("ollama") == []
+    finally:
+        get_settings.cache_clear()

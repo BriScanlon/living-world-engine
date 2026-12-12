@@ -25,7 +25,10 @@ export interface Machine {
   last_seen: number;
   added_by: string | null;
   added_at: number | null;
-  capabilities: { cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean } } & Record<string, any>;
+  capabilities: {
+    cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean };
+    ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean };
+  } & Record<string, any>;
   version: { block?: number; frame?: number; code?: string; python?: string };
   jobs: { id: string; kind: string; started: number; slug?: string; block?: string }[];
 }
@@ -34,6 +37,7 @@ export interface Machines {
   machines: Machine[];
   engine_url: string | null;
   versions: { block: number; frame: number; code: string };
+  llm: { model: string; mock: boolean; pool: boolean; servers: { url: string; name: string; helper: boolean; busy: number; resting: boolean }[] };
 }
 
 export interface Me {

@@ -350,8 +350,9 @@ def write_world_prose(store: GraphStore, answers: dict[str, Any], world_name: st
         resolve = lambda system, user: get_llm().structured(system, user, prose.ProseBatch, temperature=0.8)  # noqa: E731
         emit("prose", "start", "Writing descriptions")
     try:
+        from llm import pool as llm_pool
         changed, stats = prose.write_prose(
-            store.all_documents("main"), answers, world_name, resolve=resolve, concurrency=s.llm_concurrency,
+            store.all_documents("main"), answers, world_name, resolve=resolve, concurrency=llm_pool.parallelism(),
             progress=None if s.mock_llm else lambda n, of: emit("prose", "progress", f"Writing descriptions ({n}/{of})"))
     except Exception as e:  # noqa: BLE001
         log.warning("Prose pass failed; the world keeps its template descriptions", exc_info=True)

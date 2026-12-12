@@ -37,16 +37,22 @@ export default function Machines({ me }: { me: Me | null }) {
   return (
     <div className="space-y-4">
       <Card title="Helper machines"
-        subtitle="Other computers on your network that take work off the server: they build the world map's detail now, and later will share their Ollama and ComfyUI."
+        subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama for the engine's model calls."
         actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}>✦ Add a machine</Button>}>
         <ErrorBox error={error} />
         {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
+        {list && !list.llm.mock && list.llm.servers.length > 1 && (
+          <p className="mb-3 text-xs text-ink-400">
+            Model calls ({list.llm.model}) go to the least busy of:{" "}
+            {list.llm.servers.map((sv) => `${sv.helper ? sv.name : "the server's own"}${sv.busy ? ` (${sv.busy} now)` : ""}${sv.resting ? " (resting after a failure)" : ""}`).join(", ")}.
+          </p>
+        )}
         {!list ? <Spinner /> : list.machines.length === 0 ? (
           <Empty>No helper machines yet. Add one to share the work.</Empty>
         ) : (
           <ul className="divide-y divide-ink-800">
             {list.machines.map((m) => (
-              <MachineRow key={m.id} m={m} versions={list.versions} busy={busy === m.id} removing={removing === m.id}
+              <MachineRow key={m.id} m={m} versions={list.versions} llm={list.llm} busy={busy === m.id} removing={removing === m.id}
                 onSwitch={() => act(m.id, () => api.setMachine(m.id, !m.enabled))}
                 onRemove={() => (removing === m.id
                   ? act(m.id, () => api.removeMachine(m.id)).then(() => setRemoving(null))
@@ -60,8 +66,21 @@ export default function Machines({ me }: { me: Me | null }) {
   );
 }
 
-function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }: {
-  m: Machine; versions: MachineList["versions"]; busy: boolean; removing: boolean;
+function OllamaLine({ o, model, mock }: { o: NonNullable<Machine["capabilities"]["ollama"]>; model: string; mock: boolean }) {
+  const why = !o.reachable ? "the server can't reach it: set OLLAMA_HOST=0.0.0.0 on that machine and restart Ollama"
+    : !o.serves ? `it doesn't have ${model}: ollama pull ${model}`
+    : mock ? "takes calls once the engine runs the real model (MOCK_LLM=false)" : "takes the engine's model calls";
+  const ok = o.reachable && o.serves;
+  return (
+    <div className="text-xs text-ink-400">
+      <span className={ok ? "text-emerald-300" : "text-ember-300"}>Ollama</span>
+      {" "}· {o.models.length} model{o.models.length === 1 ? "" : "s"} · {why}
+    </div>
+  );
+}
+
+function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKeep }: {
+  m: Machine; versions: MachineList["versions"]; llm: MachineList["llm"]; busy: boolean; removing: boolean;
   onSwitch: () => void; onRemove: () => void; onKeep: () => void;
 }) {
   const cpu = m.capabilities.cpu;
@@ -82,6 +101,7 @@ function MachineRow({ m, versions, busy, removing, onSwitch, onRemove, onKeep }:
           {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}
           {m.added_by ? ` · added by ${m.added_by}` : ""}
         </div>
+        {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} />}
         {m.jobs.length > 0 && (
           <div className="text-xs text-ink-300">
             Building {m.jobs.map((j) => j.block ? `${j.slug} area ${j.block}` : j.kind).join(", ")}
