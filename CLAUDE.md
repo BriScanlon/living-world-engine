@@ -337,6 +337,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   writes `update-error.json` (the helper reports it and waits `UPDATE_RETRY_S`). The lease route sends
   `X-LWE-Code-Version`; `Helper.wants_update()` (launched, other code, no fresh error) sets `stop` so jobs in hand
   finish, then `say_updating` and exit 75. Windows grants LocalService modify on the prefix for this.
+  Every helper updates: `run.main` hands over to `launch.main(_without_join(argv))` unless `--once`, `--join-only`,
+  `--no-update`, `LWE_HELPER_NO_UPDATE=1` or already launched; outside an installer layout `launch.managed()` =
+  `<settings>/code/app` (first start fetches it with `update`, comparing requirements with the running copy; no engine:
+  `run.main([... "--no-update"])`). `launch.config_file` must match `run.config_path`.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

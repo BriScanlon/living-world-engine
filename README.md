@@ -810,8 +810,15 @@ from outside its code folder. The engine names its code with every answer to a h
 finishes the areas in hand, tells the page it's updating, and stops; the launcher fetches the engine's package, runs
 pip only if `requirements-helper.txt` changed, swaps the code folder and starts the helper again (a second or two).
 If that fails the old code stays, the page shows "update failed" with the reason, and it tries again an hour later.
-Helpers run by hand from a checkout are never updated in place. Helpers installed before this need their installer
-run once more to get the launcher.
+A helper started any other way (`python -m helper` from a checkout, or an older service that runs the helper itself)
+hands over to the launcher too, so every connected helper updates itself: outside an installer's folder the launcher
+keeps a copy of the engine's code beside the helper's settings (`<settings>/code/app`: `%ProgramData%\LivingWorldHelper`
+on Windows, `~/.config/lwe-helper` elsewhere), fetched on the first start and swapped on every update, and runs it with
+the same Python; the checkout only starts it and is never changed. `--no-update` runs the checkout's own code as it is
+(and `--once`/`--join-only` always do); with no engine to fetch from on a first start it runs the checkout's code and
+says so. A helper with code from before this (no code fingerprint, or "updates" off on the page) needs starting once
+more with today's code; a battle-map worker is updated with its helper only when the helper runs it (`battlemap_blender`
+in `helper.json`, #159), not when it is started by hand.
 
 **The battle-map farm** (#157, phase 1 #158): a helper machine that also runs a battle-map worker (`battlemap/`, on
 port 8095 or `BATTLEMAP_PORT`; its key from `BATTLEMAP_KEY`, `BATTLEMAP_KEY_FILE` or `battlemap_key` in the helper's

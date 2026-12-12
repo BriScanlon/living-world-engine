@@ -368,6 +368,101 @@ def test_the_launcher_swaps_in_the_engines_code(monkeypatch, tmp_path):
     monkeypatch.setattr(launch.sys, "argv", ["launch", "--workers", "2"])
     assert launch.main() == 3 and len(updated) == 2
     assert "ZeroDivisionError" in json.loads((prefix / "update-error.json").read_text())["error"]
+    # updated to the same code twice in a row: the engine's package isn't what it names; say so (the helper then
+    # waits an hour) instead of updating every few seconds
+    exits = [75, 75, 3]
+    monkeypatch.setattr(launch.subprocess, "call", lambda cmd, **k: exits.pop(0))
+    monkeypatch.setattr(launch, "update", lambda p, a: "same")
+    (prefix / "update-error.json").unlink()
+    assert launch.main() == 3
+    assert "again" in json.loads((prefix / "update-error.json").read_text())["error"]
+
+
+def test_a_helper_started_any_way_runs_the_engines_code_and_updates(monkeypatch, tmp_path):
+    """However a helper is started (a checkout's ``python -m helper``, an older service), it hands over to
+    helper.launch, which keeps a copy of the engine's code beside the helper's settings and runs that: fetched on the
+    first start, then updated like an installer's. One-offs and --no-update run as they are; no engine: as it is."""
+    from helper import launch, run
+    cfg = tmp_path / "LivingWorldHelper" / "helper.json"
+    cfg.parent.mkdir()
+    cfg.write_text(json.dumps({"engine": "http://127.0.0.1:9", "key": "k"}))
+    monkeypatch.setenv("LWE_HELPER_CONFIG", str(cfg))
+    monkeypatch.delenv("LWE_HELPER_LAUNCHER", raising=False)
+    monkeypatch.delenv("LWE_HELPER_NO_UPDATE", raising=False)
+    assert launch.managed() == (cfg.parent / "code", cfg.parent / "code" / "app")
+    assert run._without_join(["--join", "abc", "--workers", "2", "--join=x", "--name", "n"]) == \
+        ["--workers", "2", "--name", "n"]
+
+    handed = []
+    monkeypatch.setattr(launch, "main", lambda args: handed.append(args) or 0)
+    with pytest.raises(SystemExit):
+        run.main(["--workers", "2", "--no-ollama"])
+    assert handed == [["--workers", "2", "--no-ollama"]]
+
+    ran = []  # a one-off, or --no-update, or already under the launcher: the helper itself
+    monkeypatch.setattr(run, "Helper", lambda *a, **k: type("H", (), {"run_once": lambda self: ran.append(1) or 0})())
+    run.main(["--once"])
+    assert ran == [1] and len(handed) == 1
+
+    # the launcher outside an installer's layout: the first start fetches the engine's code, then runs it
+    monkeypatch.undo()
+    monkeypatch.setenv("LWE_HELPER_CONFIG", str(cfg))
+    monkeypatch.setattr(launch, "layout", lambda: None)
+    monkeypatch.setattr(launch.os, "chdir", lambda p: None)
+    fetched, calls = [], []
+
+    def fetch(prefix, app):
+        fetched.append(app)
+        app.mkdir(parents=True)
+        return "v1"
+    monkeypatch.setattr(launch, "update", fetch)
+    monkeypatch.setattr(launch.subprocess, "call", lambda cmd, **k: calls.append(k["env"]) or 0)
+    assert launch.main(["--workers", "2"]) == 0
+    app = cfg.parent / "code" / "app"
+    assert fetched == [app] and calls[0]["PYTHONPATH"] == str(app) and calls[0]["LWE_HELPER_LAUNCHER"] == "1"
+    assert launch.main([]) == 0 and len(fetched) == 1  # there already: not fetched again until an update
+
+    # no engine to fetch from on a first start: run this copy, as it is, never updated
+    import shutil
+    shutil.rmtree(app)
+    monkeypatch.setattr(launch, "update", lambda p, a: 1 / 0)
+    plain = []
+    monkeypatch.setattr(run, "main", lambda args: plain.append(args))
+    assert launch.main(["--workers", "2"]) == 0 and plain == [["--workers", "2", "--no-update"]]
+
+
+def test_a_first_fetch_makes_the_code_folder(monkeypatch, tmp_path):
+    """The managed copy's first fetch: no code folder yet, the requirements compared with what runs now."""
+    import http.server
+    import threading
+    from helper import launch
+    from helper.package import backend_root, code_version, tarball
+    data = tarball(backend_root())
+
+    class Engine(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("X-LWE-Code-Version", code_version(backend_root()))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        cfg = tmp_path / "helper.json"
+        cfg.write_text(json.dumps({"engine": f"http://127.0.0.1:{srv.server_address[1]}"}))
+        monkeypatch.setenv("LWE_HELPER_CONFIG", str(cfg))
+        ran = []
+        monkeypatch.setattr(launch.subprocess, "run", lambda *a, **k: ran.append(a))
+        prefix, app = launch.managed()
+        assert launch.update(prefix, app) == code_version(backend_root())
+        assert code_version(app) == code_version(backend_root()) and ran == []  # same requirements as this copy
+        assert (app / "battlemap" / "worker.py").exists()
+    finally:
+        srv.shutdown()
 
 
 def test_a_machine_is_given_only_what_its_switches_allow(client):
