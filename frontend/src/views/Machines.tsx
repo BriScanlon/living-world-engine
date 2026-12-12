@@ -129,12 +129,14 @@ function BattlemapLine({ b, off }: { b: NonNullable<Machine["capabilities"]["bat
   const why = off ? "switched off for this machine"
     : !b.reachable ? "the server can't reach it: let port 8095 through that machine's firewall"
     : !b.ok ? `it can't render yet: ${!b.blender ? "no Blender" : !b.assets ? "no textures and models" : "see its log"}`
+    : b.gpu === null ? "checking which graphics card Blender can use…"
+    : b.farm === false ? "no graphics card Blender can use, so a map would take most of an hour: kept out (set \"battlemap_cpu\": true in its helper.json to use it anyway)"
     : !b.shared ? "not sent to the table (no VTT linked, or BATTLEMAP_FARM=false)"
     : "renders battle maps when it's the least busy worker";
   return (
     <div className="text-xs text-ink-400">
       <span className={b.shared ? "text-emerald-300" : "text-ember-300"}>Battle maps</span>
-      {` · ${b.lanes} lane${b.lanes === 1 ? "" : "s"}${b.comfy ? " · paints on its own ComfyUI" : ""}`} · {why}
+      {` · ${b.lanes} lane${b.lanes === 1 ? "" : "s"}${b.device && b.device !== "NONE" ? ` · ${b.device}` : b.gpu === false ? " · processor only" : ""}${b.comfy ? " · paints on its own ComfyUI" : ""}`} · {why}
     </div>
   );
 }
@@ -191,7 +193,9 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemov
 }
 
 function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: number }; engine: string; onClose: () => void }) {
-  const linux = `curl -fsSL ${engine}/api/agents/install.sh | sudo sh -s -- --join ${code.code}`;
+  const [maps, setMaps] = useState(false);  // #159: it renders battle maps too
+  const linux = `curl -fsSL ${engine}/api/agents/install.sh | sudo sh -s -- --join ${code.code}${maps ? " --battlemap" : ""}`;
+  const msi = maps ? "lwe-helper-battlemaps.msi" : "lwe-helper.msi";
   const byHand = `python -m helper --engine ${engine} --join ${code.code}`;
   return (
     <div className="mb-4 space-y-2 rounded-lg border border-ember-600/40 bg-ember-600/10 p-3 text-sm text-ink-200">
@@ -202,6 +206,14 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
         </div>
         <Button onClick={onClose}>Done</Button>
       </div>
+      <label className="flex items-start gap-2 text-xs text-ink-300">
+        <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={maps} onChange={(e) => setMaps(e.target.checked)} />
+        <span>
+          <b className="text-ink-200">It renders battle maps too</b>: also installs Blender, its textures and models
+          (about 650 MB) and runs a battle-map worker, so the machine joins the battle-map farm. Best on a machine with a
+          graphics card; painting goes to a ComfyUI on the network.
+        </span>
+      </label>
       <p className="text-xs text-ink-400">
         <b className="text-ink-200">Linux</b> (Debian, Ubuntu, Fedora…): installs Python if needed, the engine's code
         and a <code>lwe-helper</code> service that starts with the machine. Run it again later to update.
@@ -214,8 +226,8 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
       </p>
       <a
         className="inline-block rounded bg-ember-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-ember-500"
-        href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}`}
-        download="lwe-helper.msi"
+        href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}${maps ? "&battlemap=true" : ""}`}
+        download={msi}
       >
         ⬇ Windows installer (.msi)
       </a>

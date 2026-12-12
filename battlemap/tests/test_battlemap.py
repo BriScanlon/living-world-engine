@@ -490,3 +490,20 @@ def test_the_next_map_renders_while_the_last_is_painted(tmp_path, monkeypatch):
                 break
             time.sleep(0.05)
         assert [j["status"] for j in jobs] == ["done", "done"] and all(j["painted"] for j in jobs)
+
+
+def test_the_worker_says_whether_blender_renders_on_a_card(monkeypatch):
+    """#159: the worker asks Blender once (blender/device.py) and /health says gpu true/false (null until it knows),
+    so a helper keeps a machine without a card out of the battle-map farm."""
+    from types import SimpleNamespace
+    from battlemap import worker
+    monkeypatch.setattr(worker, "_device", {"gpu": None, "kind": None, "started": True})
+    assert worker.health()["gpu"] is None
+    for out, gpu, kind in (("noise\nDEVICE CPU NONE\n", False, "NONE"), ("DEVICE GPU HIP\nBlender quit\n", True, "HIP")):
+        asked = []
+        monkeypatch.setattr(worker.subprocess, "run",
+                            lambda cmd, out=out, **kw: asked.append(cmd) or SimpleNamespace(stdout=out, returncode=0))
+        worker._probe_device()
+        assert asked[0][-3].endswith("device.py") and asked[0][-2] == "--"
+        h = worker.health()
+        assert (h["gpu"], h["device"]) == (gpu, kind)

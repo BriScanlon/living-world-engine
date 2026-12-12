@@ -98,6 +98,32 @@ def _check_key(x_battlemap_key: str | None = Header(default=None)) -> None:
         raise HTTPException(401, "Wrong or missing X-Battlemap-Key")
 
 
+_device: dict[str, Any] = {"gpu": None, "kind": None, "started": False}
+
+
+def _probe_device() -> None:
+    """Ask Blender once whether it has a card to render on (blender/device.py). A machine without one takes the
+    best part of an hour for a map, so the helper keeps it out of the farm unless told otherwise (#159)."""
+    try:
+        out = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "blender" / "device.py"), "--",
+                              str(HERE / "blender")], capture_output=True, text=True, timeout=300).stdout
+        line = next((ln for ln in out.splitlines() if ln.startswith("DEVICE ")), "")
+        if line:
+            _, device, kind = line.split()[:3]
+            _device.update(gpu=device == "GPU", kind=kind)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+
+
+def _start_probe() -> None:
+    with _lock:
+        if _device["started"]:
+            return
+        _device["started"] = True
+    if shutil.which(BLENDER) or Path(BLENDER).exists():
+        threading.Thread(target=_probe_device, name="battlemap-device", daemon=True).start()
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
     WORK.mkdir(parents=True, exist_ok=True)
@@ -107,6 +133,8 @@ async def _lifespan(_app):
             _started = True
             threading.Thread(target=_render_loop, name="battlemap-render", daemon=True).start()
             threading.Thread(target=_paint_loop, name="battlemap-paint", daemon=True).start()  # idle with one lane
+    if os.environ.get("BATTLEMAP_PROBE", "1") != "0":
+        _start_probe()
     yield
 
 
@@ -120,6 +148,8 @@ def health() -> dict[str, Any]:
             "assets": (ASSETS / "textures").is_dir(), "comfy": paint.reachable(COMFY_URL), "queued": _queue.qsize() + _paints.qsize(), "lanes": LANES,
             # jobs not finished (waiting or being worked on): the farm's measure of how busy it is (#158)
             "active": sum(1 for j in list(JOBS.values()) if j["status"] in ("queued", "running")),
+            # renders on a card (True), on the processor (False), or not known yet (None: still asking Blender)
+            "gpu": _device["gpu"], "device": _device["kind"],
             "px_per_square": PX_PER_SQUARE, "conditions": list(condition.LEVELS),
             "climates": list(condition.CLIMATES), "peoples": list(condition.PEOPLES),
             "cultures": list(condition.CULTURES), "districts": list(condition.DISTRICTS)}

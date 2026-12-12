@@ -5,7 +5,9 @@
 #
 # The join code comes from the engine's Machines page. Run again (without --join) to update to the engine's code.
 # Options: --engine URL (default @ENGINE@), --prefix DIR (/opt/lwe-helper), --no-deps (don't install Python or
-# tippecanoe with the package manager), --no-service (no systemd service: prints how to run it).
+# tippecanoe with the package manager), --no-service (no systemd service: prints how to run it), --battlemap (also
+# render battle maps, #159: Blender, its textures and models, about 650 MB; the helper runs the battle-map worker on
+# port 8095, or --battlemap-port N, and the engine adds it to the battle-map farm).
 # Uninstall: curl -fsSL @ENGINE@/api/agents/uninstall.sh | sudo sh
 set -eu
 
@@ -16,6 +18,12 @@ NAME="$(hostname)"
 WORKERS=""
 SERVICE=1
 DEPS=1
+BATTLEMAP=0
+BATTLEMAP_PORT=""
+# Blender for battle maps: the version the worker is made for, checked against blender.org's published sha256
+BLENDER_VERSION=4.2.5
+BLENDER_SHA256=cd28ab8164d88237c0c45a188ef7e4974bcb8c651de15fcbc3635166e584e4b3
+BLENDER_URL="https://download.blender.org/release/Blender4.2/blender-$BLENDER_VERSION-linux-x64.tar.xz"
 while [ $# -gt 0 ]; do
   case "$1" in
     --join) JOIN="$2"; shift 2 ;;
@@ -25,6 +33,8 @@ while [ $# -gt 0 ]; do
     --prefix) PREFIX="$2"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
     --no-deps) DEPS=0; shift ;;
+    --battlemap) BATTLEMAP=1; shift ;;
+    --battlemap-port) BATTLEMAP=1; BATTLEMAP_PORT="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -70,6 +80,25 @@ say "Python packages (a minute or two the first time)"
 [ -x "$PREFIX/venv/bin/python" ] || "$PY" -m venv "$PREFIX/venv"
 "$PREFIX/venv/bin/python" -m pip install -q --disable-pip-version-check --upgrade pip
 "$PREFIX/venv/bin/python" -m pip install -q --disable-pip-version-check -r "$PREFIX/app.new/requirements-helper.txt"
+if [ "$BATTLEMAP" = 1 ]; then
+  say "Battle maps: Blender $BLENDER_VERSION and what it needs"
+  if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null 2>&1; then
+    apt-get install -y -qq xz-utils libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6       libgl1 libegl1 >/dev/null
+  fi
+  if [ "$(cat "$PREFIX/blender/.version" 2>/dev/null)" != "$BLENDER_VERSION" ]; then
+    curl -fsSL "$BLENDER_URL" -o "$tmp/blender.tar.xz"
+    echo "$BLENDER_SHA256  $tmp/blender.tar.xz" | sha256sum -c - >/dev/null       || { echo "Blender's download doesn't match its checksum." >&2; exit 1; }
+    rm -rf "$PREFIX/blender"
+    mkdir -p "$PREFIX/blender"
+    tar -xJf "$tmp/blender.tar.xz" --strip-components=1 -C "$PREFIX/blender"
+    rm -f "$tmp/blender.tar.xz"
+    echo "$BLENDER_VERSION" > "$PREFIX/blender/.version"
+  fi
+  "$PREFIX/venv/bin/python" -m pip install -q --disable-pip-version-check -r "$PREFIX/app.new/battlemap/requirements.txt"
+  say "Battle maps: textures and models from Poly Haven (CC0, about 260 MB the first time)"
+  BATTLEMAP_ASSETS="$PREFIX/battlemap-assets" "$PREFIX/venv/bin/python" "$PREFIX/app.new/battlemap/scripts/fetch_assets.py" >/dev/null
+  mkdir -p "$PREFIX/battlemap-work"
+fi
 rm -rf "$PREFIX/app"
 mv "$PREFIX/app.new" "$PREFIX/app"
 chown -R lwe-helper: "$PREFIX"
@@ -81,6 +110,19 @@ if [ -n "$JOIN" ]; then
   say "Joining as $NAME"
   (cd "$PREFIX/app" && as_helper env LWE_HELPER_CONFIG="$PREFIX/helper.json" \
     "$PREFIX/venv/bin/python" -m helper --engine "$ENGINE" --join "$JOIN" --name "$NAME" --join-only)
+fi
+
+if [ "$BATTLEMAP" = 1 ]; then
+  say "Battle maps: the worker's settings (its own key)"
+  as_helper env LWE_HELPER_CONFIG="$PREFIX/helper.json" PREFIX="$PREFIX" PORT="$BATTLEMAP_PORT"     "$PREFIX/venv/bin/python" -c '
+import json, os, secrets
+p = os.environ["LWE_HELPER_CONFIG"]; pre = os.environ["PREFIX"]
+c = json.load(open(p))
+c.update(battlemap_blender=pre + "/blender/blender", battlemap_assets=pre + "/battlemap-assets",
+         battlemap_work=pre + "/battlemap-work", battlemap_key=c.get("battlemap_key") or secrets.token_urlsafe(24))
+if os.environ.get("PORT"):
+    c["battlemap_port"] = int(os.environ["PORT"])
+open(p, "w").write(json.dumps(c, indent=1))'
 fi
 
 # helper.launch runs the helper and updates it to the engine's code when that changes (#144)

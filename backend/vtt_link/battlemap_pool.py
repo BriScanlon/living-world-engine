@@ -44,7 +44,7 @@ def healthy(url: str) -> bool:
 def workers() -> list[dict[str, Any]]:
     import agents
     return [{"url": m["url"], "name": m["name"], "key": m.get("key") or ""}
-            for m in agents.services("battlemap") if healthy(m["url"])]
+            for m in agents.services("battlemap") if m.get("farm", True) and healthy(m["url"])]  # #159: farm False = no card
 
 
 def push(farm: list[dict[str, Any]]) -> None:

@@ -53,7 +53,8 @@ def say(msg: str) -> None:
 
 def update(prefix: Path, app: Path) -> str:
     """Swap in the engine's code; returns its version (from the download), raises on failure."""
-    engine = json.loads(config_file().read_text(encoding="utf-8"))["engine"].rstrip("/")
+    cfg = json.loads(config_file().read_text(encoding="utf-8"))
+    engine = cfg["engine"].rstrip("/")
     new, old = prefix / "app.new", prefix / "app.old"
     for d in (new, old):
         if d.exists():
@@ -67,11 +68,15 @@ def update(prefix: Path, app: Path) -> str:
             tf.extractall(new, filter="data")
     finally:
         tgz.unlink(missing_ok=True)
-    req_old, req_new = app / "requirements-helper.txt", new / "requirements-helper.txt"
-    if not req_old.exists() or req_old.read_bytes() != req_new.read_bytes():
-        say("installing packages")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
-                        str(req_new)], check=True, timeout=1800)
+    wanted = ["requirements-helper.txt"]
+    if cfg.get("battlemap_blender"):  # set up to run a battle-map worker (#159): its packages too
+        wanted.append("battlemap/requirements.txt")
+    for name in wanted:
+        req_old, req_new = app / name, new / name
+        if req_new.exists() and (not req_old.exists() or req_old.read_bytes() != req_new.read_bytes()):
+            say("installing packages")
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
+                            str(req_new)], check=True, timeout=1800)
     app.rename(old)
     try:
         new.rename(app)

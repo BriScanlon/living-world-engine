@@ -11,10 +11,12 @@ import shutil
 import socket
 import sys
 import tarfile
+import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -76,6 +78,7 @@ def update_error() -> dict[str, Any] | None:
 SHARE = {"ollama": True, "comfyui": True, "battlemap": True}  # --no-ollama, --no-comfyui, --no-battlemap
 COMFY_FOLDERS = ("checkpoints", "loras", "vae", "controlnet", "diffusion_models", "unet", "text_encoders", "clip")
 SERVICE_S = 60.0  # how often the local services are looked at again
+MISSING_S = 10.0  # ... a battle-map worker that wasn't there
 _services: dict[str, tuple[float, Any]] = {}
 
 
@@ -176,20 +179,165 @@ def battlemap(engine: str) -> dict[str, Any] | None:
     if not SHARE["battlemap"] or not engine:
         return None
     hit = _services.get("battlemap")
-    if hit and time.time() - hit[0] < SERVICE_S:
+    # looked at again sooner while missing (the worker the helper starts takes a few seconds to answer) or still
+    # asking Blender which device it has
+    settled = bool(hit and hit[1] and hit[1].get("gpu") is not None)
+    if hit and time.time() - hit[0] < (SERVICE_S if settled else MISSING_S):
         return hit[1]
     port, found = battlemap_port(), None
     try:
         r = httpx.get(f"http://127.0.0.1:{port}/health", timeout=3.0)
         if r.status_code == 200:
             h = r.json()
+            # a worker without a card takes the best part of an hour a map: reported, but not for the farm unless the
+            # machine's settings say so ("battlemap_cpu": true); while it is still asking Blender ("gpu": null), not
+            # yet. A worker from before the question ("gpu" missing) joins as it did.
+            gpu = h.get("gpu", True)
+            farm = gpu is True or (gpu is False and bool(_settings().get("battlemap_cpu")))
             found = {"url": f"http://{lan_ip(engine)}:{port}", "key": battlemap_key(), "ok": bool(h.get("ok")),
                      "lanes": int(h.get("lanes") or 1), "blender": bool(h.get("blender")),
-                     "assets": bool(h.get("assets")), "comfy": bool(h.get("comfy"))}
+                     "assets": bool(h.get("assets")), "comfy": bool(h.get("comfy")),
+                     "gpu": gpu, "device": h.get("device"), "farm": farm}
     except (httpx.HTTPError, OSError, ValueError, TypeError):
         found = None
     _services["battlemap"] = (time.time(), found)
     return found
+
+
+def stop_tree(p: subprocess.Popen) -> None:
+    """Stop a process and everything it started (the worker and its Blender)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=60)
+    else:
+        import signal
+        for sig, wait in ((signal.SIGTERM, 20), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(p.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                break
+            try:
+                p.wait(timeout=wait)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+class WorkerKeeper:
+    """Runs this machine's battle-map worker (#159) when the installers set one up (``battlemap_blender`` in the
+    helper's settings): ``python -m uvicorn battlemap.worker:app`` from the helper's own code, started again (after
+    ``RESTART_S``) if it stops, and stopped with the helper, so it updates with it (#144)."""
+    RESTART_S = 60.0
+    CHECK_S = 10.0
+    DRAIN_S = 3600.0  # the longest an update waits for the worker's battle maps to finish
+    QUIET_S = 60.0  # out of the farm this long with nothing in hand: no job is still on its way
+
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.cfg = cfg
+        self.proc: subprocess.Popen | None = None
+        self.started = 0.0
+        self.quit = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    @staticmethod
+    def code_root() -> Path:
+        """The folder holding both the ``helper`` and ``battlemap`` packages (a checkout: the repo, beside backend)."""
+        here = Path(__file__).resolve().parent.parent
+        return here if (here / "battlemap").is_dir() else here.parent
+
+    def wanted(self) -> bool:
+        return bool(self.cfg.get("battlemap_blender")) and SHARE["battlemap"]             and (self.code_root() / "battlemap" / "worker.py").exists()
+
+    def command(self) -> tuple[list[str], dict[str, str], Path]:
+        work = Path(self.cfg.get("battlemap_work") or Path(tempfile.gettempdir()) / "lwe-battlemap")
+        env = {**os.environ, "PYTHONPATH": str(self.code_root()), "BLENDER": str(self.cfg["battlemap_blender"]),
+               "BATTLEMAP_ASSETS": str(self.cfg.get("battlemap_assets") or ""), "BATTLEMAP_WORK": str(work),
+               "BATTLEMAP_KEY": battlemap_key()}
+        if self.cfg.get("battlemap_comfy"):
+            env["COMFY_URL"] = str(self.cfg["battlemap_comfy"])
+        cmd = [sys.executable, "-m", "uvicorn", "battlemap.worker:app", "--host", "0.0.0.0",
+               "--port", str(battlemap_port())]
+        return cmd, env, work
+
+    def start(self) -> None:
+        cmd, env, work = self.command()
+        work.mkdir(parents=True, exist_ok=True)
+        out = open(work / "worker.log", "ab")  # noqa: SIM115 - the child keeps it
+        # its own process group: stopping it stops the Blender it runs too (left alone, Blender carried on)
+        extra: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}             if os.name == "nt" else {"start_new_session": True}
+        self.proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT, **extra)
+        out.close()
+        self.started = time.monotonic()
+        _services.pop("battlemap", None)  # report it as soon as it answers
+        log.info("Started the battle-map worker on port %s (pid %s)", battlemap_port(), self.proc.pid)
+
+    def check(self) -> None:
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        if self.proc is not None:
+            log.warning("The battle-map worker stopped (exit %s); starting it again in %ss",
+                        self.proc.returncode, int(self.RESTART_S))
+            self.proc = None
+            self.started = time.monotonic()
+            return
+        if time.monotonic() - self.started >= self.RESTART_S or not self.started:
+            self.start()
+
+    def run(self) -> None:
+        if not self.wanted():
+            return
+
+        def loop() -> None:
+            while not self.quit.is_set():
+                try:
+                    self.check()
+                except Exception:  # noqa: BLE001 - keep trying; the helper goes on either way
+                    log.exception("Couldn't run the battle-map worker")
+                    self.started = time.monotonic()
+                self.quit.wait(self.CHECK_S)
+        self.thread = threading.Thread(target=loop, name="battlemap-worker", daemon=True)
+        self.thread.start()
+
+    def active(self) -> int | None:
+        """Battle maps the worker has in hand (waiting or being worked on); None if it doesn't answer."""
+        try:
+            r = httpx.get(f"http://127.0.0.1:{battlemap_port()}/health", timeout=5.0)
+            return int(r.json().get("active", r.json().get("queued")) or 0) if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
+
+    def drain(self, say: Callable[[], None] = lambda: None) -> None:
+        """Before an update: leave the farm (``say`` tells the engine, every ``CHECK_S``, that this machine is
+        updating and has no worker to offer, so the table stops getting it), then wait until the worker has finished
+        its battle maps, at most ``DRAIN_S``."""
+        if self.proc is None or self.proc.poll() is not None:
+            return
+        SHARE["battlemap"] = False
+        _services.pop("battlemap", None)
+        log.info("Leaving the battle-map farm: waiting for the worker's battle maps before updating")
+        start = quiet = time.monotonic()
+        while time.monotonic() - start < self.DRAIN_S and self.proc is not None and self.proc.poll() is None:
+            try:
+                say()
+            except Exception:  # noqa: BLE001 - the engine may be down; the wait goes on
+                pass
+            n = self.active()
+            if n:
+                quiet = time.monotonic()
+            elif time.monotonic() - quiet >= self.QUIET_S:
+                return
+            time.sleep(self.CHECK_S)
+        if time.monotonic() - start >= self.DRAIN_S:
+            log.warning("The worker still had battle maps after %s min: updating anyway", int(self.DRAIN_S / 60))
+
+    def stop(self) -> None:
+        self.quit.set()
+        p, self.proc = self.proc, None
+        if p is not None:
+            stop_tree(p)
 
 
 def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
@@ -451,10 +599,16 @@ def main(argv: list[str] | None = None) -> None:
         log.info("Sent %s jobs", h.run_once())
         return
     log.info("Helping %s with %s workers", cfg["engine"], a.workers)
+    keeper = WorkerKeeper(cfg)
+    keeper.run()
     try:
         h.run()
     except KeyboardInterrupt:
         h.stop.set()
+    finally:
+        if h.update:
+            keeper.drain(h.say_updating)  # its battle maps finish first
+        keeper.stop()  # before an update swaps the code it runs
     if h.update:
         h.say_updating()
         log.info("Stopping for helper.launch to update the code")

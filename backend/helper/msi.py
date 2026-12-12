@@ -19,9 +19,11 @@ VERSION = "1.0.0"
 ARGS = "-NoProfile -NonInteractive -ExecutionPolicy Bypass"
 
 
-def wxs(engine: str, join: str = "") -> str:
-    """The WiX source (wixl's WiX 3 dialect)."""
-    run_install = f'{ARGS} -File "[INSTALLDIR]install.ps1" -Engine "[ENGINE]" -Join "[JOIN]" -Workers [WORKERS]'
+def wxs(engine: str, join: str = "", battlemap: bool = False) -> str:
+    """The WiX source (wixl's WiX 3 dialect). ``battlemap``: the helper renders battle maps too (#159); BATTLEMAPPORT
+    (0: no) can also be set on msiexec's command line."""
+    run_install = (f'{ARGS} -File "[INSTALLDIR]install.ps1" -Engine "[ENGINE]" -Join "[JOIN]" -Workers [WORKERS]'
+                   ' -BattlemapPort [BATTLEMAPPORT]')
     run_uninstall = f'{ARGS} -File "[INSTALLDIR]uninstall.ps1"'
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
@@ -34,6 +36,7 @@ def wxs(engine: str, join: str = "") -> str:
     <Property Id="ENGINE" Value={quoteattr(engine)}/>
     <Property Id="JOIN" Value={quoteattr(join or " ")}/>
     <Property Id="WORKERS" Value="0"/>
+    <Property Id="BATTLEMAPPORT" Value="{8095 if battlemap else 0}"/>
     <Property Id="POWERSHELL" Value="powershell.exe"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -66,7 +69,7 @@ def available() -> bool:
     return shutil.which("wixl") is not None
 
 
-def build(engine: str, join: str = "") -> bytes:
+def build(engine: str, join: str = "", battlemap: bool = False) -> bytes:
     """The .msi for helpers of ``engine`` (a join code, if given, makes it a double-click install)."""
     here = Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as tmp:
@@ -74,7 +77,7 @@ def build(engine: str, join: str = "") -> bytes:
         for name in ("install.ps1", "uninstall.ps1"):
             text = (here / name).read_text(encoding="utf-8").replace("\r\n", "\n").replace("@ENGINE@", engine)
             (t / name).write_bytes(text.replace("\n", "\r\n").encode("utf-8-sig"))  # BOM: PowerShell 5.1 reads it as UTF-8
-        (t / "helper.wxs").write_text(wxs(engine, join), encoding="utf-8")
+        (t / "helper.wxs").write_text(wxs(engine, join, battlemap), encoding="utf-8")
         subprocess.run(["wixl", "-a", "x64", "-o", str(t / "helper.msi"), str(t / "helper.wxs")], cwd=t, check=True,
                        capture_output=True, timeout=120)
         return (t / "helper.msi").read_bytes()

@@ -21,6 +21,7 @@ RUN if [ "$INSTALL_DOCLING" = "true" ]; then \
 RUN if [ "$INSTALL_WHISPER" = "true" ]; then pip install "faster-whisper>=1.0"; fi
 
 COPY backend /app/backend
+COPY battlemap /app/battlemap
 COPY scripts /app/scripts
 COPY sample_data /app/sample_data
 

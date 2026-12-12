@@ -41,10 +41,15 @@ STRIPES = {"a": ((0.62, 0.08, 0.06), (0.93, 0.9, 0.82)), "b": ((0.08, 0.22, 0.55
 
 
 # ----------------------------------------------------------------------------------------------- scene
+DEVICE = {"kind": "NONE"}  # the card's kind gpu() chose (OPTIX, CUDA, HIP, ONEAPI) or NONE
+
+
 def gpu() -> str:
-    """Render on the graphics card when Blender can (OptiX, else CUDA); else the processor."""
+    """Render on the graphics card when Blender can (OptiX, else CUDA, HIP for AMD, oneAPI for Intel); else the
+    processor. Battle-map farm machines (#159) have all sorts of cards, or none."""
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX", "CUDA"):
+    DEVICE["kind"] = "NONE"
+    for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI"):
         try:
             prefs.compute_device_type = kind
             prefs.get_devices()
@@ -54,8 +59,21 @@ def gpu() -> str:
         if found:
             for d in prefs.devices:
                 d.use = d.type == kind
+            DEVICE["kind"] = kind
             return "GPU"
     return "CPU"
+
+
+def denoise_on_card(sc) -> None:
+    """OptiX's denoiser where Blender has it (an NVIDIA card), else OpenImageDenoise; on the card when rendering on
+    one, so a full-size map isn't denoised in RAM."""
+    sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    if DEVICE["kind"] in ("OPTIX", "CUDA"):
+        try:  # Blender lists OptiX only where it can run it (bl_rna's static list never has it)
+            sc.cycles.denoiser = "OPTIX"
+        except TypeError:
+            pass
+    sc.cycles.denoising_use_gpu = sc.cycles.device == "GPU"
 
 
 def reset(transparent: bool) -> bpy.types.Scene:

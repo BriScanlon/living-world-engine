@@ -10,7 +10,8 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
 }
 Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Prefix, "OrdinalIgnoreCase") } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-foreach ($d in "app", "app.new", "venv", "python") {
+Remove-NetFirewallRule -DisplayName "LWE Helper battle maps" -ErrorAction SilentlyContinue  # #159
+foreach ($d in "app", "app.new", "app.old", "venv", "python", "blender", "battlemap-assets") {
   $p = Join-Path $Prefix $d
   if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
 }
