@@ -795,7 +795,15 @@ one list for every table, and only the engine's key sets it), since the VTT neve
 animated loop and studio-pack picture then goes to the ComfyUI with the shortest queue among the configured
 `VTT_COMFY_*_URL` and the helpers that have every model the workflow loads (a tie goes to the configured one); the
 battle-map worker does the same for its painter, with the list sent along with each job. `COMFY_POOL=false` stops
-the engine sending it. The page shows each machine (online,
+the engine sending it.
+
+**Updates** (#144): helpers installed by the scripts or the .msi run `python -m helper.launch`, which runs the helper
+from outside its code folder. The engine names its code with every answer to a helper; when it differs, the helper
+finishes the areas in hand, tells the page it's updating, and stops; the launcher fetches the engine's package, runs
+pip only if `requirements-helper.txt` changed, swaps the code folder and starts the helper again (a second or two).
+If that fails the old code stays, the page shows "update failed" with the reason, and it tries again an hour later.
+Helpers run by hand from a checkout are never updated in place. Helpers installed before this need their installer
+run once more to get the launcher. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
 fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from

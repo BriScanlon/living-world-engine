@@ -21,6 +21,9 @@ import httpx
 log = logging.getLogger("helper")
 
 KEY_HEADER = "X-LWE-Agent-Key"
+CODE_HEADER = "X-LWE-Code-Version"  # the engine's code, on every lease answer (#144)
+UPDATE_EXIT = 75  # helper.launch: "fetch the engine's code and start me again"
+UPDATE_RETRY_S = 3600.0  # after a failed update, wait this long before trying again
 IDLE_S = 15.0  # nothing to do: ask again after this long
 RENEW_S = 30.0  # a job in hand is reported on this often (the engine gives it away after agents.LEASE_S)
 
@@ -49,8 +52,25 @@ def versions() -> dict[str, Any]:
     from helper.package import backend_root, code_version
     if _code is None:
         _code = code_version(backend_root())
-    return {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _code,
-            "python": platform.python_version()}
+    v = {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _code,
+         "python": platform.python_version(), "updates": launched()}
+    if (err := update_error()) is not None:
+        v["update_error"] = err.get("error")
+    return v
+
+
+def launched() -> bool:
+    """Run by helper.launch, from an installer's layout: this helper may update itself."""
+    return os.environ.get("LWE_HELPER_LAUNCHER") == "1"
+
+
+def update_error() -> dict[str, Any] | None:
+    """The last update's failure (helper.launch writes it), if any."""
+    p = os.environ.get("LWE_HELPER_UPDATE_ERROR")
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8")) if p else None
+    except (OSError, ValueError):
+        return None
 
 
 SHARE = {"ollama": True, "comfyui": True}  # --no-ollama, --no-comfyui turn sharing off
@@ -180,6 +200,8 @@ class Helper:
         self.client, self.key, self.workers = client, key, workers
         self.work = work or work_dir()
         self.stop = threading.Event()
+        self.engine_code: str | None = None
+        self.update = False  # set when it stops to update itself (#144)
         self._frames: dict[str, Path] = {}
 
     def _post(self, path: str, **kw) -> httpx.Response:
@@ -191,10 +213,26 @@ class Helper:
                                                   "frame_version": v["frame"],
                                                   "capabilities": capabilities(self.workers, str(self.client.base_url)),
                                                   "version": v})
+        self.engine_code = r.headers.get(CODE_HEADER) or self.engine_code
         if r.status_code == 204:
             return None
         r.raise_for_status()
         return r.json()
+
+    def wants_update(self) -> bool:
+        """The engine runs other code, this helper can update itself, and it didn't just fail to."""
+        if not launched() or not self.engine_code or self.engine_code == versions()["code"]:
+            return False
+        err = update_error()
+        return err is None or time.time() - float(err.get("at") or 0) > UPDATE_RETRY_S
+
+    def say_updating(self) -> None:
+        """Tell the Machines page, then helper.launch takes over."""
+        try:
+            self._post("/api/agents/lease", json={"kinds": [], "version": {**versions(), "updating": True},
+                                                  "capabilities": capabilities(self.workers)})
+        except httpx.HTTPError:
+            pass
 
     def frame(self, job: dict[str, Any]) -> Path:
         """The world's frame for a job, fetched once per world and frame version."""
@@ -255,6 +293,9 @@ class Helper:
         if self.workers <= 0:
             while not self.stop.is_set():
                 if not self.run_once():
+                    if self.wants_update():
+                        self.update = True
+                        return
                     self.stop.wait(IDLE_S)
             return
         import multiprocessing
@@ -271,6 +312,11 @@ class Helper:
                     except httpx.HTTPError as e:
                         log.warning("The engine isn't answering: %s", e)
                         job, idle_until = None, time.monotonic() + IDLE_S
+                    if self.wants_update():  # finish what's in hand, then helper.launch updates the code
+                        log.info("The engine runs newer code (%s): updating once %s job(s) are done",
+                                 self.engine_code, len(flying) + (job is not None))
+                        self.update = True
+                        self.stop.set()
                     if job is None:
                         idle_until = time.monotonic() + IDLE_S
                     else:
@@ -358,3 +404,7 @@ def main(argv: list[str] | None = None) -> None:
         h.run()
     except KeyboardInterrupt:
         h.stop.set()
+    if h.update:
+        h.say_updating()
+        log.info("Stopping for helper.launch to update the code")
+        sys.exit(UPDATE_EXIT)

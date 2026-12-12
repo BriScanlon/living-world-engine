@@ -1560,9 +1560,12 @@ def agent_lease(body: AgentReport, request: Request):
     aid = _agent(request)
     agents.seen(aid, body.capabilities, body.version)
     ls = agents.lease(aid, body.model_dump())
+    code = {"X-LWE-Code-Version": _helper_package()[0]}  # a helper with other code updates itself (#144)
     if ls is None:
-        return Response(status_code=204)
-    return {"id": ls.id, "kind": ls.kind, "payload": ls.payload, "lease_s": agents.LEASE_S}
+        return Response(status_code=204, headers=code)
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"id": ls.id, "kind": ls.kind, "payload": ls.payload, "lease_s": agents.LEASE_S},
+                        headers=code)
 
 
 @router.post("/agents/jobs/{lid}/renew")

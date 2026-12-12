@@ -280,3 +280,91 @@ def test_machines_offer_their_comfyui_to_the_table(client, monkeypatch):
     assert agents.services("comfyui")[0]["models"] == models  # the stored report keeps the names
     monkeypatch.setattr(comfy_pool, "healthy", lambda url: False)
     assert comfy_pool.push_once() and sent[-1] == []  # gone unreachable: the table stops using it
+
+
+def test_a_launched_helper_updates_itself_when_the_engine_changes(client, monkeypatch, tmp_path):
+    """#144: the engine names its code on every lease answer; a helper run by helper.launch with other code finishes
+    its work and asks to be updated (not one run by hand, nor one whose update just failed)."""
+    from helper import run as hr
+    from helper.package import backend_root, code_version
+    code = client.post("/api/machines/join-codes").json()["code"]
+    key = client.post("/api/agents/join", json={"code": code, "name": "box"}).json()["key"]
+    r = client.post("/api/agents/lease", json={"kinds": []}, headers={"X-LWE-Agent-Key": key})
+    assert r.status_code == 204 and r.headers["X-LWE-Code-Version"] == code_version(backend_root())
+    h = hr.Helper(client, key, 0)
+    h.lease()
+    assert h.engine_code == code_version(backend_root()) and not h.wants_update()  # the same code
+    monkeypatch.setattr(hr, "_code", "older-code")  # this helper runs other code than the engine
+    assert not h.wants_update()  # run by hand: never
+    monkeypatch.setenv("LWE_HELPER_LAUNCHER", "1")
+    assert h.wants_update()
+    err = tmp_path / "update-error.json"
+    monkeypatch.setenv("LWE_HELPER_UPDATE_ERROR", str(err))
+    err.write_text(json.dumps({"error": "disk full", "at": time.time()}))
+    assert not h.wants_update() and hr.versions()["update_error"] == "disk full"  # just failed: wait
+    err.write_text(json.dumps({"error": "disk full", "at": time.time() - hr.UPDATE_RETRY_S - 1}))
+    assert h.wants_update()
+    h.run()  # workers 0: nothing to do, so it stops at once to update (each lease names the engine's code again)
+    assert h.update
+    h.say_updating()
+    m = client.get("/api/machines").json()["machines"][0]
+    assert m["version"]["updating"] and m["version"]["updates"]
+
+
+def test_the_launcher_swaps_in_the_engines_code(monkeypatch, tmp_path):
+    """#144: helper.launch fetches the package, keeps the venv when the requirements didn't change, swaps the code
+    folder; a failure keeps the old code. Its loop restarts the helper after an update and ends on any other exit."""
+    import http.server
+    import threading
+    from helper import launch
+    from helper.package import backend_root, code_version, tarball
+    data = tarball(backend_root())
+
+    class Engine(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ok = self.path == "/api/agents/package.tar.gz"
+            self.send_response(200 if ok else 404)
+            self.send_header("X-LWE-Code-Version", code_version(backend_root()))
+            self.end_headers()
+            if ok:
+                self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        prefix = tmp_path / "LWE Helper"
+        (prefix / "venv").mkdir(parents=True)
+        app = prefix / "app"
+        (app / "helper").mkdir(parents=True)
+        (app / "helper" / "old.py").write_text("# the old code")
+        (app / "requirements-helper.txt").write_bytes((backend_root() / "requirements-helper.txt").read_bytes())
+        cfg = tmp_path / "helper.json"
+        cfg.write_text(json.dumps({"engine": f"http://127.0.0.1:{srv.server_address[1]}"}))
+        monkeypatch.setenv("LWE_HELPER_CONFIG", str(cfg))
+        ran = []
+        monkeypatch.setattr(launch.subprocess, "run", lambda *a, **k: ran.append(a))  # pip
+        assert launch.update(prefix, app) == code_version(backend_root())
+        assert ran == []  # same requirements: no pip
+        assert (app / "helper" / "launch.py").exists() and not (app / "helper" / "old.py").exists()
+        assert code_version(app) == code_version(backend_root()) and not (prefix / "app.old").exists()
+        (app / "requirements-helper.txt").write_text("numpy\n")
+        launch.update(prefix, app)
+        assert len(ran) == 1 and "pip" in ran[0][0]  # changed requirements: pip, with the new file
+        cfg.write_text(json.dumps({"engine": "http://127.0.0.1:9"}))  # nothing there
+        with pytest.raises(Exception):
+            launch.update(prefix, app)
+        assert code_version(app) == code_version(backend_root())  # the old code stays
+    finally:
+        srv.shutdown()
+    # the loop: 75 -> update -> start again; anything else ends it
+    monkeypatch.setattr(launch, "layout", lambda: (prefix, app))
+    monkeypatch.setattr(launch.os, "chdir", lambda p: None)
+    exits, updated = [75, 75, 3], []
+    monkeypatch.setattr(launch.subprocess, "call", lambda cmd, **k: exits.pop(0))
+    monkeypatch.setattr(launch, "update", lambda p, a: updated.append(1) or ("v" if len(updated) == 1 else 1 / 0))
+    monkeypatch.setattr(launch.sys, "argv", ["launch", "--workers", "2"])
+    assert launch.main() == 3 and len(updated) == 2
+    assert "ZeroDivisionError" in json.loads((prefix / "update-error.json").read_text())["error"]
