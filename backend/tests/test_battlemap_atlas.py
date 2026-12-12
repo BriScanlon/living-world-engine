@@ -319,3 +319,21 @@ def test_a_place_named_a_stronghold_is_built_on_its_map(tmp_path, monkeypatch):
     assert local.wild_plan(tmp_path, LON, LAT, 6) is None
     plan = local._spot_plan(tmp_path, {"on_land": True, "biome": {"index": 6}}, LON, LAT, near)
     assert plan and near[0] in plan["features"]
+
+
+def test_a_place_typed_city_in_capitals_is_still_the_city_under_the_spot(tmp_path):
+    """A note may store a place's type as "City": the spot is still in that city (so its saved plan is built, not
+    open country), and notes read in store the type in lower case."""
+    from atlas.local import settlement_at
+    from graph.world import WorldView
+    from ingestion.pipeline import GraphBuilder
+    city = {"@type": "Location", "@id": "Location/brackwater", "uid": "brackwater", "name": "Brackwater",
+            "location_type": " City", "population": 40000, "lon": LON, "lat": LAT, "in_world_start": 0}
+    w = WorldView([city], 5)
+    found = settlement_at(w, tmp_path, *_at(150, 80))
+    assert found and found["id"] == "Location/brackwater" and found["kind"] == "city"
+    assert city["location_type"] == " City"  # the stored document isn't changed by reading it
+
+    gb = GraphBuilder(WorldView([], 5), 5, None)
+    made = gb.node("Saltmere", "Location", props={"location_type": "Town"})
+    assert gb.pending[made]["location_type"] == "town"

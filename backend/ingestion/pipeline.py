@@ -112,6 +112,8 @@ class GraphBuilder:
         name = name.strip()
         if not name:
             return None
+        if props and isinstance(props.get("location_type"), str):  # a note's "City" is the code's "city"
+            props = {**props, "location_type": props["location_type"].strip().lower() or None}
         hit = (self.resolver.resolve(name, node_type, self.near) if node_type else None) \
             or self.resolver.resolve(name, None, self.near)
         if hit and self.resolver.is_ended(hit):
