@@ -265,6 +265,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   systemd unit (`LWE_HELPER_CONFIG` = settings path). The helper's code must not import the graph store, FastAPI or
   AI clients (`test_a_helper_needs_only_its_own_requirements`): that's why `build_tiles` lives in
   `atlas/vector_tiles.py` (re-exported by `atlas.service`).
+  Windows (#141): `helper/msi.py` builds an .msi with `wixl` (apt `wixl` in the backend image; WiX 3 dialect, and
+  wixl has no `Directory=` on custom actions, so powershell.exe runs through the `POWERSHELL` property: type 50,
+  deferred, `Impersonate="no"`) holding `install.ps1`/`uninstall.ps1` (UTF-8 BOM + CRLF for PowerShell 5.1);
+  `ENGINE`/`JOIN` properties baked in (`JOIN` " " when none: the script trims it). `install.ps1`: own Python
+  `$PythonVersion` (Authenticode-checked; `python-setup.exe` kept for the uninstall), `package.tar.gz`, venv, join,
+  icacls (LocalService), scheduled task "LWE Helper" (`--log` to `%ProgramData%\LivingWorldHelper\logs`). Route
+  `/api/machines/helper.msi?code=` (admins).
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

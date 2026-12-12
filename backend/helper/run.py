@@ -233,8 +233,16 @@ def main(argv: list[str] | None = None) -> None:
                     help="jobs at once (default: all cores but two)")
     ap.add_argument("--once", action="store_true", help="do what there is, then stop")
     ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
+    ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
     a = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers = None
+    if a.log:
+        from logging.handlers import RotatingFileHandler
+        Path(a.log).parent.mkdir(parents=True, exist_ok=True)
+        handlers = [RotatingFileHandler(a.log, maxBytes=5_000_000, backupCount=3, encoding="utf-8")]
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    if a.log:
+        logging.getLogger("httpx").setLevel(logging.WARNING)  # a line per poll would fill the file
     lower_priority()
     cfg_file = config_path()
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}

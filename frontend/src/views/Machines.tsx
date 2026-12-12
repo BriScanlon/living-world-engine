@@ -119,9 +119,20 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
       </p>
       <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{linux}</pre>
       <p className="text-xs text-ink-400">
-        <b className="text-ink-200">Windows</b> (an installer is on the way), or by hand anywhere: from a copy of this
-        app's code with Python 3.11 and <code>pip install -r backend/requirements.txt</code>, in the
-        {" "}<code>backend</code> folder:
+        <b className="text-ink-200">Windows</b> (10, 11, Server 2019 or later): download the installer, copy it to the
+        machine and double-click it. It has this join code inside, so use it on one machine only. It installs its own
+        Python, the engine's code and an "LWE Helper" task that starts with the machine; uninstall it from Apps.
+      </p>
+      <a
+        className="inline-block rounded bg-ember-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-ember-500"
+        href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}`}
+        download="lwe-helper.msi"
+      >
+        ⬇ Windows installer (.msi)
+      </a>
+      <p className="text-xs text-ink-400">
+        By hand anywhere: from a copy of this app's code with Python 3.11 or later and
+        {" "}<code>pip install -r backend/requirements-helper.txt</code>, in the <code>backend</code> folder:
       </p>
       <pre className="overflow-x-auto rounded bg-ink-950 p-2 text-xs text-ink-100">{byHand}</pre>
     </div>

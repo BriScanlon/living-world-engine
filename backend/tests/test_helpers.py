@@ -195,3 +195,35 @@ helper.run.versions()
 '''
     r = subprocess.run([sys.executable, "-c", code], cwd=backend_root(), capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
+
+
+def test_the_windows_installer(client, monkeypatch):
+    """#141: install.ps1 served with the engine filled in; the .msi's source runs it as SYSTEM after the files are in
+    place (and uninstall.ps1 before they go); the .msi is admins' only, and needs wixl."""
+    import shutil
+    import xml.etree.ElementTree as ET
+    import auth
+    from helper import msi
+    text = client.get("/api/agents/install.ps1").text
+    assert "http://testserver" in text and "@ENGINE@" not in text and "\r\n" in text
+    assert client.get("/api/agents/uninstall.ps1").status_code == 200
+    assert client.get("/api/agents/run.py").status_code == 404  # only the four scripts
+    root = ET.fromstring(msi.wxs("http://engine:8010", "ABC-123"))
+    ns = {"w": "http://schemas.microsoft.com/wix/2006/wi"}
+    props = {p.get("Id"): p.get("Value") for p in root.iter("{%s}Property" % ns["w"])}
+    assert props["ENGINE"] == "http://engine:8010" and props["JOIN"] == "ABC-123"
+    assert ET.fromstring(msi.wxs("http://e")).find(".//w:Property[@Id='JOIN']", ns).get("Value") == " "  # trimmed
+    acts = {a.get("Id"): a for a in root.iter("{%s}CustomAction" % ns["w"])}
+    assert acts["RunInstall"].get("Impersonate") == "no" and acts["RunInstall"].get("Execute") == "deferred"
+    assert 'install.ps1" -Engine "[ENGINE]" -Join "[JOIN]"' in acts["RunInstall"].get("ExeCommand")
+    seq = {c.get("Action"): c for c in root.iter("{%s}Custom" % ns["w"])}
+    assert seq["RunInstall"].get("After") == "InstallFiles" and seq["RunUninstall"].get("Before") == "RemoveFiles"
+    monkeypatch.setattr(msi, "available", lambda: False)
+    assert client.get("/api/machines/helper.msi?code=ABC-123").status_code == 503
+    monkeypatch.setattr(msi, "available", lambda: True)
+    assert client.get("/api/machines/helper.msi?code=bad code!").status_code == 422
+    if shutil.which("wixl"):
+        r = client.get("/api/machines/helper.msi?code=ABC-123")
+        assert r.status_code == 200 and r.content[:8] == bytes.fromhex("d0cf11e0a1b11ae1")  # an OLE compound file
+    monkeypatch.setattr(auth, "current", lambda: auth.User("someone", "Someone", (), False))
+    assert client.get("/api/machines/helper.msi").status_code == 403

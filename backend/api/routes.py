@@ -1632,17 +1632,35 @@ def _engine_url(request: Request) -> str:
     return get_settings().agent_public_url or str(request.base_url).rstrip("/")
 
 
-@router.get("/agents/install.sh")
-def agent_install_script(request: Request):
-    from fastapi.responses import PlainTextResponse
-    from helper.package import backend_root
-    text = (backend_root() / "helper" / "install.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
-    return PlainTextResponse(text.replace("@ENGINE@", _engine_url(request)), media_type="text/x-shellscript")
+_SCRIPTS = {"install.sh": "text/x-shellscript", "uninstall.sh": "text/x-shellscript",
+            "install.ps1": "text/plain", "uninstall.ps1": "text/plain"}
 
 
-@router.get("/agents/uninstall.sh")
-def agent_uninstall_script(request: Request):
+@router.get("/agents/{script}")
+def agent_script(script: str, request: Request):
+    """The helper installers (Linux: install.sh; Windows by hand: install.ps1), the engine's address filled in."""
     from fastapi.responses import PlainTextResponse
     from helper.package import backend_root
-    text = (backend_root() / "helper" / "uninstall.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
-    return PlainTextResponse(text.replace("@ENGINE@", _engine_url(request)), media_type="text/x-shellscript")
+    if script not in _SCRIPTS:
+        raise HTTPException(404, "No such script")
+    text = (backend_root() / "helper" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
+    text = text.replace("@ENGINE@", _engine_url(request))
+    if script.endswith(".ps1"):
+        text = text.replace("\n", "\r\n")
+    return PlainTextResponse(text, media_type=_SCRIPTS[script])
+
+
+@router.get("/machines/helper.msi")
+def machine_installer(request: Request, code: str = ""):
+    """The Windows helper installer (#141), built here with wixl: the engine's address and, given one, a join code
+    baked in, so it installs with a double-click."""
+    from fastapi import Response
+    from helper import msi
+    _admin()
+    if not msi.available():
+        raise HTTPException(503, "This server can't build Windows installers (wixl isn't installed)")
+    if code and not re.fullmatch(r"[A-Za-z0-9-]{4,64}", code):
+        raise HTTPException(422, "That isn't a join code")
+    data = msi.build(_engine_url(request), code)
+    return Response(data, media_type="application/x-msi",
+                    headers={"Content-Disposition": 'attachment; filename="lwe-helper.msi"'})

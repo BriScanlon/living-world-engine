@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ffmpeg tippecanoe fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends curl ffmpeg tippecanoe fonts-dejavu-core wixl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt backend/requirements-extras.txt /app/backend/
