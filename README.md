@@ -564,6 +564,13 @@ only what they know, on that branch and day.
   rivers, trunk roads and sea lanes; the realms and their capitals) and an equal-area block grid, each block marked
   land, sea or touching the region's own map. It is made on demand in ~15 s into `outer/frame.npz` + `frame.json`
   (~1 MB).
+  **A block** (`backend/atlas/blockgen.py`, #130) is made like a small region (~19,000 cells of 20 km over its square
+  and a 300 km margin, clipped back) in ~40-75 s and ~0.6 GB, into `outer/blocks/<id>/` (the region's layers, villages
+  and named waters included). Neighbours never see each other, so what must meet at an edge comes from planet-wide
+  functions: heights (the frame's, smoothed, plus noise on the sphere), the frame's big rivers carved in as meandering
+  valleys that bring their water with them, rain, realms and peoples (each realm keeps its id, name and colour), and
+  the trunk roads; towns are spaced by the land at each spot (45 km on the best), not by a quota per block. Lakes are
+  the frame's. Known seams: provinces stop at a block's edge, and towns near one don't see the neighbour's.
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
   towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from

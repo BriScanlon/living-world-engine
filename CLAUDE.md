@@ -215,6 +215,17 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   removing `outer/` drop it too. Grid: `block_grid(centre_lon)` equal-area rows of `BLOCK_KM` over +-`LAT_MAX`, ids
   `"<col>_<row>"`, `block_index` vectorised; `Block.kind` land | sea | region (touches the region's map frame; it may
   still hold land outside it, `land_cells`, which blocks must detail).
+  Phase 2 #130, `atlas/blockgen.py`: `build_block(folder, slug, frame, id)` -> `outer/blocks/<id>/` (`LAYER_FILES` +
+  `meta.json`, `BLOCK_VERSION`; timing only logged/returned so rebuilds are byte-identical). `generate_block` makes an
+  Azgaar-shaped raw over `area_of(block)` (square + `MARGIN_KM`) from worldgen pieces, not `sample_world.generate`:
+  `Field` (cKDTree over the frame: `smooth` Gaussian of coarse values, `height` + `DETAIL` noise via
+  `value_noise3`, `rain`, `polity` = nearest coarse land cell to a noise-shifted point), `carve_rivers`
+  (`river_course` = frame river densified + meander noise; floor = cumulative min, inflow = frame flux x cell-area
+  ratio where it enters), `hydrology(lake_min_cells=10**9)` (local lakes disagreed across edges), towns spaced by
+  `room` from habitability (a per-block quota made seams), distances on `_to_plane` (orthographic, km). The area's
+  edge cells are written as sea: a land outline along the frame is one long straight segment and `detailed_coast`
+  displaces in proportion to segment length (it cut hundreds of km into blocks). `clip_layers` to `keep_shape`
+  (square less the region's frame). Full-size: ~19k cells, 40-75 s (layers ~85%), ~0.6 GB a block.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
