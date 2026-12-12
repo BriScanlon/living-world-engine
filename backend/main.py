@@ -71,6 +71,11 @@ def _world_blocks() -> None:
             log.info("Detailing the world in blocks: %s", ", ".join(started))
     except Exception:  # noqa: BLE001 - the coarse world still shows
         log.exception("Could not start building world blocks")
+    try:  # helper machines' ComfyUI, sent to the VTT (#143)
+        from vtt_link import comfy_pool
+        comfy_pool.start()
+    except Exception:  # noqa: BLE001
+        log.exception("Could not start sending the ComfyUI pool")
 
 
 def _warm_parchment(store) -> None:

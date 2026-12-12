@@ -27,6 +27,7 @@ from ..config import settings
 from ..db import Database
 from .. import media
 from . import llm
+from . import comfy_pool
 from .comfy import IMAGE_EXTS, VIDEO_EXTS, ComfyClient, ComfyError, apply_params, load_workflow, pick_output
 
 log = logging.getLogger("vtt.pipeline")
@@ -98,7 +99,7 @@ async def comfy_still(
         "target_height": target[1],
         "filename_prefix": f"vtt/{out_path.stem}",
     })
-    client = ComfyClient(settings.comfy_image_url, settings.comfy_timeout_s)
+    client = ComfyClient(await comfy_pool.pick(settings.comfy_image_url, graph), settings.comfy_timeout_s)
 
     async def prog(p: float, msg: str) -> None:
         await report(stage, lo + (hi - lo) * p, f"Flux: {msg}")
@@ -119,7 +120,7 @@ async def comfy_loop(still: Path, motion_prompt: str, seed: int, out_stem: Path,
         return None
     graph, params = load_workflow(settings.workflows_dir / settings.comfy_video_workflow)
     dims = _video_dims(still)
-    client = ComfyClient(settings.comfy_video_url, settings.comfy_timeout_s)
+    client = ComfyClient(await comfy_pool.pick(settings.comfy_video_url, graph), settings.comfy_timeout_s)
     uploaded = await client.upload_image(_resized_png(still, dims), f"vtt_{out_stem.name}.png")
     graph = apply_params(graph, params, {
         "first_frame": uploaded,

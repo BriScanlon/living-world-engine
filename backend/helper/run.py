@@ -53,7 +53,8 @@ def versions() -> dict[str, Any]:
             "python": platform.python_version()}
 
 
-SHARE = {"ollama": True}  # --no-ollama turns sharing off
+SHARE = {"ollama": True, "comfyui": True}  # --no-ollama, --no-comfyui turn sharing off
+COMFY_FOLDERS = ("checkpoints", "loras", "vae", "controlnet", "diffusion_models", "unet", "text_encoders", "clip")
 SERVICE_S = 60.0  # how often the local services are looked at again
 _services: dict[str, tuple[float, Any]] = {}
 
@@ -93,11 +94,43 @@ def ollama(engine: str) -> dict[str, Any] | None:
     return found
 
 
+def comfyui(engine: str) -> dict[str, Any] | None:
+    """A local ComfyUI to share (#143): its address as the engine should call it, its GPU, and its model files by
+    folder (so jobs go only where their models are). It must listen on the network (--listen)."""
+    if not SHARE["comfyui"] or not engine:
+        return None
+    hit = _services.get("comfyui")
+    if hit and time.time() - hit[0] < SERVICE_S:
+        return hit[1]
+    port = int(os.environ.get("COMFYUI_PORT") or 8188)
+    local, found = f"http://127.0.0.1:{port}", None
+    try:
+        r = httpx.get(f"{local}/system_stats", timeout=2.0)
+        if r.status_code == 200:
+            dev = (r.json().get("devices") or [{}])[0]
+            models: dict[str, list[str]] | None = {}
+            for folder in COMFY_FOLDERS:
+                m = httpx.get(f"{local}/models/{folder}", timeout=5.0)
+                if m.status_code == 404 and folder == COMFY_FOLDERS[0]:
+                    models = None  # an older ComfyUI: can't say, so it's offered every job
+                    break
+                if m.status_code == 200 and isinstance(m.json(), list):
+                    models[folder] = [str(x) for x in m.json()][:2000]
+            found = {"url": f"http://{lan_ip(engine)}:{port}", "gpu": str(dev.get("name") or "")[:120],
+                     "vram_gb": round((dev.get("vram_total") or 0) / 2**30, 1), "models": models}
+    except (httpx.HTTPError, OSError, ValueError):
+        found = None
+    _services["comfyui"] = (time.time(), found)
+    return found
+
+
 def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
     caps: dict[str, Any] = {"cpu": {"cores": os.cpu_count() or 1, "workers": workers, "os": platform.system(),
                                     "tippecanoe": bool(shutil.which("tippecanoe"))}}
     if (o := ollama(engine)) is not None:
         caps["ollama"] = o
+    if (c := comfyui(engine)) is not None:
+        caps["comfyui"] = c
     return caps
 
 
@@ -283,6 +316,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--once", action="store_true", help="do what there is, then stop")
     ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
     ap.add_argument("--no-ollama", action="store_true", help="don't share this machine's Ollama with the engine")
+    ap.add_argument("--no-comfyui", action="store_true", help="don't share this machine's ComfyUI with the engine")
     ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
     a = ap.parse_args(argv)
     handlers = None
@@ -296,7 +330,7 @@ def main(argv: list[str] | None = None) -> None:
         # nothing reads the task's console: a crash goes to the log
         sys.excepthook = lambda kind, exc, tb: log.critical("The helper stopped", exc_info=(kind, exc, tb))
     lower_priority()
-    SHARE["ollama"] = not a.no_ollama
+    SHARE["ollama"], SHARE["comfyui"] = not a.no_ollama, not a.no_comfyui
     cfg_file = config_path()
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
     if a.engine:

@@ -786,8 +786,16 @@ own `LLM_BASE_URL` and every switched-on, online helper whose Ollama has `LLM_MO
 `LLM_CONCURRENCY` calls on each (forecasts run that many per server at once); one that fails is skipped for two
 minutes, and `LLM_BASE_URL` is always the fallback. On the helper, Ollama must listen on the network
 (`OLLAMA_HOST=0.0.0.0`) and have the model pulled under the same name; the Machines page says which machines take
-calls, and why not. `LLM_POOL=false` keeps every call on `LLM_BASE_URL`; mock mode never uses the pool. ComfyUI
-sharing is the epic's next phase. The page shows each machine (online,
+calls, and why not. `LLM_POOL=false` keeps every call on `LLM_BASE_URL`; mock mode never uses the pool.
+
+**Sharing ComfyUI** (#143): a helper with ComfyUI running (started with `--listen`; port `COMFYUI_PORT`, 8188)
+reports its address, GPU and model files by folder (`--no-comfyui` to keep it to itself). The engine pushes the ones
+it can reach to the VTT (`PUT /api/comfy-pool`, every 30 s when the list changes; in multi-user mode the gateway keeps
+one list for every table, and only the engine's key sets it), since the VTT never calls the engine. Each painting,
+animated loop and studio-pack picture then goes to the ComfyUI with the shortest queue among the configured
+`VTT_COMFY_*_URL` and the helpers that have every model the workflow loads (a tie goes to the configured one); the
+battle-map worker does the same for its painter, with the list sent along with each job. `COMFY_POOL=false` stops
+the engine sending it. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
 fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from

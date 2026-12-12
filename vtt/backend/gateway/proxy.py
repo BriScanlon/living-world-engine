@@ -141,6 +141,31 @@ def dm_app() -> FastAPI:
             return
         await pipe_socket(ws, name, str(ws.url.query))
 
+    @app.put("/api/comfy-pool")
+    async def comfy_pool(request: Request) -> Response:
+        """The engine's list of helper machines' ComfyUI (#143), kept here for every table's process: only the
+        engine (its key) may set it."""
+        given = request.headers.get("X-LWE-Engine-Key", "")
+        if not (ENGINE_KEY and secrets.compare_digest(given, ENGINE_KEY)):
+            return JSONResponse({"detail": "Only the engine sets the ComfyUI pool"}, 403)
+        import json
+        import time
+        from .tables import DATA_DIR
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"detail": "Not JSON"}, 422)
+        keep = [{"url": s["url"].rstrip("/"), "name": str(s.get("name") or "")[:60],
+                 "models": s.get("models") if isinstance(s.get("models"), dict) else None}
+                for s in (body.get("servers") or []) if isinstance(s, dict) and isinstance(s.get("url"), str)
+                and s["url"].startswith(("http://", "https://"))]
+        p = DATA_DIR / "comfy_pool.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".part")
+        tmp.write_text(json.dumps({"at": time.time(), "servers": keep}), encoding="utf-8")
+        os.replace(tmp, p)
+        return JSONResponse({"servers": len(keep)})
+
     @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
     async def anything(path: str, request: Request) -> Response:
         try:

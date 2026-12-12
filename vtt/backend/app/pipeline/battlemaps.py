@@ -96,6 +96,9 @@ async def render(db, payload: dict[str, Any], report: Report) -> dict[str, Any]:
                                                      "subtitle", "mode", "paint", "margin") if payload.get(k) is not None}}
     if payload.get("context"):
         req["context"] = context_pictures(payload["context"])
+    from . import comfy_pool
+    if pool := comfy_pool.servers():  # helper machines' ComfyUI: the worker may paint there (#143)
+        req["comfy"] = pool
     await report("queued", 0.0, STAGES["queued"])
     deadline = time.monotonic() + settings.comfy_timeout_s + 1800
     async with _client() as cli:

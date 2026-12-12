@@ -257,3 +257,26 @@ def test_machines_offer_their_ollama(client, monkeypatch):
         assert agents.services("ollama") == []
     finally:
         get_settings.cache_clear()
+
+
+def test_machines_offer_their_comfyui_to_the_table(client, monkeypatch):
+    """#143: a reachable helper ComfyUI is pushed to the VTT when the list changes; the page shows model counts
+    without touching the stored report (the pool needs the names)."""
+    from vtt_link import client as vtt, comfy_pool
+    code = client.post("/api/machines/join-codes").json()["code"]
+    key = client.post("/api/agents/join", json={"code": code, "name": "paint-box"}).json()["key"]
+    models = {"checkpoints": ["a.safetensors", "b.safetensors"], "loras": ["c.safetensors"]}
+    caps = {"comfyui": {"url": "http://10.0.0.8:8188", "gpu": "Some GPU", "vram_gb": 24.0, "models": models}}
+    client.post("/api/agents/lease", json={"kinds": [], "capabilities": caps}, headers={"X-LWE-Agent-Key": key})
+    monkeypatch.setattr(comfy_pool, "healthy", lambda url: True)
+    monkeypatch.setattr(vtt, "configured", lambda: True)
+    sent = []
+    monkeypatch.setattr(comfy_pool, "push", lambda pool: sent.append(pool))
+    comfy_pool._last.update(servers=None, at=0.0, error=None)
+    assert comfy_pool.push_once() and sent[-1] == [{"url": "http://10.0.0.8:8188", "name": "paint-box", "models": models}]
+    assert not comfy_pool.push_once()  # unchanged: not sent again until REFRESH_S
+    m = client.get("/api/machines").json()["machines"][0]["capabilities"]["comfyui"]
+    assert m["reachable"] and m["models"] == {"checkpoints": 2, "loras": 1}
+    assert agents.services("comfyui")[0]["models"] == models  # the stored report keeps the names
+    monkeypatch.setattr(comfy_pool, "healthy", lambda url: False)
+    assert comfy_pool.push_once() and sent[-1] == []  # gone unreachable: the table stops using it

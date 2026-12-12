@@ -437,6 +437,7 @@ def _mock_picture(name: str, asset: dict[str, Any], seed: int) -> Image.Image:
 async def paint(pack_id: str, report: Report, only: list[tuple[str, int]] | None = None) -> dict[str, Any]:
     """Paint every variant that has no picture yet (or just ``only``), saving the manifest after each one so a
     stopped job loses nothing. Returns the summary."""
+    from ..pipeline import comfy_pool
     from ..pipeline.comfy import ComfyClient
     m = load(pack_id)
     if not m:
@@ -445,7 +446,6 @@ async def paint(pack_id: str, report: Report, only: list[tuple[str, int]] | None
     if only:
         todo = [t for t in todo if t in set(only)]
     mock = settings.studio_mock
-    client = None if mock else ComfyClient(settings.comfy_image_url, settings.comfy_timeout_s)
     d = pack_dir(pack_id)
     for k, (name, i) in enumerate(todo):
         asset = m["assets"][name]
@@ -458,6 +458,9 @@ async def paint(pack_id: str, report: Report, only: list[tuple[str, int]] | None
             pic = _mock_picture(name, asset, seed)
         else:
             size = 1024 if asset["kind"] == "material" else 768
+            # each picture to the least busy ComfyUI that has the checkpoint (helper machines' too, #143)
+            client = ComfyClient(await comfy_pool.pick(settings.comfy_image_url, flux_graph("", size, 0)),
+                                 settings.comfy_timeout_s)
             best = None
             for attempt in range(1 if asset["kind"] == "material" else TRIES):
                 s_try = v["seed"] if attempt == 0 else (v["seed"] * 1103515245 + 12345 * attempt) % (1 << 31)
