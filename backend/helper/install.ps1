@@ -30,7 +30,8 @@ function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LA
 
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Run it as an administrator." }
-if (-not $Join -and -not (Test-Path $Config)) { throw "Give a join code from the engine's Machines page: -Join CODE" }
+$joined = Test-Path $Config  # a repair or upgrade runs this again with the .msi's (used) code
+if (-not $Join -and -not $joined) { throw "Give a join code from the engine's Machines page: -Join CODE" }
 New-Item -ItemType Directory -Force $Prefix, $Data, $Logs | Out-Null
 Start-Transcript -Path (Join-Path $Logs "install.log") -Append | Out-Null
 try {
@@ -41,18 +42,28 @@ try {
 
   $py = Join-Path $Prefix "python\python.exe"
   if (-not (Test-Path $py)) {
-    Say "Python $PythonVersion from python.org"
-    $setup = Join-Path $Prefix "python-setup.exe"  # kept: uninstall.ps1 removes Python with it
-    Invoke-WebRequest "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe" -OutFile $setup -UseBasicParsing
-    $sig = Get-AuthenticodeSignature $setup
-    if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Python Software Foundation") {
-      Remove-Item $setup -Force
-      throw "The Python installer's signature didn't check out ($($sig.Status))"
-    }
-    $p = Start-Process $setup -Wait -PassThru -ArgumentList @("/quiet", "InstallAllUsers=1", "TargetDir=`"$(Join-Path $Prefix 'python')`"",
-      "PrependPath=0", "Include_launcher=0", "Include_test=0", "Include_doc=0", "Include_tcltk=0", "Shortcuts=0", "AssociateFiles=0")
-    if ($p.ExitCode -ne 0 -or -not (Test-Path $py)) { throw "Python didn't install (exit $($p.ExitCode))" }
+    # python.org's NuGet package: a whole Python in a zip, no installer. Its installer can't be used: it is an
+    # installation itself, and Windows runs one at a time (the .msi running this is one).
+    Say "Python $PythonVersion (python.org's package)"
+    $unpack = Join-Path $env:TEMP ("lwe-python-" + [guid]::NewGuid())
+    New-Item -ItemType Directory $unpack | Out-Null
+    try {
+      $zip = Join-Path $unpack "python.zip"
+      Invoke-WebRequest "https://www.nuget.org/api/v2/package/python/$PythonVersion" -OutFile $zip -UseBasicParsing
+      Expand-Archive $zip (Join-Path $unpack "pkg")
+      $tools = Join-Path $unpack "pkg\tools"
+      $sig = Get-AuthenticodeSignature (Join-Path $tools "python.exe")
+      if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Python Software Foundation") {
+        throw "Python's signature didn't check out ($($sig.Status))"
+      }
+      $dir = Join-Path $Prefix "python"
+      if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+      Move-Item $tools $dir
+    } finally { Remove-Item $unpack -Recurse -Force -ErrorAction SilentlyContinue }
+    & $py -c "import venv, ensurepip"; Check "Checking Python"
   }
+  # it was unpacked in the temp folder and moved, which keeps the temp folder's permissions: take Program Files'
+  icacls (Join-Path $Prefix "python") /reset /T /Q | Out-Null; Check "Setting access to Python"
 
   Say "The engine's code, from $Engine"
   $tmp = Join-Path $env:TEMP ("lwe-helper-" + [guid]::NewGuid())
@@ -74,15 +85,21 @@ try {
   if (Test-Path $app) { Remove-Item $app -Recurse -Force }
   Move-Item $new $app
 
-  if ($Join) {
+  if ($Join -and $joined) {
+    Say "Already joined: keeping this machine's key (uninstall first to join afresh)"
+  } elseif ($Join) {
     Say "Joining as $Name"
     Push-Location $app
     try { & $venv -m helper --engine $Engine --join $Join --name $Name --join-only; Check "Joining" } finally { Pop-Location }
   }
 
   Say "Access: the helper (LocalService) reads the code and keeps its settings; only it and administrators see its key"
-  icacls $Prefix /grant "${LocalService}:(OI)(CI)RX" /T /Q | Out-Null; Check "Setting access to the code"
-  icacls $Data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "${LocalService}:(OI)(CI)M" /T /Q | Out-Null
+  # On the folders only (what's inside inherits): /T would put (OI)(CI) entries on files, which can't hold them,
+  # and with /inheritance:r leave the files with no entries at all (no one could read the key)
+  icacls $Prefix /grant "${LocalService}:(OI)(CI)RX" /Q | Out-Null; Check "Setting access to the code"
+  icacls $Data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "${LocalService}:(OI)(CI)M" /Q | Out-Null
+  Check "Setting access to the settings"
+  icacls (Join-Path $Data "*") /reset /T /Q | Out-Null
   Check "Setting access to the settings"
 
   $argList = "-m helper --log `"$(Join-Path $Logs 'helper.log')`""

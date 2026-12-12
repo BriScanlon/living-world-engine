@@ -30,7 +30,7 @@ def wxs(engine: str, join: str = "") -> str:
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="Lets this PC take work from a Living World Engine server"/>
     <Media Id="1" Cabinet="helper.cab" EmbedCab="yes"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer helper is already installed."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer helper is already installed."/>
     <Property Id="ENGINE" Value={quoteattr(engine)}/>
     <Property Id="JOIN" Value={quoteattr(join or " ")}/>
     <Property Id="WORKERS" Value="0"/>
@@ -52,8 +52,10 @@ def wxs(engine: str, join: str = "") -> str:
     <CustomAction Id="RunUninstall" Property="POWERSHELL" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand={quoteattr(run_uninstall)}/>
     <InstallExecuteSequence>
-      <Custom Action="RunUninstall" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
-      <Custom Action="RunInstall" After="InstallFiles">NOT REMOVE</Custom>
+      <!-- numbers, not Before/After: with MajorUpgrade wixl put Before="RemoveFiles" ahead of InstallInitialize (1500),
+           where a deferred action can't run (error 2762); RemoveFiles is 3500, InstallFiles 4000 -->
+      <Custom Action="RunUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RunInstall" Sequence="4010">NOT REMOVE</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

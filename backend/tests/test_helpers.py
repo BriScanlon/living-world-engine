@@ -217,7 +217,8 @@ def test_the_windows_installer(client, monkeypatch):
     assert acts["RunInstall"].get("Impersonate") == "no" and acts["RunInstall"].get("Execute") == "deferred"
     assert 'install.ps1" -Engine "[ENGINE]" -Join "[JOIN]"' in acts["RunInstall"].get("ExeCommand")
     seq = {c.get("Action"): c for c in root.iter("{%s}Custom" % ns["w"])}
-    assert seq["RunInstall"].get("After") == "InstallFiles" and seq["RunUninstall"].get("Before") == "RemoveFiles"
+    # inside InstallInitialize (1500) .. InstallFinalize (6600): before RemoveFiles (3500), after InstallFiles (4000)
+    assert 1500 < int(seq["RunUninstall"].get("Sequence")) < 3500 < 4000 < int(seq["RunInstall"].get("Sequence")) < 6600
     monkeypatch.setattr(msi, "available", lambda: False)
     assert client.get("/api/machines/helper.msi?code=ABC-123").status_code == 503
     monkeypatch.setattr(msi, "available", lambda: True)

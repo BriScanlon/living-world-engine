@@ -10,12 +10,16 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
 }
 Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Prefix, "OrdinalIgnoreCase") } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-$setup = Join-Path $Prefix "python-setup.exe"
-if (Test-Path $setup) { Start-Process $setup -Wait -ArgumentList "/quiet", "/uninstall" | Out-Null }
-foreach ($d in "app", "app.new", "venv", "python", "python-setup.exe") {
+foreach ($d in "app", "app.new", "venv", "python") {
   $p = Join-Path $Prefix $d
   if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
 }
-Remove-Item (Join-Path $env:ProgramData "LivingWorldHelper") -Recurse -Force -ErrorAction SilentlyContinue
+$data = Join-Path $env:ProgramData "LivingWorldHelper"
+if (Test-Path $data) {
+  # whatever its files' permissions have become, administrators can take them back, and then remove them
+  takeown /F $data /R /A /D Y 2>&1 | Out-Null
+  icacls $data /reset /T /C /Q 2>&1 | Out-Null
+  Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+}
 Write-Host "Removed. Remove this machine from the engine's Machines page as well."
 exit 0
