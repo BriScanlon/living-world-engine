@@ -84,6 +84,7 @@ try {
   $app = Join-Path $Prefix "app"
   if (Test-Path $app) { Remove-Item $app -Recurse -Force }
   Move-Item $new $app
+  Remove-Item (Join-Path $Prefix "update-error.json") -ErrorAction SilentlyContinue  # fresh code: try updates again
 
   if ($Join -and $joined) {
     Say "Already joined: keeping this machine's key (uninstall first to join afresh)"
@@ -103,14 +104,16 @@ try {
   icacls (Join-Path $Data "*") /reset /T /Q | Out-Null
   Check "Setting access to the settings"
 
-  $argList = "-m helper.launch --log `"$(Join-Path $Logs 'helper.log')`""
+  # the launcher by its path, from the install folder: on Windows the venv's python.exe is a redirector that stays
+  # running in the task's working folder, and the code folder couldn't be swapped while it sat there (#144)
+  $argList = "`"$(Join-Path $app 'helper\launch.py')`" --log `"$(Join-Path $Logs 'helper.log')`""
   if ($Workers -gt 0) { $argList += " --workers $Workers" }
   if ($NoTask) {
     Say "Installed. Start it with:"
-    Write-Host "   cd `"$app`"; & `"$venv`" $argList"
+    Write-Host "   cd `"$Prefix`"; & `"$venv`" $argList"
   } else {
     Say "The `"$TaskName`" task (starts with the machine)"
-    $action = New-ScheduledTaskAction -Execute $venv -Argument $argList -WorkingDirectory $app
+    $action = New-ScheduledTaskAction -Execute $venv -Argument $argList -WorkingDirectory $Prefix
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\LOCALSERVICE" -LogonType ServiceAccount -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `

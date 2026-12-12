@@ -22,6 +22,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+if __package__ in (None, ""):  # run by its path (the Windows task): the code folder holds the helper package
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 UPDATE = 75
 RETRY_S = 3600
 
