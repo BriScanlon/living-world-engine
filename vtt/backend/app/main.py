@@ -397,6 +397,21 @@ async def put_comfy_pool(body: dict) -> dict:
     return {"servers": comfy_pool.save(body.get("servers") or [])}
 
 
+@app.put("/api/battlemap-pool")
+async def put_battlemap_pool(body: dict) -> dict:
+    """The engine's list of helper machines' battle-map workers (#158); in multi-user mode the gateway takes this."""
+    from .pipeline import battlemap_pool
+    return {"workers": battlemap_pool.save(body.get("workers") or [])}
+
+
+@app.get("/api/battlemap-pool")
+async def get_battlemap_pool() -> dict:
+    """The farm as this table sees it (no keys), with each worker's load (jobs waiting a lane; null: not usable)."""
+    from .pipeline import battlemap_pool
+    return {"workers": [{"url": w.url, "name": w.name, "configured": i == 0 and bool(settings.battlemap_url),
+                         "load": n} for i, (w, n) in enumerate(await battlemap_pool.loads())]}
+
+
 @app.get("/api/comfy-pool")
 async def get_comfy_pool() -> dict:
     from .pipeline import comfy_pool
@@ -416,8 +431,9 @@ async def make_battlemap(body: BattlemapRequest) -> dict:
     from .pipeline import battlemaps
     if not (body.plan_id or body.plan):
         raise HTTPException(400, "Give plan_id (a saved plan) or plan (its GeoJSON)")
-    if not settings.battlemap_url:
-        raise HTTPException(503, "No battle-map worker configured (BATTLEMAP_URL)")
+    from .pipeline import battlemap_pool
+    if not battlemap_pool.workers():
+        raise HTTPException(503, "No battle-map worker configured (BATTLEMAP_URL) and none on the helper machines")
     if body.plan_id and not body.plan:
         try:
             battlemaps.plan_geometry(body.plan_id)

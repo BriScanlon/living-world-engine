@@ -66,7 +66,7 @@ def worker(monkeypatch):
     fake = FakeWorker()
     object.__setattr__(settings, "battlemap_url", "http://worker.test")
     monkeypatch.setattr(battlemaps, "POLL_S", 0.01)
-    monkeypatch.setattr(battlemaps, "_client", lambda: httpx.AsyncClient(
+    monkeypatch.setattr(battlemaps, "_client", lambda w: httpx.AsyncClient(
         base_url="http://worker.test", transport=httpx.MockTransport(fake.handler)))
     yield fake
     object.__setattr__(settings, "battlemap_url", "")

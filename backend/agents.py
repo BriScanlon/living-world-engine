@@ -110,8 +110,9 @@ def authenticate(key: str | None) -> str | None:
 
 
 # what a machine may be given, each switched on or off on the Machines page: "cpu" (jobs leased to it: world areas),
-# "ollama" (its model server in the engine's LLM pool), "comfyui" (its ComfyUI in the table's pool)
-USES = ("cpu", "ollama", "comfyui")
+# "ollama" (its model server in the engine's LLM pool), "comfyui" (its ComfyUI in the table's pool), "battlemap"
+# (its battle-map worker in the table's farm, #158)
+USES = ("cpu", "ollama", "comfyui", "battlemap")
 JOB_USE = {"world-block": "cpu"}  # which use a leased job kind needs
 
 

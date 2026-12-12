@@ -60,6 +60,9 @@ python -m uvicorn battlemap.worker:app --host 0.0.0.0 --port 8095
 | `BATTLEMAP_WORK` | temp dir | job folders (kept a day) |
 | `BATTLEMAP_RENDER_TIMEOUT_S` | `1800` | Blender's time limit per map |
 
+More workers make a farm (#158): run one on a helper machine (see the main README's helper machines) and the VTT
+sends each map to the least busy; `/health`'s `active` (jobs waiting or being worked on) is what it compares.
+
 Then point the VTT at it: `VTT_BATTLEMAP_URL=http://worker-pc:8095` (and `VTT_BATTLEMAP_KEY`) in the root `.env`,
 and `docker compose up -d vtt`. `GET /api/battlemaps/health` on the VTT shows whether it sees the worker, Blender,
 the textures and ComfyUI.

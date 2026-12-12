@@ -384,7 +384,7 @@ def test_a_machine_is_given_only_what_its_switches_allow(client):
     report = {"kinds": ["world-block"], "capabilities": caps}
     assert client.post("/api/agents/lease", json=report, headers=hdr).status_code == 200
     aid = client.get("/api/machines").json()["machines"][0]["id"]
-    assert client.get("/api/machines").json()["machines"][0]["uses"] == {"cpu": True, "ollama": True, "comfyui": True}
+    assert client.get("/api/machines").json()["machines"][0]["uses"] == {"cpu": True, "ollama": True, "comfyui": True, "battlemap": True}
 
     assert client.patch(f"/api/machines/{aid}", json={"uses": {"cpu": False}}).status_code == 200
     assert back == [("c", "switched off on the Machines page")]  # the area it held goes back to the server
@@ -394,10 +394,61 @@ def test_a_machine_is_given_only_what_its_switches_allow(client):
 
     client.patch(f"/api/machines/{aid}", json={"uses": {"ollama": False, "nonsense": False}})
     m = client.get("/api/machines").json()["machines"][0]
-    assert m["uses"] == {"cpu": False, "ollama": False, "comfyui": True}
+    assert m["uses"] == {"cpu": False, "ollama": False, "comfyui": True, "battlemap": True}
     assert agents.services("ollama") == [] and len(agents.services("comfyui")) == 1
     client.patch(f"/api/machines/{aid}", json={"uses": {"comfyui": False, "cpu": True}})
     assert agents.services("comfyui") == []
     assert client.post("/api/agents/lease", json=report, headers=hdr).status_code == 200  # world building again
     assert client.patch("/api/machines/m-nobody", json={"uses": {"cpu": False}}).status_code == 404
     agents.withdraw("k")
+
+
+def test_machines_join_the_battlemap_farm(client, monkeypatch):
+    """#158: a helper's battle-map worker (with its key) is pushed to the VTT while its machine and its "battle maps"
+    use are on; the page never sees the key."""
+    from vtt_link import battlemap_pool, client as vtt
+    code = client.post("/api/machines/join-codes").json()["code"]
+    key = client.post("/api/agents/join", json={"code": code, "name": "render-box"}).json()["key"]
+    caps = {"battlemap": {"url": "http://10.0.0.6:8095", "key": "worker-secret", "ok": True, "lanes": 2,
+                          "blender": True, "assets": True, "comfy": False}}
+    client.post("/api/agents/lease", json={"kinds": [], "capabilities": caps}, headers={"X-LWE-Agent-Key": key})
+    monkeypatch.setattr(battlemap_pool, "healthy", lambda url: True)
+    monkeypatch.setattr(vtt, "configured", lambda: True)
+    sent = []
+    monkeypatch.setattr(battlemap_pool, "push", lambda farm: sent.append(farm))
+    battlemap_pool._last.update(workers=None, at=0.0, error=None)
+    assert battlemap_pool.push_once()
+    assert sent[-1] == [{"url": "http://10.0.0.6:8095", "name": "render-box", "key": "worker-secret"}]
+    assert not battlemap_pool.push_once()  # unchanged
+    page = client.get("/api/machines").json()["machines"][0]
+    assert "key" not in page["capabilities"]["battlemap"] and "worker-secret" not in json.dumps(page)
+    assert page["capabilities"]["battlemap"]["reachable"] and page["uses"]["battlemap"]
+    assert agents.services("battlemap")[0]["key"] == "worker-secret"  # the stored report keeps it for the push
+    client.patch(f"/api/machines/{page['id']}", json={"uses": {"battlemap": False}})
+    assert battlemap_pool.push_once() and sent[-1] == []  # switched off: the table stops sending it maps
+
+
+def test_a_helper_reports_its_battlemap_worker(monkeypatch, tmp_path):
+    """#158: the helper finds a worker on its own machine and reports it with the worker's key."""
+    from helper import run as hr
+    monkeypatch.setattr(hr, "lan_ip", lambda engine: "10.0.0.5")
+    monkeypatch.setattr(hr, "_services", {})
+    (tmp_path / "key").write_text("from-file\n", encoding="utf-8")
+    monkeypatch.setenv("BATTLEMAP_KEY_FILE", str(tmp_path / "key"))
+    monkeypatch.delenv("BATTLEMAP_KEY", raising=False)
+    monkeypatch.setenv("BATTLEMAP_PORT", "8096")
+
+    class R:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"ok": True, "lanes": 2, "blender": "C:/blender.exe", "assets": True, "comfy": True, "queued": 4}
+    asked = []
+    monkeypatch.setattr(hr.httpx, "get", lambda url, timeout: asked.append(url) or R())
+    got = hr.battlemap("http://engine:8000")
+    assert asked == ["http://127.0.0.1:8096/health"]
+    assert got == {"url": "http://10.0.0.5:8096", "key": "from-file", "ok": True, "lanes": 2, "blender": True,
+                   "assets": True, "comfy": True}
+    monkeypatch.setattr(hr, "SHARE", {**hr.SHARE, "battlemap": False})
+    assert hr.battlemap("http://engine:8000") is None

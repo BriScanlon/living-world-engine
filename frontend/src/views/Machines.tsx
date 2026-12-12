@@ -37,7 +37,7 @@ export default function Machines({ me }: { me: Me | null }) {
   return (
     <div className="space-y-4">
       <Card title="Helper machines"
-        subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama (the engine's model calls) and ComfyUI (the table's paintings)."
+        subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama (the engine's model calls), ComfyUI (the table's paintings) and battle-map workers (the battle-map farm)."
         actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}>✦ Add a machine</Button>}>
         <ErrorBox error={error} />
         {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
@@ -99,6 +99,7 @@ const USES: { use: MachineUse; label: string; what: string }[] = [
   { use: "cpu", label: "World building", what: "builds areas of the world map (CPU)" },
   { use: "ollama", label: "Ollama", what: "takes the engine's model calls" },
   { use: "comfyui", label: "ComfyUI", what: "paints for the table: maps, portraits, battle maps" },
+  { use: "battlemap", label: "Battle maps", what: "renders battle maps in Blender (its battle-map worker)" },
 ];
 
 /** What the machine may be given, each one switched on or off. */
@@ -120,6 +121,20 @@ function UseSwitches({ m, busy, onUse }: { m: Machine; busy: boolean; onUse: (us
           </label>
         );
       })}
+    </div>
+  );
+}
+
+function BattlemapLine({ b, off }: { b: NonNullable<Machine["capabilities"]["battlemap"]>; off: boolean }) {
+  const why = off ? "switched off for this machine"
+    : !b.reachable ? "the server can't reach it: let port 8095 through that machine's firewall"
+    : !b.ok ? `it can't render yet: ${!b.blender ? "no Blender" : !b.assets ? "no textures and models" : "see its log"}`
+    : !b.shared ? "not sent to the table (no VTT linked, or BATTLEMAP_FARM=false)"
+    : "renders battle maps when it's the least busy worker";
+  return (
+    <div className="text-xs text-ink-400">
+      <span className={b.shared ? "text-emerald-300" : "text-ember-300"}>Battle maps</span>
+      {` · ${b.lanes} lane${b.lanes === 1 ? "" : "s"}${b.comfy ? " · paints on its own ComfyUI" : ""}`} · {why}
     </div>
   );
 }
@@ -154,6 +169,7 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemov
         </div>
         {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} off={!m.uses.ollama} />}
         {m.capabilities.comfyui && <ComfyLine c={m.capabilities.comfyui} off={!m.uses.comfyui} />}
+        {m.capabilities.battlemap && <BattlemapLine b={m.capabilities.battlemap} off={!m.uses.battlemap} />}
         <UseSwitches m={m} busy={busy} onUse={onUse} />
         {m.jobs.length > 0 && (
           <div className="text-xs text-ink-300">

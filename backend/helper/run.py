@@ -73,7 +73,7 @@ def update_error() -> dict[str, Any] | None:
         return None
 
 
-SHARE = {"ollama": True, "comfyui": True}  # --no-ollama, --no-comfyui turn sharing off
+SHARE = {"ollama": True, "comfyui": True, "battlemap": True}  # --no-ollama, --no-comfyui, --no-battlemap
 COMFY_FOLDERS = ("checkpoints", "loras", "vae", "controlnet", "diffusion_models", "unet", "text_encoders", "clip")
 SERVICE_S = 60.0  # how often the local services are looked at again
 _services: dict[str, tuple[float, Any]] = {}
@@ -144,6 +144,54 @@ def comfyui(engine: str) -> dict[str, Any] | None:
     return found
 
 
+def _settings() -> dict[str, Any]:
+    try:
+        return json.loads(config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def battlemap_key() -> str:
+    """The local battle-map worker's key: BATTLEMAP_KEY, else the file BATTLEMAP_KEY_FILE names, else the helper's
+    settings (``battlemap_key``, written by the installers' battle-map option)."""
+    if os.environ.get("BATTLEMAP_KEY"):
+        return os.environ["BATTLEMAP_KEY"].strip()
+    if os.environ.get("BATTLEMAP_KEY_FILE"):
+        try:
+            return Path(os.environ["BATTLEMAP_KEY_FILE"]).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+    return str(_settings().get("battlemap_key") or "")
+
+
+def battlemap_port() -> int:
+    """BATTLEMAP_PORT, else the helper's settings (``battlemap_port``), else the worker's usual 8095."""
+    p = os.environ.get("BATTLEMAP_PORT") or _settings().get("battlemap_port")
+    return int(p) if str(p or "").isdigit() else 8095
+
+
+def battlemap(engine: str) -> dict[str, Any] | None:
+    """A local battle-map worker to join the farm (#158): its address as the VTT should call it, its key (the VTT
+    sends it with each job; the engine keeps it from the page), lanes and whether it can render (Blender, assets)."""
+    if not SHARE["battlemap"] or not engine:
+        return None
+    hit = _services.get("battlemap")
+    if hit and time.time() - hit[0] < SERVICE_S:
+        return hit[1]
+    port, found = battlemap_port(), None
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/health", timeout=3.0)
+        if r.status_code == 200:
+            h = r.json()
+            found = {"url": f"http://{lan_ip(engine)}:{port}", "key": battlemap_key(), "ok": bool(h.get("ok")),
+                     "lanes": int(h.get("lanes") or 1), "blender": bool(h.get("blender")),
+                     "assets": bool(h.get("assets")), "comfy": bool(h.get("comfy"))}
+    except (httpx.HTTPError, OSError, ValueError, TypeError):
+        found = None
+    _services["battlemap"] = (time.time(), found)
+    return found
+
+
 def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
     caps: dict[str, Any] = {"cpu": {"cores": os.cpu_count() or 1, "workers": workers, "os": platform.system(),
                                     "tippecanoe": bool(shutil.which("tippecanoe"))}}
@@ -151,6 +199,8 @@ def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
         caps["ollama"] = o
     if (c := comfyui(engine)) is not None:
         caps["comfyui"] = c
+    if (b := battlemap(engine)) is not None:
+        caps["battlemap"] = b
     return caps
 
 
@@ -363,6 +413,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
     ap.add_argument("--no-ollama", action="store_true", help="don't share this machine's Ollama with the engine")
     ap.add_argument("--no-comfyui", action="store_true", help="don't share this machine's ComfyUI with the engine")
+    ap.add_argument("--no-battlemap", action="store_true", help="don't put this machine's battle-map worker in the farm")
     ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
     a = ap.parse_args(argv)
     handlers = None
@@ -376,7 +427,7 @@ def main(argv: list[str] | None = None) -> None:
         # nothing reads the task's console: a crash goes to the log
         sys.excepthook = lambda kind, exc, tb: log.critical("The helper stopped", exc_info=(kind, exc, tb))
     lower_priority()
-    SHARE["ollama"], SHARE["comfyui"] = not a.no_ollama, not a.no_comfyui
+    SHARE["ollama"], SHARE["comfyui"], SHARE["battlemap"] = not a.no_ollama, not a.no_comfyui, not a.no_battlemap
     cfg_file = config_path()
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
     if a.engine:

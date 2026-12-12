@@ -295,7 +295,15 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   used by `flows.comfy_image`/`comfy_loop` and per picture in `studio/packs.paint`. Battle maps: the VTT adds `comfy` to
   the worker request and `battlemap/comfy_pick.pick` chooses (with no pool the old `paint.reachable(COMFY_URL)` check).
   `/api/machines` deep-copies capabilities before annotating them (they are the stored reports the pools read).
-  Uses: `agents.USES` (cpu, ollama, comfyui), per machine `uses` in `agents.json` (all on by default, `uses_of`);
+  Battle-map farm (#158): helpers add `capabilities.battlemap` = `{url, key, ok, lanes, blender, assets, comfy}`
+  (`helper.run.battlemap`: the local worker's `/health`; `battlemap_port`/`battlemap_key` from env or helper.json;
+  `--no-battlemap`). `vtt_link/battlemap_pool.py` pushes reachable ones with their keys to `PUT /api/battlemap-pool`
+  (gateway: engine key, `DATA_DIR/battlemap_pool.json`, `BATTLEMAP_POOL_FILE` per table); `/api/machines` drops the
+  key. VTT `pipeline/battlemap_pool.pick()`: configured `BATTLEMAP_URL` + pool, least `active`/`lanes` from each
+  `/health` (worker's `active` = queued + running jobs), configured on a tie; `battlemaps.render` picks and POSTs
+  under one lock, then polls that worker. `JobManager` runs battle maps outside the GPU queue (`_farm_one`, up to
+  `BATTLEMAP_AT_ONCE`).
+  Uses: `agents.USES` (cpu, ollama, comfyui, battlemap), per machine `uses` in `agents.json` (all on by default, `uses_of`);
   `lease` drops job kinds whose use (`JOB_USE`) is off, `services(kind)` skips machines with that use off, and
   `set_uses` (PATCH `/api/machines/{id}` `{"uses": {...}}`) expires its leases of a use switched off.
   Self-update (#144): the installers' services run `python -m helper.launch` (stdlib only; `layout()` = `<prefix>/app`

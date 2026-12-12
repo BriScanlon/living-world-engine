@@ -1,4 +1,5 @@
-"""Single-worker async job queue (one GPU job at a time) with live WebSocket progress."""
+"""Async job queue (one GPU job at a time) with live WebSocket progress. Battle maps go round it: they're rendered on
+the battle-map farm's machines (#158), so up to ``BATTLEMAP_AT_ONCE`` run at once, each worker queueing its own."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from ..hub import Hub
 from . import flows
 
 log = logging.getLogger("vtt.jobs")
+BATTLEMAP_AT_ONCE = 8  # battle maps in flight at once from one table (the workers queue the rest)
 
 STAGE_LABELS = {
     "queued": "Queued",
@@ -37,6 +39,8 @@ class JobManager:
         self.on_asset = on_asset  # async callback(asset, job_input) e.g. auto-push to table
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._worker: asyncio.Task | None = None
+        self._farm = asyncio.Semaphore(BATTLEMAP_AT_ONCE)
+        self._farmed: set[asyncio.Task] = set()
 
     def start(self) -> None:
         self._worker = asyncio.create_task(self._run_forever())
@@ -44,6 +48,8 @@ class JobManager:
     async def stop(self) -> None:
         if self._worker:
             self._worker.cancel()
+        for t in list(self._farmed):
+            t.cancel()
 
     async def submit(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         now = time.time()
@@ -53,7 +59,8 @@ class JobManager:
             "status": "queued",
             "stage": "queued",
             "progress": 0.0,
-            "message": f"Waiting for GPU ({self.queue.qsize()} ahead)",
+            "message": "Waiting for a battle-map worker" if kind == "battlemap"
+                       else f"Waiting for GPU ({self.queue.qsize()} ahead)",
             "error": None,
             "input": payload,
             "result_asset_id": None,
@@ -61,8 +68,17 @@ class JobManager:
             "updated_at": now,
         }
         await self._publish(job)
-        await self.queue.put(job)
+        if kind == "battlemap":  # the farm's lane: not behind the GPU queue, nor holding it
+            t = asyncio.create_task(self._farm_one(job))
+            self._farmed.add(t)
+            t.add_done_callback(self._farmed.discard)
+        else:
+            await self.queue.put(job)
         return job
+
+    async def _farm_one(self, job: dict[str, Any]) -> None:
+        async with self._farm:
+            await self._run_safely(job)
 
     async def _publish(self, job: dict[str, Any]) -> None:
         job["updated_at"] = time.time()
@@ -74,16 +90,19 @@ class JobManager:
         while True:
             job = await self.queue.get()
             try:
-                await self._run(job)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                log.exception("Job %s failed", job["id"])
-                job.update(status="error", stage="error", error=str(exc) or exc.__class__.__name__,
-                           message="Failed")
-                await self._publish(job)
+                await self._run_safely(job)
             finally:
                 self.queue.task_done()
+
+    async def _run_safely(self, job: dict[str, Any]) -> None:
+        try:
+            await self._run(job)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Job %s failed", job["id"])
+            job.update(status="error", stage="error", error=str(exc) or exc.__class__.__name__, message="Failed")
+            await self._publish(job)
 
     async def _run(self, job: dict[str, Any]) -> None:
         job["status"] = "running"
