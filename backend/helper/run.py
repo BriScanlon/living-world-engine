@@ -1,0 +1,249 @@
+"""The helper's loop: join once, then lease jobs, build them, send them back (see ``helper/__init__.py``)."""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import logging
+import os
+import platform
+import shutil
+import socket
+import sys
+import tarfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+log = logging.getLogger("helper")
+
+KEY_HEADER = "X-LWE-Agent-Key"
+IDLE_S = 15.0  # nothing to do: ask again after this long
+RENEW_S = 30.0  # a job in hand is reported on this often (the engine gives it away after agents.LEASE_S)
+
+
+def config_path() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("PROGRAMDATA") or Path.home())
+        return base / "LivingWorldHelper" / "helper.json"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lwe-helper" / "helper.json"
+
+
+def work_dir() -> Path:
+    return config_path().parent / "work"
+
+
+def versions() -> dict[str, Any]:
+    from atlas import blockgen, blocks
+    return {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "python": platform.python_version()}
+
+
+def capabilities(workers: int) -> dict[str, Any]:
+    return {"cpu": {"cores": os.cpu_count() or 1, "workers": workers, "os": platform.system(),
+                    "tippecanoe": bool(shutil.which("tippecanoe"))}}
+
+
+def join(client: httpx.Client, code: str, name: str, workers: int) -> dict[str, str]:
+    r = client.post("/api/agents/join", json={"code": code, "name": name, "capabilities": capabilities(workers),
+                                              "version": versions()})
+    if r.status_code != 200:
+        raise SystemExit(f"Joining failed ({r.status_code}): {r.text}")
+    return r.json()
+
+
+def lower_priority() -> None:
+    """Below the machine's own work: a helper shouldn't make its owner's PC sluggish."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            BELOW_NORMAL = 0x00004000
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+        else:
+            os.nice(10)
+    except (AttributeError, OSError):
+        pass
+
+
+def build_block(frame_dir: str, slug: str, block_id: str) -> bytes:
+    """In a worker process: one world block from the frame in ``frame_dir/outer``, as a tar of its files."""
+    from atlas import blockgen, blocks
+    folder = Path(frame_dir)
+    fr = blocks.load(folder / "outer")
+    if fr is None:
+        raise RuntimeError("the frame didn't load (a different frame version?)")
+    blockgen.build_block(folder, slug, fr, block_id)
+    out = blockgen.blocks_dir(folder) / block_id
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for p in sorted(out.iterdir()):
+            tf.add(p, arcname=p.name)
+    shutil.rmtree(out, ignore_errors=True)
+    return buf.getvalue()
+
+
+class Helper:
+    """Leases jobs from the engine through ``client`` (an httpx client with the engine as its base URL) and builds up
+    to ``workers`` at once in spawned processes (0 = here, one at a time: tests)."""
+
+    def __init__(self, client: httpx.Client, key: str, workers: int, work: Path | None = None) -> None:
+        self.client, self.key, self.workers = client, key, workers
+        self.work = work or work_dir()
+        self.stop = threading.Event()
+        self._frames: dict[str, Path] = {}
+
+    def _post(self, path: str, **kw) -> httpx.Response:
+        return self.client.post(path, headers={KEY_HEADER: self.key}, **kw)
+
+    def lease(self) -> dict[str, Any] | None:
+        v = versions()
+        r = self._post("/api/agents/lease", json={"kinds": ["world-block"], "block_version": v["block"],
+                                                  "frame_version": v["frame"],
+                                                  "capabilities": capabilities(self.workers), "version": v})
+        if r.status_code == 204:
+            return None
+        r.raise_for_status()
+        return r.json()
+
+    def frame(self, job: dict[str, Any]) -> Path:
+        """The world's frame for a job, fetched once per world and frame version."""
+        p = job["payload"]
+        tag = f"{p['folder']}-{p['frame']}"
+        d = self._frames.get(tag)
+        if d and (d / "outer" / "frame.json").exists():
+            return d
+        d = self.work / "frames" / tag
+        (d / "outer").mkdir(parents=True, exist_ok=True)
+        for name in ("frame.npz", "frame.json"):  # json last: its presence says the frame is whole
+            if not (d / "outer" / name).exists():
+                r = self.client.get(f"/api/agents/jobs/{job['id']}/frame/{name}", headers={KEY_HEADER: self.key})
+                r.raise_for_status()
+                part = d / "outer" / f"{name}.part"
+                part.write_bytes(r.content)
+                os.replace(part, d / "outer" / name)
+        for old in (self.work / "frames").iterdir():  # other versions of this world's frame: done with
+            if old.name.startswith(f"{p['folder']}-") and old.name != tag:
+                shutil.rmtree(old, ignore_errors=True)
+        self._frames[tag] = d
+        return d
+
+    def send(self, job: dict[str, Any], data: bytes) -> bool:
+        r = self.client.put(f"/api/agents/jobs/{job['id']}/result", content=data,
+                            headers={KEY_HEADER: self.key, "Content-Type": "application/x-tar"})
+        if r.status_code in (409, 410):
+            log.info("Job %s was no longer wanted", job["id"])
+            return False
+        r.raise_for_status()
+        return True
+
+    def failed(self, job: dict[str, Any], e: BaseException) -> None:
+        try:
+            self._post(f"/api/agents/jobs/{job['id']}/fail", json={"error": f"{e.__class__.__name__}: {e}"})
+        except httpx.HTTPError:
+            pass
+
+    def run_once(self) -> int:
+        """Lease and build jobs until there are none (tests, and ``--once``); returns how many were sent."""
+        sent = 0
+        while not self.stop.is_set():
+            job = self.lease()
+            if job is None:
+                return sent
+            try:
+                d = self.frame(job)
+                data = build_block(str(d), job["payload"]["slug"], job["payload"]["block"])
+                sent += self.send(job, data)
+            except Exception as e:  # noqa: BLE001 - the engine gives the job to someone else
+                log.exception("Job %s failed", job["id"])
+                self.failed(job, e)
+        return sent
+
+    def run(self) -> None:
+        """Keep ``workers`` jobs going until stopped."""
+        if self.workers <= 0:
+            while not self.stop.is_set():
+                if not self.run_once():
+                    self.stop.wait(IDLE_S)
+            return
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        flying: dict[Any, dict[str, Any]] = {}
+        renewed = time.monotonic()
+        with ProcessPoolExecutor(max_workers=self.workers, mp_context=multiprocessing.get_context("spawn"),
+                                 initializer=lower_priority) as pool:
+            idle_until = 0.0
+            while not self.stop.is_set() or flying:
+                if not self.stop.is_set() and len(flying) < self.workers and time.monotonic() >= idle_until:
+                    try:
+                        job = self.lease()
+                    except httpx.HTTPError as e:
+                        log.warning("The engine isn't answering: %s", e)
+                        job, idle_until = None, time.monotonic() + IDLE_S
+                    if job is None:
+                        idle_until = time.monotonic() + IDLE_S
+                    else:
+                        try:
+                            d = self.frame(job)
+                            flying[pool.submit(build_block, str(d), job["payload"]["slug"],
+                                               job["payload"]["block"])] = job
+                            log.info("Building %s block %s", job["payload"]["slug"], job["payload"]["block"])
+                        except Exception as e:  # noqa: BLE001
+                            log.exception("Job %s failed", job["id"])
+                            self.failed(job, e)
+                        continue
+                for fut in [f for f in flying if f.done()]:
+                    job = flying.pop(fut)
+                    try:
+                        self.send(job, fut.result())
+                        log.info("Sent %s block %s", job["payload"]["slug"], job["payload"]["block"])
+                    except Exception as e:  # noqa: BLE001
+                        log.exception("Job %s failed", job["id"])
+                        self.failed(job, e)
+                if time.monotonic() - renewed >= RENEW_S:
+                    for job in list(flying.values()):
+                        try:
+                            self._post(f"/api/agents/jobs/{job['id']}/renew")
+                        except httpx.HTTPError:
+                            pass
+                    renewed = time.monotonic()
+                time.sleep(0.5)
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m helper", description="A Living World Engine helper machine")
+    ap.add_argument("--engine", help="the engine's address, e.g. http://192.168.1.10:8000 (saved)")
+    ap.add_argument("--join", help="a join code from the Machines page (once)")
+    ap.add_argument("--name", default=socket.gethostname(), help="this machine's name on the Machines page")
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2),
+                    help="jobs at once (default: all cores but two)")
+    ap.add_argument("--once", action="store_true", help="do what there is, then stop")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    lower_priority()
+    cfg_file = config_path()
+    cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
+    if a.engine:
+        cfg["engine"] = a.engine.rstrip("/")
+    if not cfg.get("engine"):
+        sys.exit("Give the engine's address once with --engine")
+    client = httpx.Client(base_url=cfg["engine"], timeout=httpx.Timeout(60.0, connect=10.0))
+    if a.join:
+        cfg.update(join(client, a.join, a.name, a.workers))
+        cfg_file.parent.mkdir(parents=True, exist_ok=True)
+        cfg_file.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        if os.name != "nt":
+            cfg_file.chmod(0o600)
+        log.info("Joined as %s; settings in %s", cfg["id"], cfg_file)
+    if not cfg.get("key"):
+        sys.exit("This machine hasn't joined yet: run once with --join CODE (from the Machines page)")
+    h = Helper(client, cfg["key"], 0 if a.once else a.workers)
+    if a.once:
+        log.info("Sent %s jobs", h.run_once())
+        return
+    log.info("Helping %s with %s workers", cfg["engine"], a.workers)
+    try:
+        h.run()
+    except KeyboardInterrupt:
+        h.stop.set()

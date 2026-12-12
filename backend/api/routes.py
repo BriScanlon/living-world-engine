@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -1447,3 +1447,155 @@ def ingest_job(job_id: str) -> dict[str, Any]:
 @router.get("/ingest/jobs")
 def ingest_jobs() -> list[dict[str, Any]]:
     return [j.dump() for j in sorted(JOBS.values(), key=lambda j: -j.created_at)]
+
+
+# =========================================================================== helper machines (epic #137)
+# /api/machines: admins (signed in as usual). /api/agents: the machines themselves, by their key (outside sign-in).
+
+def _admin() -> None:
+    from auth import current
+    if not current().admin:
+        raise HTTPException(403, "Only admins manage helper machines")
+
+
+@router.get("/machines")
+def list_machines() -> dict[str, Any]:
+    import agents
+    _admin()
+    return {"machines": agents.machines()}
+
+
+@router.post("/machines/join-codes")
+def machine_join_code() -> dict[str, Any]:
+    import agents
+    from auth import current
+    _admin()
+    return agents.new_join_code(current().name)
+
+
+class MachineSwitch(BaseModel):
+    enabled: bool
+
+
+@router.patch("/machines/{aid}")
+def switch_machine(aid: str, body: MachineSwitch) -> dict[str, Any]:
+    import agents
+    _admin()
+    if not agents.set_enabled(aid, body.enabled):
+        raise HTTPException(404, "No such machine")
+    return {"ok": True}
+
+
+@router.delete("/machines/{aid}")
+def remove_machine(aid: str) -> dict[str, Any]:
+    import agents
+    _admin()
+    if not agents.remove(aid):
+        raise HTTPException(404, "No such machine")
+    return {"ok": True}
+
+
+AGENT_KEY_HEADER = "X-LWE-Agent-Key"
+
+
+def _agent(request: Request) -> str:
+    import agents
+    aid = agents.authenticate(request.headers.get(AGENT_KEY_HEADER))
+    if not aid:
+        raise HTTPException(401, "Unknown or switched-off machine")
+    agents.seen(aid)
+    return aid
+
+
+class AgentJoin(BaseModel):
+    code: str
+    name: str = ""
+    capabilities: dict[str, Any] = Field(default_factory=dict)
+    version: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/agents/join")
+def agent_join(body: AgentJoin) -> dict[str, str]:
+    import agents
+    try:
+        return agents.join(body.code, body.name, body.capabilities, body.version)
+    except agents.JoinError as e:
+        raise HTTPException(403, str(e)) from e
+
+
+class AgentReport(BaseModel):
+    kinds: list[str] = Field(default_factory=list)
+    block_version: int | None = None
+    frame_version: int | None = None
+    capabilities: dict[str, Any] = Field(default_factory=dict)
+    version: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/agents/lease")
+def agent_lease(body: AgentReport, request: Request):
+    """The next job for this machine, or 204 (nothing now: ask again in a while)."""
+    import agents
+    from fastapi import Response
+    aid = _agent(request)
+    agents.seen(aid, body.capabilities, body.version)
+    ls = agents.lease(aid, body.model_dump())
+    if ls is None:
+        return Response(status_code=204)
+    return {"id": ls.id, "kind": ls.kind, "payload": ls.payload, "lease_s": agents.LEASE_S}
+
+
+@router.post("/agents/jobs/{lid}/renew")
+def agent_renew(lid: str, request: Request) -> dict[str, Any]:
+    import agents
+    if not agents.renew(_agent(request), lid):
+        raise HTTPException(410, "That job is no longer yours")
+    return {"ok": True}
+
+
+AGENT_FRAME_FILES = {"frame.json", "frame.npz"}
+
+
+@router.get("/agents/jobs/{lid}/frame/{name}")
+def agent_frame(lid: str, name: str, request: Request) -> FileResponse:
+    """The world's frame a world-block job is built from."""
+    import agents
+    from atlas import outer
+    from atlas.service import atlas_path
+    ls = agents.held(_agent(request), lid)
+    if ls is None or ls.kind != "world-block" or name not in AGENT_FRAME_FILES:
+        raise HTTPException(404, "No such job file")
+    return FileResponse(outer.outer_dir(atlas_path(ls.payload["folder"])) / name)
+
+
+@router.put("/agents/jobs/{lid}/result")
+async def agent_result(lid: str, request: Request) -> dict[str, Any]:
+    """A finished job's files (a tar), streamed to disk, then handed to whoever offered the job."""
+    import agents
+    aid = _agent(request)
+    if agents.held(aid, lid) is None:
+        raise HTTPException(410, "That job is no longer yours")
+    fd, tmp = tempfile.mkstemp(suffix=".tar")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        try:
+            ok = await run_in_threadpool(agents.finish, aid, lid, Path(tmp))
+        except Exception as e:  # noqa: BLE001 - a bad result: the job goes to someone else
+            raise HTTPException(422, f"Result refused: {e}") from e
+        if not ok:
+            raise HTTPException(410, "That job is no longer wanted")
+        return {"ok": True}
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+class AgentFail(BaseModel):
+    error: str = ""
+
+
+@router.post("/agents/jobs/{lid}/fail")
+def agent_fail(lid: str, body: AgentFail, request: Request) -> dict[str, Any]:
+    import agents
+    agents.fail(_agent(request), lid, body.error[:500])
+    return {"ok": True}

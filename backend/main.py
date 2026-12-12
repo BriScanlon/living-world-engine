@@ -93,7 +93,10 @@ async def lifespan(_: FastAPI):
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Changes that check their own permissions (or only touch the user's own things), so a read-only world allows them
 OWN_CHECKS = ("/api/campaigns", "/api/wizard/", "/api/homebrew", "/api/srd", "/api/ingest/transcribe",
-              "/api/jobs")  # the job tray is the user's own, whatever world is open
+              "/api/jobs",  # the job tray is the user's own, whatever world is open
+              "/api/machines")  # admins only (checked by the routes): not about the open world
+# Helper machines (epic #137) sign in with their own key, which the routes check: not through the sign-in proxy
+AGENT_PATHS = "/api/agents/"
 
 
 class UserMiddleware:
@@ -104,7 +107,7 @@ class UserMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or not scope["path"].startswith("/api/") or not auth.multi_user():
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or not auth.multi_user()                 or scope["path"].startswith(AGENT_PATHS):
             await self.app(scope, receive, send)
             return
         path, method = scope["path"], scope["method"]

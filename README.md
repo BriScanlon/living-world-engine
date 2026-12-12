@@ -741,6 +741,26 @@ fork-point→forecast patch is applied with TerminusDB's `apply`; if that confli
 cherry-picked some events first), it falls back to a document-level 3-way merge in one commit,
 with the forecast winning on documents it changed.
 
+### 12. Helper machines (`backend/agents.py`, `backend/helper/`)
+
+Other PCs on the same network can take work off the server (epic #137). So far they build the world's blocks (#128):
+the server's own workers go outward from the region while helpers start from the far side of the planet, and every
+block is made once. An admin makes a join code (`POST /api/machines/join-codes`); on the helper, from a checkout of
+this repository with the backend's requirements installed:
+
+```bash
+cd backend
+python -m helper --engine http://<server>:8000 --join <code>   # once: swaps the code for the machine's own key
+python -m helper                                                # from then on (settings kept per machine)
+```
+
+It builds up to `--workers` blocks at once (default: all cores but two) at a low priority, and sends each one back
+whole; the server checks it (only a block's files, its id and version) and makes its globe tiles if the helper has no
+tippecanoe. A job a helper stops reporting on goes back to the queue after two minutes. In multi-user mode the API
+isn't published, so set `LWE_AGENT_BIND` to the server's LAN address: `/api/agents/` is then reachable on
+`LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy. Installers
+(Linux script, Windows .msi), the Machines page and Ollama/ComfyUI sharing are the epic's next phases.
+
 ---
 
 ## API
@@ -792,6 +812,8 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/canon/undo` | `{commit, dry_run}`: what putting canon back as it was after that save would change · do it, as one new commit |
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
+| GET · POST · PATCH · DELETE | `/api/machines` · `/machines/join-codes` · `/machines/{id}` | admins: helper machines (no keys) · a one-time join code · switch one on/off · remove it |
+| POST · GET · PUT | `/api/agents/join` · `/agents/lease` · `/agents/jobs/{id}/renew\|fail` · `/agents/jobs/{id}/frame/{file}` · `/agents/jobs/{id}/result` | helper machines (header `X-LWE-Agent-Key`, outside sign-in): join with a code · next job (204: none) · keep / give up a job · a world's frame · the finished job (a tar) |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
 | POST | `/api/admin/seed?reset=true` | reset to the demo world |
