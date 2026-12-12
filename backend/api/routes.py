@@ -360,7 +360,7 @@ def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
-OUTER_FILES = {"labels.geojson", "tiles.pmtiles"}
+OUTER_FILES = {"labels.geojson", "tiles.pmtiles", "detail.pmtiles"}  # detail: the world's blocks (#132)
 
 
 @router.get("/atlas")

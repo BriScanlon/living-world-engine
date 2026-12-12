@@ -45,7 +45,7 @@ def _copy(shrunk, name):
 
 def _files(folder):
     d = blockgen.blocks_dir(folder)
-    return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file()}
+    return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file() and p.suffix != ".pmtiles"}
 
 
 def test_blocks_go_nearest_the_region_first(shrunk):

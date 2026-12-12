@@ -32,7 +32,7 @@ def atlas_path(slug: str) -> Path:
 
 
 # =========================================================================== import
-def build_tiles(folder: Path) -> bool:
+def build_tiles(folder: Path, layers: "list[str] | tuple[str, ...]" = tuple(LAYERS)) -> bool:
     """GeoJSON layers -> one PMTiles archive (tippecanoe >= 2.17 writes .pmtiles directly)."""
     exe = shutil.which(get_settings().tippecanoe_bin)
     if not exe:
@@ -41,7 +41,7 @@ def build_tiles(folder: Path) -> bool:
     out = folder / "tiles.pmtiles"
     cmd = [exe, "-o", str(out), "--force", "-Z0", "-z9", "--no-tile-size-limit", "--no-feature-limit",
            "--quiet"]
-    for name in LAYERS:
+    for name in layers:
         cmd += ["-L", f"{name}:{folder / f'{name}.geojson'}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=600)
@@ -234,6 +234,23 @@ def _outer_ready(slug: str) -> str | None:
     return str(int((meta["dir"] / "meta.json").stat().st_mtime)) if meta else None
 
 
+def _outer_detail(slug: str) -> dict[str, Any] | None:
+    """The world's detailed blocks on the globe (#132): ``v`` (part of the tiles' URL), ``tiles`` (whether
+    ``outer/detail.pmtiles`` is there), ``mask`` (their squares, GeoJSON: the coarse world is hidden there) and
+    ``building`` (more to come: look again in a while). None before the first block lands."""
+    from atlas import blockrun
+    try:
+        d = blockrun.published(atlas_path(slug))
+        st = blockrun.status(atlas_path(slug))
+    except Exception:  # noqa: BLE001 - the coarse world still shows
+        log.exception("World blocks for %s", slug)
+        return None
+    building = bool(st and st["running"])
+    if not d:
+        return {"v": None, "tiles": False, "mask": None, "building": True} if building else None
+    return {"v": d["v"], "tiles": d.get("tiles", False), "mask": d["mask"], "building": building}
+
+
 def _parchment_warm(slug: str) -> dict[str, Any] | None:
     from atlas.parchment import warm_status
     return warm_status(slug)
@@ -331,7 +348,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                   "centre": json.loads(a["centre"]) if a.get("centre") else None,
                   "layers": json.loads(a["layers"]), "has_tiles": a["has_tiles"],
                   "parchment": _parchment_version(), "parchment_warm": _parchment_warm(a["uid"]),
-                  "outer": _outer_ready(a["uid"])},
+                  "outer": _outer_ready(a["uid"]), "outer_detail": _outer_detail(a["uid"])},
         "branch": branch, "compare": None if pv else compare, "day": the_day, "max_day": full.max_day(),
         "view": "party" if pv else "dm",
         "party": _party_summary(w, pv) if view == "party" else None,

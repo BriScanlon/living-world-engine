@@ -60,19 +60,30 @@ def _cell_px(proj: "Projection", relief: list[dict[str, Any]], land) -> float | 
     return math.sqrt(land.area / inside) if inside else None
 
 
-def _relief_px(proj: "Projection", relief: list[dict[str, Any]], rect=None, pad: float = 0.0):
+def _relief_px(proj: "Projection", relief: list[dict[str, Any]], rect=None, pad: float = 0.0, ids: bool = False):
     """Relief cells as rows of (x, y, height, biome) in pixels (only those within ``pad`` degrees of the lon/lat
-    ``rect``, if given: the world round a region has a planet's worth)."""
+    ``rect``, if given: the world round a region has a planet's worth). ``ids``: also each cell's index in the whole
+    layer, (cells, ids): ``symbols.place`` seeds cells by it, the same in every tile (an index into the tile's own
+    choice of cells differed from tile to tile: a seam)."""
     import numpy as np
     if not relief:
-        return np.zeros((0, 4))
+        return (np.zeros((0, 4)), np.zeros(0, dtype=np.int64)) if ids else np.zeros((0, 4))
     arr = _relief_arr(relief)
+    idx = np.arange(len(arr))
     if rect is not None:
         x0, y0, x1, y1 = rect
-        arr = arr[(arr[:, 0] >= x0 - pad) & (arr[:, 0] <= x1 + pad) & (arr[:, 1] >= y0 - pad) & (arr[:, 1] <= y1 + pad)]
+        sel = (arr[:, 0] >= x0 - pad) & (arr[:, 0] <= x1 + pad) & (arr[:, 1] >= y0 - pad) & (arr[:, 1] <= y1 + pad)
+        arr, idx = arr[sel], idx[sel]
         if not len(arr):
-            return np.zeros((0, 4))
-    return np.column_stack([proj.arr(arr[:, :2]), arr[:, 2:]])
+            return (np.zeros((0, 4)), np.zeros(0, dtype=np.int64)) if ids else np.zeros((0, 4))
+    out = np.column_stack([proj.arr(arr[:, :2]), arr[:, 2:]])
+    return (out, idx) if ids else out
+
+
+def _block_key(folder) -> int:
+    """A world block's folder (``<col>_<row>``) as a number."""
+    col, row = Path(folder).name.split("_")
+    return int(col) * 1000 + int(row)
 
 
 _relief_cache: dict[int, Any] = {}
@@ -517,7 +528,9 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     symbol's foot must be in (the tile plus a margin both neighbours draw alike).
 
     ``outer`` (#74): the world round a region, ``{"dir": its folder, "cell_px": its cell size here}``: the same
-    layers drawn the same way (its terrain scattered at its own, coarser cell size)."""
+    layers drawn the same way (its terrain scattered at its own, coarser cell size). Its detailed blocks (#132):
+    ``"blocks"`` [{"dir", "cell_px", "cell_km_deg"}] drawn as sources of their own, and ``"cut"`` (lon/lat: their
+    squares) taken out of the coarse world's shapes, rivers, roads and terrain."""
     view = box(-0.1 * W, -0.1 * H, 1.1 * W, 1.1 * H)
     wob = carto.Wobble(seed, amp=1.6 * ss if wobble else 0, scale=40 * ss)
     (ax, ay), (bx_, by_) = proj.inverse(-0.15 * W, 1.15 * H), proj.inverse(1.15 * W, -0.15 * H)
@@ -538,13 +551,24 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         return g.intersection(view)
 
     land_feats = _shapes(slug, "land")
-    sources = [slug] + ([outer["dir"]] if outer else [])
+    blocks_in = (outer or {}).get("blocks") or []
+    sources = [slug] + ([outer["dir"]] if outer else []) + [b["dir"] for b in blocks_in]
+    cut_px = None
+    if outer and outer.get("cut") is not None:
+        cut_px = px(outer["cut"])
+        cut_px = None if cut_px.is_empty else cut_px.buffer(0)
+    coarse = outer["dir"] if outer else None
+
+    def pxs(src, g):  # px, less the detailed blocks' squares for the coarse world
+        g = px(g)
+        return g.difference(cut_px) if cut_px is not None and src == coarse and not g.is_empty else g
+
     # Land without its lakes, and the lakes on their own (taken apart before clipping to the frame: a lake the frame
     # cut through would otherwise open to the frame's edge and be drawn as sea, unlike in the next tile)
-    solids = [g for src in sources for g, b in _land_parts(src)[0] if near(b)]
-    lake_ll = [g for src in sources for g, b in _land_parts(src)[1] if near(b)]
-    raw_land = unary_union([px(g) for g in solids])
-    raw_lakes = unary_union([px(g) for g in lake_ll]) if lake_ll else None
+    solids = [(src, g) for src in sources for g, b in _land_parts(src)[0] if near(b)]
+    lake_ll = [(src, g) for src in sources for g, b in _land_parts(src)[1] if near(b)]
+    raw_land = unary_union([pxs(src, g) for src, g in solids])
+    raw_lakes = unary_union([pxs(src, g) for src, g in lake_ll]) if lake_ll else None
     relief = [f for f in _features(slug, "relief")]
     cell = cell_px or _cell_px(proj, relief, raw_land) or 30.0 * ss
     if any(props.get("detail") for props, _, _ in land_feats) or outer:  # already drawn at import (#62)
@@ -572,11 +596,11 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         land = land.difference(lakes)  # from here on (borders, the inked coast, cliffs) lakes are holes again
     if pal["washes"]:
         paint = []
-        for props, g, b in [s for src in sources for s in _shapes(src, "biomes")]:  # muted into the parchment
+        for src, (props, g, b) in [(src, s) for src in sources for s in _shapes(src, "biomes")]:  # muted in
             if not near(b):
                 continue
             c = _hex(props.get("color"))
-            paint.append((px(g),
+            paint.append((pxs(src, g),
                           tuple(int(0.65 * c[i] + 0.35 * pal["land"][i]) for i in range(3)) + (110,)))
         tint = carto.wash((W, H), paint, cell * 0.45)
         if realm_tints:  # who holds the provinces: a soft wash of the realm's colour
@@ -590,19 +614,19 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         for pts in carto.borders(prov_px, wob, cell, clip=land.buffer(-1.5 * ss)):
             _dash(draw, pts, pal["border"] + (150,), max(1, round(ss)), int(1.5 * ss), gap=int(3 * ss))  # dotted
     river_lines, road_lines = [], []
-    for _, g0, b in [s for src in sources for s in _shapes(src, "rivers")]:
+    for src, (_, g0, b) in [(src, s) for src in sources for s in _shapes(src, "rivers")]:
         if not near(b):
             continue
-        g = px(g0)
+        g = pxs(src, g0)
         for ln in ([g] if g.geom_type == "LineString" else list(getattr(g, "geoms", []))):
             if ln.geom_type == "LineString" and ln.length >= 4 * ss:
                 river_lines.append((ln, carto.smooth_line(ln.coords, carto.Wobble(seed + 1, 1.5 * ss if wobble else 0,
                                                                                   30 * ss), 4 * ss)))
-    for props, g0, b in [s for src in sources for s in _shapes(src, "roads")]:
+    for src, (props, g0, b) in [(src, s) for src in sources for s in _shapes(src, "roads")]:
         if not near(b):
             continue
         group = props.get("group")
-        g = px(g0)
+        g = pxs(src, g0)
         for ln in ([g] if g.geom_type == "LineString" else list(getattr(g, "geoms", []))):
             if ln.geom_type == "LineString":
                 road_lines.append((group, carto.smooth_line(ln.coords, carto.Wobble(seed + 2, 0, 1), 6 * ss)))
@@ -624,11 +648,39 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
     placed = symbols.place(cells, cell, mask, avoid, ss * SYMBOL_SCALE, seed, budget=budget, density=density,
                            origin=origin) if len(cells) else []
     if outer:  # the world round the region: its own cells, at its own (coarser) size, the same symbols
-        oc = _relief_px(proj, _features(outer["dir"], "relief"), rect=rect, pad=2.5 * outer["cell_km_deg"])
+        oc, oc_ids = _relief_px(proj, _features(outer["dir"], "relief"), rect=rect, pad=2.5 * outer["cell_km_deg"],
+                                ids=True)
+        # the detailed blocks' squares in pixels, unclipped by the view: each world's symbols are then kept to its
+        # side of them by where they stand (not by dropping cells, which moves the cells' borders from tile to tile)
+        cut_all = None
+        if outer.get("cut") is not None:
+            cut_all = carto.to_px(shapely.clip_by_rect(outer["cut"], rect[0] - 5, rect[1] - 5, rect[2] + 5,
+                                                       rect[3] + 5), proj.arr)
+            cut_all = None if cut_all.is_empty else shapely.make_valid(cut_all)
+
+        def side(spots, inside: bool):
+            if cut_all is None or not spots:
+                return spots if not inside else []
+            ins = shapely.contains_xy(cut_all, [s.x for s in spots], [s.y for s in spots])
+            return [s for s, i in zip(spots, ins) if bool(i) == inside]
         if len(oc):
-            placed = sorted(placed + symbols.place(oc, outer["cell_px"], mask, avoid, ss * SYMBOL_SCALE, seed + 1,
-                                                   budget=budget, density=density, origin=origin),
+            placed = sorted(placed + side(symbols.place(oc, outer["cell_px"], mask, avoid, ss * SYMBOL_SCALE, seed + 1,
+                                                        budget=budget, density=density, origin=origin, ids=oc_ids),
+                                          False),
                             key=lambda s: (s.y, s.x))
+        if blocks_in:  # its detailed blocks: their cells together (so they meet across block edges), at their size
+            import numpy as np
+            got = [_relief_px(proj, _features(b["dir"], "relief"), rect=rect, pad=2.5 * b["cell_km_deg"], ids=True)
+                   for b in blocks_in]
+            # a cell's id: its block's place in the grid, then its index in the block's own layer
+            got = [(c, i + _block_key(b["dir"]) * 10 ** 7) for (c, i), b in zip(got, blocks_in) if len(c)]
+            bc = np.concatenate([c for c, _ in got]) if got else []
+            if len(bc):
+                placed = sorted(placed + side(symbols.place(bc, blocks_in[0]["cell_px"], mask, avoid,
+                                                            ss * SYMBOL_SCALE, seed + 2, budget=budget,
+                                                            density=density, origin=origin,
+                                                            ids=np.concatenate([i for _, i in got])), True),
+                                key=lambda s: (s.y, s.x))
     if placed:
         if keep:
             placed = [s for s in placed if keep[0] <= s.x < keep[2] and keep[1] <= s.y < keep[3]]
