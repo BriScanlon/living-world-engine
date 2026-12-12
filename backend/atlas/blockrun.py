@@ -89,9 +89,12 @@ def _build_one(folder: str, slug: str, block_id: str) -> dict[str, Any]:
 
 def build_all(folder: Path, slug: str, *, workers: int = 0, stop: threading.Event | None = None,
               limit: int | None = None, status: dict[str, Any] | None = None,
-              on_block: Callable[[str], None] | None = None) -> list[str]:
+              on_block: Callable[[str], None] | None = None, helpers: bool = False) -> list[str]:
     """Make the blocks still to make, nearest first. ``limit``: stop after that many (tests); ``stop``: finish the
-    blocks in flight, start no more. Returns the ids made, in the order they finished."""
+    blocks in flight, start no more. ``helpers``: offer blocks to helper machines too (epic #137): they take them from
+    the far end of the list while the workers here go from the near end. Returns the ids made, in the order they
+    finished."""
+    import agents
     fr = blocks.ensure_frame(folder, slug)
     if fr is None:
         return []
@@ -100,50 +103,156 @@ def build_all(folder: Path, slug: str, *, workers: int = 0, stop: threading.Even
     if limit is not None:
         todo = todo[:limit]
     st = status if status is not None else {}
-    st.update(total=len(order(fr)), done=len(order(fr)) - len(pending(folder, fr)))
+    st.update(total=len(order(fr)), done=len(order(fr)) - len(pending(folder, fr)), helpers=0)
     made: list[str] = []
+    lock = threading.Condition()
+    queue = list(todo)
     t = time.monotonic()
     publish(folder)  # blocks made before a restart, if they aren't on the globe yet
     # [when last joined, how long it took]: no new blocks start while joining, so it waits 3x its own time at least
     published = [time.monotonic(), time.monotonic() - t]
 
-    def finished(bid: str) -> None:
-        made.append(bid)
-        st["done"] = st.get("done", 0) + 1
+    def finished(bid: str, by_helper: bool = False) -> None:
+        with lock:
+            made.append(bid)
+            st["done"] = st.get("done", 0) + 1
+            if by_helper:
+                st["helpers"] = st.get("helpers", 0) + 1
+            lock.notify_all()
         if on_block:
             on_block(bid)
+
+    def stopping() -> bool:
+        return stop is not None and stop.is_set()
+
+    def near() -> str | None:
+        with lock:
+            while queue:
+                bid = queue.pop(0)
+                if not blockgen.block_made(folder, bid):  # a helper may have brought it meanwhile
+                    return bid
+            return None
+
+    offer_key = f"blocks|{_key(folder)}"
+    stamp = _frame_stamp(folder)
+    if helpers:
+        def take(report: dict[str, Any]) -> dict[str, Any] | None:
+            if stopping() or report.get("block_version") != blockgen.BLOCK_VERSION \
+                    or report.get("frame_version") != blocks.FRAME_VERSION:
+                return None
+            with lock:
+                bid = queue.pop() if queue else None  # the far end
+            return {"slug": slug, "block": bid, "folder": folder.name, "frame": stamp} if bid else None
+
+        def done(payload: dict[str, Any], result: Path) -> None:
+            receive(folder, payload["block"], result)
+            finished(payload["block"], by_helper=True)
+
+        def give_back(payload: dict[str, Any], why: str) -> None:
+            with lock:
+                queue.append(payload["block"])  # back at the far end, for the next helper (or the workers here)
+                lock.notify_all()
+
+        agents.offer(agents.Offer("world-block", offer_key, take, done, give_back))
+
+    def maybe_publish() -> None:
         if time.monotonic() - published[0] >= max(PUBLISH_EVERY_S, 3 * published[1]):
             t0 = time.monotonic()
             publish(folder)
             published[:] = [time.monotonic(), time.monotonic() - t0]
 
-    if workers <= 0:
-        for bid in todo:
-            if stop is not None and stop.is_set():
-                break
-            blockgen.build_block(folder, slug, fr, bid)
-            finished(bid)
-        publish(folder)
-        return made
-    import multiprocessing
-    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                             initializer=_lower_priority) as pool:
-        queue = list(todo)
-        flying: dict[Any, str] = {}
-        while queue or flying:
-            while queue and len(flying) < workers and not (stop is not None and stop.is_set()):
-                bid = queue.pop(0)
-                flying[pool.submit(_build_one, str(folder), slug, bid)] = bid
-            if not flying:
-                break
-            done, _ = wait(list(flying), return_when=FIRST_COMPLETED)
-            for fut in done:
-                bid = flying.pop(fut)
-                fut.result()  # a block that failed stops the build (it is made again next time)
+    def helpers_busy() -> bool:
+        return helpers and agents.outstanding(offer_key) > 0
+
+    try:
+        if workers <= 0:
+            while not stopping():
+                bid = near()
+                if bid is None:
+                    if not helpers_busy():
+                        break
+                    with lock:
+                        lock.wait(5)  # what helpers hold: back to the queue if they go quiet
+                    maybe_publish()
+                    continue
+                blockgen.build_block(folder, slug, fr, bid)
                 finished(bid)
+                maybe_publish()
+        else:
+            import multiprocessing
+            from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+            with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_lower_priority) as pool:
+                flying: dict[Any, str] = {}
+                while True:
+                    while len(flying) < workers and not stopping():
+                        bid = near()
+                        if bid is None:
+                            break
+                        flying[pool.submit(_build_one, str(folder), slug, bid)] = bid
+                    if not flying:
+                        if stopping() or not helpers_busy():
+                            break
+                        with lock:
+                            lock.wait(5)
+                        maybe_publish()
+                        continue
+                    done_, _ = wait(list(flying), timeout=5, return_when=FIRST_COMPLETED)
+                    for fut in done_:
+                        bid = flying.pop(fut)
+                        fut.result()  # a block that failed stops the build (it is made again next time)
+                        finished(bid)
+                    maybe_publish()
+    finally:
+        if helpers:
+            agents.withdraw(offer_key)
     publish(folder)
     return made
+
+
+def _frame_stamp(folder: Path) -> str:
+    """The frame's version on disk: helpers fetch (and keep) a frame per stamp."""
+    from atlas import outer
+    p = outer.outer_dir(folder) / "frame.json"
+    return str(p.stat().st_mtime_ns) if p.exists() else ""
+
+
+RESULT_FILES = set(blockgen.LAYER_FILES) | {"meta", "tiles"}
+
+
+def receive(folder: Path, block_id: str, tar_path: Path) -> None:
+    """A block a helper made (a tar of its folder's files): checked (only the files a block has, its id and version
+    in ``meta.json``) and put in place whole."""
+    import tarfile
+    out = blockgen.blocks_dir(folder) / block_id
+    tmp = out.parent / f"{block_id}.{os.getpid()}.{threading.get_ident()}.part"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    try:
+        with tarfile.open(tar_path) as tf:
+            for m in tf.getmembers():
+                stem, _, ext = m.name.partition(".")
+                if not m.isfile() or "/" in m.name or "\\" in m.name or stem not in RESULT_FILES \
+                        or ext not in ("geojson", "json", "pmtiles"):
+                    raise ValueError(f"unexpected file in a helper's block: {m.name!r}")
+                src = tf.extractfile(m)
+                with open(tmp / m.name, "wb") as f:
+                    shutil.copyfileobj(src, f)
+        meta = json.loads((tmp / "meta.json").read_text(encoding="utf-8"))
+        if meta.get("block") != block_id or meta.get("version") != blockgen.BLOCK_VERSION:
+            raise ValueError(f"a helper's block says it is {meta.get('block')} v{meta.get('version')}")
+        missing = [n for n in blockgen.LAYER_FILES if not (tmp / f"{n}.geojson").exists()]
+        if missing:
+            raise ValueError(f"a helper's block lacks {', '.join(missing)}")
+        if not (tmp / "tiles.pmtiles").exists():  # made without tippecanoe: the globe's tiles made here
+            from atlas.service import build_tiles
+            meta["tiles"] = build_tiles(tmp, blockgen.TILE_LAYERS)
+            (tmp / "meta.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
+        shutil.rmtree(out, ignore_errors=True)
+        tmp.replace(out)
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
 
 
 def _key(folder: Path) -> str:
@@ -169,7 +278,7 @@ def start(folder: Path, slug: str) -> bool:
     def run() -> None:
         t0 = time.monotonic()
         try:
-            made = build_all(folder, slug, workers=s.atlas_block_workers, status=st)
+            made = build_all(folder, slug, workers=s.atlas_block_workers, status=st, helpers=True)
             st["finished"] = True
             log.info("World blocks for %s: %s made, %s of %s in all, %.0f s", slug, len(made), st["done"],
                      st["total"], time.monotonic() - t0)

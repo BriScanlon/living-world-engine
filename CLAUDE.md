@@ -58,6 +58,8 @@ backend/
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
   jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
+  agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
+            helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
 frontend/src/ App.tsx (header, world menu, Play/World/Library), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
@@ -247,6 +249,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   shapes and keeps each world's terrain symbols to its side by where they stand. **Symbols are seeded by stable
   cell ids** (`_relief_px(ids=True)`, `symbols.place(ids=)`; blocks `_block_key * 1e7 + index`): seeding by index
   into a per-tile selection of cells (the coarse world did) gave seams. Parchment `VERSION` = `v15-b<BLOCK_VERSION>`.
+  Helpers (#138): `build_all(helpers=True)` (as `start` runs it) also `agents.offer`s its queue: helpers `take` from
+  the far end, local workers from the near end (`near()` re-checks `block_made`); a helper's tar goes through
+  `blockrun.receive` (only block files, id + version checked, tiles made here if missing); leases not renewed in
+  `agents.LEASE_S` go back (`give_back`); the build waits for leases out before ending and `withdraw`s its offer.
+  `ensure_frame` returns the frame *as saved* (`load`): bounds are rounded to 6 places on disk, and an in-memory
+  frame built blocks a hair different from workers/helpers reading the file. Agent routes skip `UserMiddleware`
+  (`main.AGENT_PATHS`); `/api/machines` is in `OWN_CHECKS` and checks `auth.current().admin`.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

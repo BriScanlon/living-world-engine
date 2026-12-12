@@ -269,4 +269,4 @@ def ensure_frame(folder: Path, slug: str) -> Frame | None:
         if not out.exists():  # the frame may come before the outer world's own layers: keep it till they're made
             out.mkdir(parents=True)
         save(fr, out)
-        return fr
+        return load(out)  # as saved (bounds rounded): worker processes and helper machines read it so too
