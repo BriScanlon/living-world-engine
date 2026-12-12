@@ -4,6 +4,7 @@ import { JobTray, StatusMenu } from "./JobTray";
 import { LibraryTab, navigate, parse, Route } from "./route";
 import { Button, cx } from "./ui";
 import History from "./views/History";
+import Machines from "./views/Machines";
 import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
@@ -155,6 +156,7 @@ export default function App() {
           </div>
         )}
         {route.page === "history" && <History onChanged={refresh} />}
+        {route.page === "machines" && <Machines me={me} />}
         {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}
       </main>
     </div>

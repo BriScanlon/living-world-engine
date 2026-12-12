@@ -255,7 +255,9 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `agents.LEASE_S` go back (`give_back`); the build waits for leases out before ending and `withdraw`s its offer.
   `ensure_frame` returns the frame *as saved* (`load`): bounds are rounded to 6 places on disk, and an in-memory
   frame built blocks a hair different from workers/helpers reading the file. Agent routes skip `UserMiddleware`
-  (`main.AGENT_PATHS`); `/api/machines` is in `OWN_CHECKS` and checks `auth.current().admin`.
+  (`main.AGENT_PATHS`); `/api/machines` is in `OWN_CHECKS` and checks `auth.current().admin`. Machines page
+  (#139): `views/Machines.tsx`, route `#/machines`, linked from `StatusMenu` for admins; `/api/machines` also gives
+  `engine_url` (`agent_public_url`) and `versions` (a machine on other versions shows "needs update").
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

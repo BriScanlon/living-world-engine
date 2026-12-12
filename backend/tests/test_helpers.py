@@ -55,7 +55,9 @@ def test_a_join_code_works_once_and_a_key_signs_the_machine_in(client):
     hdr = {"X-LWE-Agent-Key": key}
     assert client.post("/api/agents/lease", json={"kinds": ["world-block"]}, headers=hdr).status_code == 204
     assert client.post("/api/agents/lease", json={}, headers={"X-LWE-Agent-Key": "wrong"}).status_code == 401
-    m = client.get("/api/machines").json()["machines"]
+    listing = client.get("/api/machines").json()
+    assert listing["versions"] == {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION}
+    m = listing["machines"]
     assert [x["name"] for x in m] == ["spare-pc"] and m[0]["online"]
     assert client.patch(f"/api/machines/{m[0]['id']}", json={"enabled": False}).status_code == 200
     assert client.post("/api/agents/lease", json={}, headers=hdr).status_code == 401  # switched off
