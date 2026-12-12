@@ -109,6 +109,17 @@ def authenticate(key: str | None) -> str | None:
     return None
 
 
+# what a machine may be given, each switched on or off on the Machines page: "cpu" (jobs leased to it: world areas),
+# "ollama" (its model server in the engine's LLM pool), "comfyui" (its ComfyUI in the table's pool)
+USES = ("cpu", "ollama", "comfyui")
+JOB_USE = {"world-block": "cpu"}  # which use a leased job kind needs
+
+
+def uses_of(a: dict[str, Any]) -> dict[str, bool]:
+    got = a.get("uses") or {}
+    return {u: bool(got.get(u, True)) for u in USES}
+
+
 _seen: dict[str, float] = {}  # last heard from, kept in memory (not written on every call)
 _reports: dict[str, dict[str, Any]] = {}
 
@@ -128,7 +139,8 @@ def machines() -> list[dict[str, Any]]:
     for aid, a in d["agents"].items():
         last = max(a.get("last_seen", 0), _seen.get(aid, 0))
         rep = _reports.get(aid, {})
-        out.append({"id": aid, "name": a["name"], "enabled": a.get("enabled", True), "added_by": a.get("added_by"),
+        out.append({"id": aid, "name": a["name"], "enabled": a.get("enabled", True), "uses": uses_of(a),
+                    "added_by": a.get("added_by"),
                     "added_at": a.get("added_at"), "last_seen": last, "online": now - last < SEEN_S,
                     "capabilities": rep.get("capabilities") or a.get("capabilities") or {},
                     "version": rep.get("version") or a.get("version") or {},
@@ -144,7 +156,7 @@ def services(kind: str) -> list[dict[str, Any]]:
         d = _load()
     out = []
     for aid, a in d["agents"].items():
-        if not a.get("enabled", True) or now - _seen.get(aid, 0) >= SEEN_S:
+        if not a.get("enabled", True) or now - _seen.get(aid, 0) >= SEEN_S or not uses_of(a).get(kind, True):
             continue
         svc = ((_reports.get(aid) or {}).get("capabilities") or {}).get(kind)
         if isinstance(svc, dict) and isinstance(svc.get("url"), str) and svc["url"].startswith(("http://", "https://")):
@@ -163,6 +175,22 @@ def set_enabled(aid: str, enabled: bool) -> bool:
         for ls in leases():
             if ls.agent == aid:
                 expire(ls.id, "machine switched off")
+    return True
+
+
+def set_uses(aid: str, uses: dict[str, bool]) -> bool:
+    """Switch what the machine may be given (``USES``); jobs it holds of a use switched off are taken back."""
+    with _lock:
+        d = _load()
+        if aid not in d["agents"]:
+            return False
+        a = d["agents"][aid]
+        a["uses"] = {**uses_of(a), **{u: bool(v) for u, v in uses.items() if u in USES}}
+        now = a["uses"]
+        _save(d)
+    for ls in leases():
+        if ls.agent == aid and not now.get(JOB_USE.get(ls.kind, "cpu"), True):
+            expire(ls.id, "switched off on the Machines page")
     return True
 
 
@@ -239,6 +267,10 @@ def lease(aid: str, report: dict[str, Any]) -> Lease | None:
     """The next job for an agent that can do ``report["kinds"]``, if any."""
     sweep()
     kinds = set(report.get("kinds") or ())
+    with _lock:
+        a = _load()["agents"].get(aid) or {}
+    allowed = uses_of(a)
+    kinds = {k for k in kinds if allowed.get(JOB_USE.get(k, "cpu"), True)}
     with _lock:
         offers = [o for o in _offers.values() if o.kind in kinds]
     for o in offers:

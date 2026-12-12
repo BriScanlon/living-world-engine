@@ -368,3 +368,36 @@ def test_the_launcher_swaps_in_the_engines_code(monkeypatch, tmp_path):
     monkeypatch.setattr(launch.sys, "argv", ["launch", "--workers", "2"])
     assert launch.main() == 3 and len(updated) == 2
     assert "ZeroDivisionError" in json.loads((prefix / "update-error.json").read_text())["error"]
+
+
+def test_a_machine_is_given_only_what_its_switches_allow(client):
+    """The Machines page switches each use of a machine: world building (jobs it leases), its Ollama and its
+    ComfyUI; a job it holds is taken back when its use is switched off, and the rest keep going."""
+    code = client.post("/api/machines/join-codes").json()["code"]
+    key = client.post("/api/agents/join", json={"code": code, "name": "both-box"}).json()["key"]
+    hdr = {"X-LWE-Agent-Key": key}
+    caps = {"ollama": {"url": "http://10.0.0.7:11434/v1", "models": ["m"]},
+            "comfyui": {"url": "http://10.0.0.7:8188", "gpu": "G", "vram_gb": 8.0, "models": None}}
+    back, queue = [], ["a", "b", "c"]
+    agents.offer(agents.Offer("world-block", "k", lambda r: {"block": queue.pop()} if queue else None,
+                              lambda p, f: None, lambda p, why: back.append((p["block"], why))))
+    report = {"kinds": ["world-block"], "capabilities": caps}
+    assert client.post("/api/agents/lease", json=report, headers=hdr).status_code == 200
+    aid = client.get("/api/machines").json()["machines"][0]["id"]
+    assert client.get("/api/machines").json()["machines"][0]["uses"] == {"cpu": True, "ollama": True, "comfyui": True}
+
+    assert client.patch(f"/api/machines/{aid}", json={"uses": {"cpu": False}}).status_code == 200
+    assert back == [("c", "switched off on the Machines page")]  # the area it held goes back to the server
+    assert client.post("/api/agents/lease", json=report, headers=hdr).status_code == 204  # and it gets no more
+    assert [s["name"] for s in agents.services("ollama")] == ["both-box"]  # its other uses carry on
+    assert [s["name"] for s in agents.services("comfyui")] == ["both-box"]
+
+    client.patch(f"/api/machines/{aid}", json={"uses": {"ollama": False, "nonsense": False}})
+    m = client.get("/api/machines").json()["machines"][0]
+    assert m["uses"] == {"cpu": False, "ollama": False, "comfyui": True}
+    assert agents.services("ollama") == [] and len(agents.services("comfyui")) == 1
+    client.patch(f"/api/machines/{aid}", json={"uses": {"comfyui": False, "cpu": True}})
+    assert agents.services("comfyui") == []
+    assert client.post("/api/agents/lease", json=report, headers=hdr).status_code == 200  # world building again
+    assert client.patch("/api/machines/m-nobody", json={"uses": {"cpu": False}}).status_code == 404
+    agents.withdraw("k")

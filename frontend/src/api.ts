@@ -16,18 +16,22 @@ export interface Campaign {
   demo: boolean;
 }
 
+export type MachineUse = "cpu" | "ollama" | "comfyui";
+
 /** A helper machine (epic #137): another PC on the LAN that takes work off the server. */
 export interface Machine {
   id: string;
   name: string;
   enabled: boolean;
+  /** what it may be given, each switched on the Machines page */
+  uses: Record<MachineUse, boolean>;
   online: boolean;
   last_seen: number;
   added_by: string | null;
   added_at: number | null;
   capabilities: {
     cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean };
-    ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean };
+    ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean; is_server?: boolean };
     comfyui?: { url: string; gpu: string; vram_gb: number; models: Record<string, number> | null; reachable?: boolean; shared?: boolean };
   } & Record<string, any>;
   version: { block?: number; frame?: number; code?: string; python?: string; updates?: boolean; updating?: boolean; update_error?: string };
@@ -676,6 +680,8 @@ export const api = {
   machineJoinCode: () => req<{ code: string; expires: number }>("/machines/join-codes", { method: "POST" }),
   setMachine: (id: string, enabled: boolean) =>
     req<{ ok: boolean }>(`/machines/${enc(id)}`, { ...json({ enabled }), method: "PATCH" }),
+  setMachineUses: (id: string, uses: Partial<Record<MachineUse, boolean>>) =>
+    req<{ ok: boolean }>(`/machines/${enc(id)}`, { ...json({ uses }), method: "PATCH" }),
   removeMachine: (id: string) => req<{ ok: boolean }>(`/machines/${enc(id)}`, { method: "DELETE" }),
   villagePlan: (name: string, kind: string, lon: number, lat: number) =>
     req<TownPlan>(`/atlas/village-plan?name=${enc(name)}&kind=${enc(kind)}&lon=${lon}&lat=${lat}`),

@@ -803,7 +803,12 @@ finishes the areas in hand, tells the page it's updating, and stops; the launche
 pip only if `requirements-helper.txt` changed, swaps the code folder and starts the helper again (a second or two).
 If that fails the old code stays, the page shows "update failed" with the reason, and it tries again an hour later.
 Helpers run by hand from a checkout are never updated in place. Helpers installed before this need their installer
-run once more to get the launcher. The page shows each machine (online,
+run once more to get the launcher.
+
+**What each machine is given**: under each machine, *Give it:* switches world building (CPU), its Ollama and its
+ComfyUI on or off separately, e.g. a GPU PC that should paint and answer model calls but not build the world map.
+Switching world building off sends the areas it holds back to the server. An Ollama that is the server's own
+(`LLM_BASE_URL`) is always used by the server. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
 fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from

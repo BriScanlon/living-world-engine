@@ -1475,11 +1475,13 @@ def list_machines() -> dict[str, Any]:
         if isinstance(o, dict) and o.get("url"):
             o["serves"] = pool.serves(o.get("models") or [], s.llm_model)
             o["reachable"] = m["online"] and pool.healthy(o["url"])
+            # the server's own (LLM_BASE_URL) is always used: switching it off here only stops counting it twice
+            o["is_server"] = o["url"].rstrip("/") == s.llm_base_url.rstrip("/")
         c = m["capabilities"].get("comfyui")  # #143
         if isinstance(c, dict) and c.get("url"):
             from vtt_link import comfy_pool
             c["reachable"] = m["online"] and comfy_pool.healthy(c["url"])
-            c["shared"] = c["reachable"] and m["enabled"] and s.comfy_pool and bool(s.vtt_url)
+            c["shared"] = c["reachable"] and m["enabled"] and m["uses"]["comfyui"] and s.comfy_pool and bool(s.vtt_url)
             c["models"] = {k: len(v) for k, v in (c.get("models") or {}).items()} if c.get("models") else None
     return {"machines": machines, "engine_url": s.agent_public_url or None,
             "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]},
@@ -1495,14 +1497,17 @@ def machine_join_code() -> dict[str, Any]:
 
 
 class MachineSwitch(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    uses: dict[str, bool] | None = None  # agents.USES: cpu, ollama, comfyui
 
 
 @router.patch("/machines/{aid}")
 def switch_machine(aid: str, body: MachineSwitch) -> dict[str, Any]:
     import agents
     _admin()
-    if not agents.set_enabled(aid, body.enabled):
+    if body.enabled is not None and not agents.set_enabled(aid, body.enabled):
+        raise HTTPException(404, "No such machine")
+    if body.uses is not None and not agents.set_uses(aid, body.uses):
         raise HTTPException(404, "No such machine")
     return {"ok": True}
 
