@@ -272,7 +272,7 @@ def outer_dir(folder: Path) -> Path:
 def build(folder: Path, slug: str) -> Path | None:
     """Make ``outer/`` in an atlas folder from its land. A planet map gets a marker instead (it needs no world)."""
     from atlas.azgaar import AzgaarWorld
-    from atlas.service import build_tiles
+    from atlas.vector_tiles import build_tiles
     land_file = folder / "land.geojson"
     if not land_file.exists():
         return None

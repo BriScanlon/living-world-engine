@@ -56,7 +56,7 @@ def test_a_join_code_works_once_and_a_key_signs_the_machine_in(client):
     assert client.post("/api/agents/lease", json={"kinds": ["world-block"]}, headers=hdr).status_code == 204
     assert client.post("/api/agents/lease", json={}, headers={"X-LWE-Agent-Key": "wrong"}).status_code == 401
     listing = client.get("/api/machines").json()
-    assert listing["versions"] == {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION}
+    assert {k: listing["versions"][k] for k in ("block", "frame")} == {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION}
     m = listing["machines"]
     assert [x["name"] for x in m] == ["spare-pc"] and m[0]["online"]
     assert client.patch(f"/api/machines/{m[0]['id']}", json={"enabled": False}).status_code == 200
@@ -153,3 +153,45 @@ def test_a_helpers_result_is_checked(world, tmp_path):
     with pytest.raises(ValueError):
         blockrun.receive(folder, bid, bad)
     assert not blockgen.block_made(folder, bid) and not list(blockgen.blocks_dir(folder).glob("*.part"))
+
+
+def test_the_engine_serves_its_own_code_and_the_linux_installer(client, tmp_path):
+    import io
+    import tarfile
+    from helper.package import backend_root, code_version
+    r = client.get("/api/agents/package.tar.gz")  # no key: a machine installing hasn't joined yet
+    assert r.status_code == 200
+    with tarfile.open(fileobj=io.BytesIO(r.content)) as tf:
+        names = tf.getnames()
+        tf.extractall(tmp_path / "app", filter="data")
+    assert "helper/run.py" in names and "atlas/blockgen.py" in names and "requirements.txt" in names
+    assert not any(n.startswith("tests/") or "__pycache__" in n or n.endswith(".pyc") for n in names)
+    # the helper's fingerprint of the unpacked code is the engine's
+    assert code_version(tmp_path / "app") == code_version(backend_root()) == r.headers["X-LWE-Code-Version"]
+    assert client.get("/api/agents/package.tar.gz").content == r.content  # the same code, the same bytes
+    assert client.get("/api/machines").json()["versions"]["code"] == r.headers["X-LWE-Code-Version"]
+    for script in ("install.sh", "uninstall.sh"):
+        text = client.get(f"/api/agents/{script}").text
+        assert text.startswith("#!/bin/sh") and "@ENGINE@" not in text and "\r" not in text
+        assert "http://testserver" in text  # where it was fetched from (or AGENT_PUBLIC_URL)
+
+
+def test_a_helper_needs_only_its_own_requirements():
+    """requirements-helper.txt is all a Linux helper installs: the code it runs mustn't import the rest."""
+    import subprocess
+    import sys
+    from helper.package import backend_root
+    code = r'''
+import importlib.abc, sys
+BLOCK = {"terminusdb_client", "fastapi", "starlette", "uvicorn", "langgraph", "openai", "rapidfuzz", "frontmatter",
+         "pypdf", "docx", "multipart"}
+class Block(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name.split(".")[0] in BLOCK:
+            raise ImportError("a helper must not need " + name)
+sys.meta_path.insert(0, Block())
+import helper.run, atlas.blockgen, atlas.blocks, atlas.vector_tiles
+helper.run.versions()
+'''
+    r = subprocess.run([sys.executable, "-c", code], cwd=backend_root(), capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]

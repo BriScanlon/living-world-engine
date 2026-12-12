@@ -26,6 +26,8 @@ RENEW_S = 30.0  # a job in hand is reported on this often (the engine gives it a
 
 
 def config_path() -> Path:
+    if os.environ.get("LWE_HELPER_CONFIG"):  # set by the installers' services
+        return Path(os.environ["LWE_HELPER_CONFIG"])
     if os.name == "nt":
         base = Path(os.environ.get("PROGRAMDATA") or Path.home())
         return base / "LivingWorldHelper" / "helper.json"
@@ -36,9 +38,19 @@ def work_dir() -> Path:
     return config_path().parent / "work"
 
 
+_code: str | None = None
+
+
 def versions() -> dict[str, Any]:
+    """What this helper runs: the job formats it can make, and a fingerprint of its code (the engine's, if it was
+    installed from the engine's package)."""
+    global _code
     from atlas import blockgen, blocks
-    return {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "python": platform.python_version()}
+    from helper.package import backend_root, code_version
+    if _code is None:
+        _code = code_version(backend_root())
+    return {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _code,
+            "python": platform.python_version()}
 
 
 def capabilities(workers: int) -> dict[str, Any]:
@@ -219,6 +231,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2),
                     help="jobs at once (default: all cores but two)")
     ap.add_argument("--once", action="store_true", help="do what there is, then stop")
+    ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     lower_priority()
@@ -236,6 +249,8 @@ def main(argv: list[str] | None = None) -> None:
         if os.name != "nt":
             cfg_file.chmod(0o600)
         log.info("Joined as %s; settings in %s", cfg["id"], cfg_file)
+    if a.join_only:
+        return
     if not cfg.get("key"):
         sys.exit("This machine hasn't joined yet: run once with --join CODE (from the Machines page)")
     h = Helper(client, cfg["key"], 0 if a.once else a.workers)

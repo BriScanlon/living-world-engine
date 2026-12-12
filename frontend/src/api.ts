@@ -26,14 +26,14 @@ export interface Machine {
   added_by: string | null;
   added_at: number | null;
   capabilities: { cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean } } & Record<string, any>;
-  version: { block?: number; frame?: number; python?: string };
+  version: { block?: number; frame?: number; code?: string; python?: string };
   jobs: { id: string; kind: string; started: number; slug?: string; block?: string }[];
 }
 
 export interface Machines {
   machines: Machine[];
   engine_url: string | null;
-  versions: { block: number; frame: number };
+  versions: { block: number; frame: number; code: string };
 }
 
 export interface Me {

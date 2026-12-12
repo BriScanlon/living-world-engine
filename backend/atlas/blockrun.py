@@ -245,7 +245,7 @@ def receive(folder: Path, block_id: str, tar_path: Path) -> None:
         if missing:
             raise ValueError(f"a helper's block lacks {', '.join(missing)}")
         if not (tmp / "tiles.pmtiles").exists():  # made without tippecanoe: the globe's tiles made here
-            from atlas.service import build_tiles
+            from atlas.vector_tiles import build_tiles
             meta["tiles"] = build_tiles(tmp, blockgen.TILE_LAYERS)
             (tmp / "meta.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
         shutil.rmtree(out, ignore_errors=True)

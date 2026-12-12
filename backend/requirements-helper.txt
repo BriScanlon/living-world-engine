@@ -1,0 +1,9 @@
+# A helper machine (epic #137) only builds world blocks: no database, web server or AI clients. Kept to what
+# backend/helper imports (tests/test_helpers.py checks it), so it installs on current Pythons too.
+pydantic>=2.7
+pydantic-settings>=2.3
+httpx>=0.27
+pillow>=10.3
+shapely>=2.0
+numpy>=1.26
+scipy>=1.11
