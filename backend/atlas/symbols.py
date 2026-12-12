@@ -290,9 +290,11 @@ def patchiness(px: np.ndarray, py: np.ndarray, cell_px: float, seed: int) -> np.
 
 
 def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Image, scale: float, seed: int,
-          budget: int = 80000, density: float = 1.0, origin: tuple[float, float] = (0.0, 0.0)) -> list[Symbol]:
+          budget: int = 80000, density: float = 1.0, origin: tuple[float, float] = (0.0, 0.0),
+          ids=None) -> list[Symbol]:
     """Symbols for relief cells ``cells`` (rows of x, y, h, b in pixels), ``cell_px`` apart, at ``scale`` x their base
-    size. A symbol is kept only where ``land`` is set and ``avoid`` (roads, rivers, towns) is not, at its foot and
+    size. ``ids``: each cell's own number, seeding its symbols (default: its index in ``cells``, which must then be
+    the whole layer in every tile). A symbol is kept only where ``land`` is set and ``avoid`` (roads, rivers, towns) is not, at its foot and
     beside it. Back to front (by y)."""
     W, H = land.size
     lp, ap = land.load(), avoid.load()
@@ -326,7 +328,7 @@ def place(cells: np.ndarray, cell_px: float, land: Image.Image, avoid: Image.Ima
     thin = min(1.0, budget / want) if want else 1.0
     out: list[Symbol] = []
     for i, x, y, h, kind, n in plan:
-        r = random.Random(seed * 1_000_003 + i * 31 + GLYPHS.index(kind))
+        r = random.Random(seed * 1_000_003 + (i if ids is None else int(ids[i])) * 31 + GLYPHS.index(kind))
         n *= thin * density * (2 * SPREAD) ** 2  # spots are scattered over a square; about one cell's worth stay
         n *= PATCHY_FILL.get(kind, 1.0)  # what the patches thin out, made up where they're thick
         count = int(n) + (1 if r.random() < n - int(n) else 0)

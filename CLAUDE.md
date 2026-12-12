@@ -236,6 +236,17 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `forget` on import. `/api/jobs` adds a `kind: "world"` entry per atlas of the open world (`_world_block_jobs`;
   JobTray shows no remove button for it). Tests use `workers=0`: spawned workers don't see monkeypatched settings
   (and on Windows a spawned pool needs a real `__main__` file, not stdin).
+  Phase 4 #132: `build_block` also writes `tiles.pmtiles` (`TILE_LAYERS`, `service.build_tiles(folder, layers)`;
+  `BLOCK_VERSION` 2; tests skip it in byte-identical checks). `blockrun.publish` tile-joins made blocks into
+  `outer/detail.pmtiles` + `outer/detail.json` (`v`, `blocks`, `tiles`, `mask` = their `keep_of` squares), at most
+  every `max(PUBLISH_EVERY_S, 3 x last join)` and at the end; `atlas_state.atlas.outer_detail` (`_outer_detail`).
+  Globe (`Atlas.tsx`, effect after the outer world's): `outer-detail-sea` over the coarse layers inside the mask,
+  `detail-*` layers, `party-fog-detail`, coarse towns filtered `!within mask`; reloads every 60 s while `building`.
+  Parchment: `blockrun.blocks_at(folder, rect)` -> made blocks, `cut`, `pending` (a tile touching an unmade land
+  block isn't `final`, so isn't cached); `draw_world(outer={"blocks", "cut"})` cuts the squares out of the coarse
+  shapes and keeps each world's terrain symbols to its side by where they stand. **Symbols are seeded by stable
+  cell ids** (`_relief_px(ids=True)`, `symbols.place(ids=)`; blocks `_block_key * 1e7 + index`): seeding by index
+  into a per-tile selection of cells (the coarse world did) gave seams. Parchment `VERSION` = `v15-b<BLOCK_VERSION>`.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

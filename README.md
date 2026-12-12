@@ -576,6 +576,12 @@ only what they know, on that branch and day.
   every world on disk and whenever the atlas is opened. Blocks already made are skipped and half-written ones cleared,
   so a restart carries on where it stopped. The job tray shows "Detailing the world map: N of M areas". A full planet
   is ~100 land blocks, about 25 minutes on four workers (6-core server). Setting `ATLAS_WORLD_BLOCKS` (on).
+  **The globe and the parchment draw the blocks as they land** (#132): each block carries its own vector tiles, joined
+  into `outer/detail.pmtiles` (with `outer/detail.json`: the built squares) a minute or so apart; the globe covers the
+  coarse world there and shows the blocks' land, rivers, roads, towns and villages at the zooms the region's own
+  appear (hidden behind the fog in the party view). Parchment tiles draw a built block's terrain, towns and villages
+  at the region's density; a tile touching a land block not built yet is drawn from the coarse world and not kept,
+  so it is drawn again once the block lands.
 * **Villages and hamlets** (#72, `backend/atlas/villages.py`): the small places between the towns, on the map only
   (they aren't graph documents, so forecasts don't know or pay for them). Made from the atlas layers (relief cells,
   towns, roads, rivers, coast), and not as a lattice: settlement comes in patches (busy vales, empty wilds, from

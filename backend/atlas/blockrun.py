@@ -13,18 +13,24 @@ whenever the atlas is opened (``start_all``, ``atlas.service.atlas_state``); ``s
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
 import shutil
+import subprocess
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
 from atlas import blockgen, blocks
 
 log = logging.getLogger(__name__)
+
+PUBLISH_EVERY_S = 60.0  # the globe's joined tiles are remade at most this often while blocks are landing
+DETAIL = "detail.json"  # in ``outer/``: the blocks on the globe ({"v", "blocks", "mask"}); tiles in detail.pmtiles
 
 _status: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
@@ -96,12 +102,20 @@ def build_all(folder: Path, slug: str, *, workers: int = 0, stop: threading.Even
     st = status if status is not None else {}
     st.update(total=len(order(fr)), done=len(order(fr)) - len(pending(folder, fr)))
     made: list[str] = []
+    t = time.monotonic()
+    publish(folder)  # blocks made before a restart, if they aren't on the globe yet
+    # [when last joined, how long it took]: no new blocks start while joining, so it waits 3x its own time at least
+    published = [time.monotonic(), time.monotonic() - t]
 
     def finished(bid: str) -> None:
         made.append(bid)
         st["done"] = st.get("done", 0) + 1
         if on_block:
             on_block(bid)
+        if time.monotonic() - published[0] >= max(PUBLISH_EVERY_S, 3 * published[1]):
+            t0 = time.monotonic()
+            publish(folder)
+            published[:] = [time.monotonic(), time.monotonic() - t0]
 
     if workers <= 0:
         for bid in todo:
@@ -109,6 +123,7 @@ def build_all(folder: Path, slug: str, *, workers: int = 0, stop: threading.Even
                 break
             blockgen.build_block(folder, slug, fr, bid)
             finished(bid)
+        publish(folder)
         return made
     import multiprocessing
     from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
@@ -127,6 +142,7 @@ def build_all(folder: Path, slug: str, *, workers: int = 0, stop: threading.Even
                 bid = flying.pop(fut)
                 fut.result()  # a block that failed stops the build (it is made again next time)
                 finished(bid)
+    publish(folder)
     return made
 
 
@@ -196,3 +212,129 @@ def forget(folder: Path) -> None:
     with _lock:
         for k in [k for k in _status if k.startswith(pre) and not _status[k]["running"]]:
             _status.pop(k)
+
+
+# --- what is made, for the globe and the parchment (#132) ----------------------------------------------------------
+
+def _shifted(bounds, rect) -> bool:
+    """Whether lon/lat ``bounds`` overlap ``rect``, the block's longitudes taken as they are or a turn either way (the
+    grid is centred on the region, so a block's may run past 180)."""
+    w, s, e, n = bounds
+    if n < rect[1] or s > rect[3]:
+        return False
+    return any(w + k <= rect[2] and e + k >= rect[0] for k in (-360.0, 0.0, 360.0))
+
+
+@lru_cache(maxsize=16)
+def _grid(path: str, stamp: int) -> tuple[list[tuple[str, tuple, int]], tuple | None] | None:
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    if d["meta"].get("version") != blocks.FRAME_VERSION:
+        return None
+    rf = d["meta"].get("region_frame")
+    return [(b["id"], tuple(b["bounds"]), b["land_cells"]) for b in d["blocks"]], (tuple(rf) if rf else None)
+
+
+def grid(folder: Path):
+    """The frame's blocks as [(id, bounds, land cells)] and the region's map frame, read once per frame version (no
+    arrays: tiles ask for this)."""
+    from atlas import outer
+    p = outer.outer_dir(folder) / "frame.json"
+    try:
+        return _grid(str(p), p.stat().st_mtime_ns)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def keep_of(bounds, region_frame):
+    """A block's square less the region's own map: where its detail stands in for the coarse world."""
+    from shapely.geometry import box
+    k = box(*bounds)
+    return k.difference(box(*region_frame)) if region_frame else k
+
+
+def blocks_at(folder: Path, rect: tuple[float, float, float, float]) -> dict[str, Any]:
+    """The blocks a drawing over the lon/lat ``rect`` touches: ``made`` [(folder, bounds, cell km)], ``cut`` (their
+    squares less the region's map, in lon/lat, shifted to the rect's longitudes; None if none) and ``pending``
+    (whether one holding land isn't made yet, while blocks are being made at all)."""
+    from config import get_settings
+    from shapely import affinity
+    from shapely.ops import unary_union
+    out: dict[str, Any] = {"made": [], "cut": None, "pending": False}
+    g = grid(folder)
+    if g is None:
+        return out
+    cuts = []
+    for bid, bounds, land in g[0]:
+        if land <= 0 or not _shifted(bounds, rect):
+            continue
+        if not blockgen.block_made(folder, bid):
+            out["pending"] = True
+            continue
+        out["made"].append((blockgen.blocks_dir(folder) / bid, bounds, blockgen.CELL_KM))
+        k = keep_of(bounds, g[1])
+        cuts += [affinity.translate(k, xoff=s) for s in (-360.0, 0.0, 360.0)]
+    if cuts:
+        out["cut"] = unary_union(cuts)
+    s = get_settings()
+    if not (s.atlas_world_blocks and s.atlas_outer_world):
+        out["pending"] = False  # not being made here: the coarse world is the final word
+    return out
+
+
+def _tile_join() -> str | None:
+    from config import get_settings
+    exe = shutil.which(get_settings().tippecanoe_bin)
+    if not exe:
+        return None
+    p = Path(exe)
+    join = p.with_name("tile-join" + p.suffix)
+    return str(join) if join.exists() else shutil.which("tile-join")
+
+
+def published(folder: Path) -> dict[str, Any] | None:
+    """What the globe shows of the blocks (``outer/detail.json``), if any."""
+    from atlas import outer
+    p = outer.outer_dir(folder) / DETAIL
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except ValueError:
+        return None
+
+
+def publish(folder: Path) -> bool:
+    """Join the made blocks' tiles into ``outer/detail.pmtiles`` and write ``detail.json`` (the blocks in it, their
+    squares less the region's map as ``mask``, a version ``v``). A no-op when nothing new has landed."""
+    from shapely.geometry import mapping
+    from shapely.ops import unary_union
+    from atlas import outer
+    g = grid(folder)
+    if g is None:
+        return False
+    made = [bid for bid, _, land in g[0] if land > 0 and blockgen.block_made(folder, bid)]
+    old = published(folder)
+    if not made or (old and old.get("blocks") == made):
+        return False
+    od = outer.outer_dir(folder)
+    tag = f"{os.getpid()}.{threading.get_ident()}"
+    tiles = [blockgen.blocks_dir(folder) / bid / "tiles.pmtiles" for bid in made]
+    tiles = [t for t in tiles if t.exists()]
+    has_tiles = False
+    join = _tile_join()
+    if join and tiles:
+        part = od / f"detail.{tag}.pmtiles"
+        try:
+            subprocess.run([join, "-o", str(part), "--force", "--no-tile-size-limit", "--quiet"] + [str(t) for t in tiles],
+                           check=True, capture_output=True, timeout=1800)
+            os.replace(part, od / "detail.pmtiles")
+            has_tiles = True
+        except (subprocess.SubprocessError, OSError) as e:
+            log.warning("Joining the world's block tiles failed: %s", getattr(e, "stderr", e))
+            part.unlink(missing_ok=True)
+    bounds = {bid: b for bid, b, _ in g[0]}
+    mask = unary_union([keep_of(bounds[bid], g[1]) for bid in made])
+    doc = {"v": str(int(time.time())), "blocks": made, "tiles": has_tiles,
+           "mask": mapping(mask.simplify(0.01))}
+    part = od / f"{DETAIL}.{tag}.part"
+    part.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+    os.replace(part, od / DETAIL)
+    return True

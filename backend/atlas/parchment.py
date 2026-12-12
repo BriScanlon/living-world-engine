@@ -48,7 +48,11 @@ TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the gl
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
 PLANS_FROM = 12  # a town with its plan on the globe (atlas/townmap.py) from this tile zoom: no woods on its streets,
 PLAN_CLEAR_M = 120  # nor this far round them, and no town symbol (the globe draws its plan from zoom 11)
-VERSION = "v14"  # bump when the drawing changes: older cached tiles are left behind
+# bump when the drawing changes: older cached tiles are left behind. The world's blocks' version is part of it (#132):
+# blocks made again by a newer generator draw differently
+VERSION = "v15"
+from atlas.blockgen import BLOCK_VERSION as _BLOCK_VERSION  # noqa: E402
+VERSION = f"{VERSION}-b{_BLOCK_VERSION}"
 
 
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
@@ -159,6 +163,11 @@ def _outer_burgs(folder: Path) -> list[dict[str, Any]]:
     return _features(folder, "burgs")
 
 
+def _block_villages(folder: Path) -> list[dict[str, Any]]:
+    from atlas.party_map import _features
+    return _features(folder, "villages")
+
+
 def cache_dir(slug: str) -> Path:
     return atlas_path(slug) / "parchment"
 
@@ -267,6 +276,23 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
         W = H = T + 2 * margin
         band = int(60 * SS)
         outer_burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _outer_burgs(ow["dir"])] if ow else []
+        bk = {"made": [], "cut": None, "pending": False}
+        if ow:  # the world's detailed blocks under this tile and its margin (#132), a cell or so beyond
+            from atlas import blockrun
+            (cx0, cy1), (cx1, cy0) = proj.inverse(0, 0), proj.inverse(W, H)
+            bk = blockrun.blocks_at(atlas_path(slug), (cx0 - 1, cy0 - 1, cx1 + 1, cy1 + 1))
+            final = final and not bk["pending"]  # a block still to come: shown from the coarse world, not kept
+        block_villages = []
+        if bk["made"]:
+            if bk["cut"] is not None and outer_burgs:
+                import shapely
+                inside = shapely.contains_xy(bk["cut"], [c[0] for c, _ in outer_burgs], [c[1] for c, _ in outer_burgs])
+                outer_burgs = [b for b, cut in zip(outer_burgs, inside) if not cut]
+            for d, _, _ in bk["made"]:
+                outer_burgs += [(f["geometry"]["coordinates"], f["properties"]) for f in _outer_burgs(d)]
+                if z >= VILLAGES_FROM:
+                    block_villages += [(f["geometry"]["coordinates"], f["properties"].get("kind"))
+                                       for f in _block_villages(d)]
         towns = [(c, p) for c, p in reg["burgs"] + outer_burgs if p.get("capital") or z >= TOWN_SYMBOLS_FROM]
         avoid, avoid_shapes = [], []
         if z >= PLANS_FROM:  # the globe draws these towns' own plans: clear ground for them, and no symbol
@@ -289,7 +315,7 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
                 marks.append((emblem, px_, py_, k, p.get("port")))
         dots = []
         if z >= VILLAGES_FROM:
-            for c, kind in reg["villages"]:
+            for c, kind in reg["villages"] + block_villages:
                 px_, py_ = proj(c[0], c[1])
                 if -band <= px_ - margin <= T + band and -band <= py_ - margin <= T + band:
                     if kind == "village":
@@ -306,7 +332,11 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
                              density=terrain_density(z),
                              outer={"dir": ow["dir"], "cell_km_deg": ow["cell_km"] / 111.32,
-                                    "cell_px": ow["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world)}
+                                    "cell_px": ow["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world),
+                                    "cut": bk["cut"],
+                                    "blocks": [{"dir": d, "cell_km_deg": ckm / 111.32,
+                                                "cell_px": ckm / (40075.016 * math.cos(math.radians(mid_lat))
+                                                                  / probe.world)} for d, _, ckm in bk["made"]]}
                              if ow else None)
         d = ImageDraw.Draw(img, "RGBA")
         for px_, py_, r in dots:

@@ -50,7 +50,7 @@ from atlas.blocks import LAND_H, Block, Frame
 
 log = logging.getLogger(__name__)
 
-BLOCK_VERSION = 1  # of what ``build_block`` writes: an older block is made again
+BLOCK_VERSION = 2  # of what ``build_block`` writes: an older block is made again
 CELL_KM = 20.0  # the region's cells (``wizard.builder.REGION_SIZES``: 18-24)
 MARGIN_KM = 300.0  # borrowed from the neighbours: a river's catchment, a town's road
 TOWN_SPACING_KM = 45.0  # as a region's (``sample_world.TOWN_SPACING_KM``)
@@ -453,6 +453,8 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
 
 
 LAYER_FILES = ("land", "biomes", "provinces", "rivers", "roads", "burgs", "relief", "waters", "villages")
+# On the globe (#132): each block's own vector tiles (``tiles.pmtiles``), joined into ``outer/detail.pmtiles``
+TILE_LAYERS = ("land", "biomes", "provinces", "rivers", "roads", "burgs", "villages")
 
 
 def keep_shape(fr: Frame, block: Block):
@@ -542,6 +544,10 @@ def build_block(folder: Path, slug: str, fr: Frame, block_id: str) -> dict[str, 
     land_cells = sum(1 for c in raw["pack"]["cells"] if c["h"] >= LAND_H)
     meta = {"version": BLOCK_VERSION, "block": block_id, "bounds": list(block.bounds), "cell_km": CELL_KM,
             "cells": len(raw["pack"]["cells"]), "land_cells": land_cells, "counts": counts}
+    from atlas.service import build_tiles
+    t3 = time.monotonic()
+    meta["tiles"] = build_tiles(tmp, TILE_LAYERS)  # False without tippecanoe: the parchment still draws the block
+    stats["tiles_s"] = round(time.monotonic() - t3, 1)
     (tmp / "meta.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
     shutil.rmtree(out, ignore_errors=True)
     tmp.replace(out)

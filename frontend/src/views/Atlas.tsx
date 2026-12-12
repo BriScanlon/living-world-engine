@@ -281,7 +281,8 @@ export default function Atlas({ branches, route }: {
         [`${location.origin}/api/atlas/parchment/${slug}/{z}/{x}/{y}.webp?style=${look === "ink" ? "ink" : "colour"}&v=${state?.atlas?.parchment ?? ""}`]);
     }
     map.setLayoutProperty("parchment", "visibility", parchment ? "visible" : "none");
-    for (const id of ["biomes", "outer-biomes", "rivers", "outer-rivers", "roads", "outer-roads", "sea-lanes"]) {  // drawn into the parchment instead
+    for (const id of ["biomes", "outer-biomes", "detail-biomes", "rivers", "outer-rivers", "detail-rivers", "roads",
+      "outer-roads", "detail-roads", "sea-lanes"]) {  // drawn into the parchment instead
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", parchment ? "none" : "visible");
     }
     if (map.getLayer("province-fill")) {  // realm colours: faint on parchment, fainter still in ink
@@ -300,11 +301,16 @@ export default function Atlas({ branches, route }: {
       map.setPaintProperty("places", "circle-opacity", shown);
       map.setPaintProperty("places", "circle-stroke-opacity", shown);
     }
-    if (map.getLayer("party-fog-outer")) {  // the rest of the world: unknown to the party, named only for the DM
-      map.setLayoutProperty("party-fog-outer", "visibility", view === "party" ? "visible" : "none");
-      for (const id of ["label-water-ocean", "label-outer-land", "label-outer-town", "outer-towns"]) {
-        map.setLayoutProperty(id, "visibility", view === "party" ? "none" : "visible");
-      }
+    for (const fog of ["party-fog-outer", "party-fog-detail"]) {  // the rest of the world: unknown to the party, named only for the DM
+      if (map.getLayer(fog)) map.setLayoutProperty(fog, "visibility", view === "party" ? "visible" : "none");
+    }
+    for (const id of ["label-water-ocean", "label-outer-land", "label-outer-town", "outer-towns", "detail-towns",
+      "detail-villages", "label-detail-town", "label-detail-village", "label-detail-hamlet"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", view === "party" ? "none" : "visible");
+    }
+    if (map.getLayer("detail-villages")) {  // on parchment the tiles draw them: the dots would double them
+      map.setPaintProperty("detail-villages", "circle-opacity", parchment ? 0 : 0.85);
+      map.setPaintProperty("detail-villages", "circle-stroke-opacity", parchment ? 0 : 0.85);
     }
     if (map.getLayer("villages")) {  // map only: the party's view shows what the party knows, and these aren't in it
       for (const id of ["villages", "label-village", "label-hamlet"]) {
@@ -632,6 +638,73 @@ export default function Atlas({ branches, route }: {
         "text-letter-spacing": 0.25, "text-max-width": 12, "symbol-sort-key": 24 },
       paint: { "text-color": "#f3ead2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2, "text-opacity": 0.85 } });
     setOuterAdded((n) => n + 1);  // the look and the view apply to the new layers
+  }, [ready, state, load]);
+
+  // ------------------------------------------------------------------ the world in detail, block by block (#132)
+  useEffect(() => {
+    const map = mapRef.current;
+    const a = state?.atlas;
+    const d = a?.outer_detail;
+    if (!map || !ready || !a || !d || !map.getSource("outer-base")) return;
+    const timer = d.building ? window.setTimeout(() => void load(), 60000) : undefined;  // more blocks on the way
+    if (d.mask) {
+      const mask = d.mask;
+      const src = map.getSource("outer-detail-mask") as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(mask as any);
+      else {
+        map.addSource("outer-detail-mask", { type: "geojson", data: mask as any });
+        // the coarse world is covered where the detail stands in for it: sea, then the blocks' own layers
+        map.addLayer({ id: "outer-detail-sea", type: "fill", source: "outer-detail-mask",
+          paint: { "fill-color": "#16324f" } }, "parchment");
+      }
+      const away = ["!", ["within", mask]];  // coarse towns where a block now has its own
+      map.setFilter("outer-towns", ["all", ["any", ["get", "capital"], [">=", ["zoom"], 6]], away] as any);
+      map.setFilter("label-outer-town", ["all", ["any", ["get", "capital"], [">=", ["zoom"], 6.5]], away] as any);
+    }
+    if (d.tiles && d.v) {
+      const url = `pmtiles://${location.origin}${api.atlasOuterFile(a.slug, "detail.pmtiles")}?v=${d.v}`;
+      const src = map.getSource("outer-detail") as maplibregl.VectorTileSource | undefined;
+      if (src) {
+        if ((src as any).url !== url) src.setUrl(url);
+      } else {
+        map.addSource("outer-detail", { type: "vector", url });
+        const o = (layer: string) => ({ source: "outer-detail", "source-layer": layer });
+        map.addLayer({ id: "detail-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, "parchment");
+        map.addLayer({ id: "detail-biomes", type: "fill", ...o("biomes"),
+          paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, "parchment");
+        map.addLayer({ id: "detail-rivers", type: "line", ...o("rivers"),
+          paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, "parchment");
+        map.addLayer({ id: "detail-roads", type: "line", ...o("roads"), minzoom: 3,
+          filter: ["!=", ["get", "group"], "searoutes"],
+          paint: { "line-color": ["match", ["get", "group"], "highways", "#7a2d1e", "trails", "#8a6a3f", "#6b4f2a"],
+            "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, "parchment");
+        map.addLayer({ id: "party-fog-detail", type: "fill", ...o("land"), layout: { visibility: "none" },
+          paint: { "fill-color": "#0b0f16", "fill-opacity": 0.9 } }, "places");
+        // towns and villages at the zooms the region's own appear
+        map.addLayer({ id: "detail-towns", type: "circle", ...o("burgs"), minzoom: 4,
+          filter: ["any", ["get", "capital"], [">=", ["zoom"], 6]],
+          paint: { "circle-radius": ["case", ["get", "capital"], 3.5, 2.2], "circle-color": "#d9d2bd",
+            "circle-stroke-color": "#0d0f12", "circle-stroke-width": 1, "circle-opacity": 0.8 } }, "places");
+        map.addLayer({ id: "detail-villages", type: "circle", ...o("villages"), minzoom: VILLAGE_DOTS_FROM,
+          paint: { "circle-radius": ["case", ["==", ["get", "kind"], "village"], 2.6, 1.8], "circle-color": "#cfc6ae",
+            "circle-stroke-color": "#0d0f12", "circle-stroke-width": 0.8, "circle-opacity": 0.85 } }, "places");
+        map.addLayer({ id: "label-detail-town", type: "symbol", ...o("burgs"), minzoom: 5,
+          filter: ["any", ["get", "capital"], [">=", ["zoom"], 6.5]],
+          layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "bottom",
+            "text-offset": [0, -0.5], "text-max-width": 9, "text-padding": 3, "symbol-sort-key": 7 },
+          paint: { "text-color": "#d6dbe2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2, "text-opacity": 0.85 } });
+        for (const [id, kind, minzoom, size] of [["label-detail-village", "village", VILLAGE_NAMES_FROM, 10.5],
+          ["label-detail-hamlet", "hamlet", HAMLET_NAMES_FROM, 9.5]] as const) {
+          map.addLayer({ id, type: "symbol", ...o("villages"), minzoom, filter: ["==", ["get", "kind"], kind],
+            layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": size,
+              "text-anchor": "bottom", "text-offset": [0, -0.45], "text-max-width": 9, "text-padding": 2,
+              "symbol-sort-key": kind === "village" ? 8 : 9 },
+            paint: { "text-color": "#d6dbe2", "text-halo-color": "#0b0f16", "text-halo-width": 1.2 } });
+        }
+        setOuterAdded((n) => n + 1);  // the look and the view apply to the new layers
+      }
+    }
+    return () => window.clearTimeout(timer);
   }, [ready, state, load]);
 
   // ------------------------------------------------------------------ live layers on every state change

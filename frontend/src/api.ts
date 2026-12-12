@@ -296,7 +296,9 @@ export interface HomebrewState {
 }
 
 export interface AtlasState {
-  atlas: { slug: string; name: string; bbox: number[]; centre: [number, number] | null; layers: string[]; has_tiles: boolean; parchment?: string; outer?: string | null } | null;
+  atlas: { slug: string; name: string; bbox: number[]; centre: [number, number] | null; layers: string[]; has_tiles: boolean; parchment?: string; outer?: string | null;
+    // the world's detailed blocks on the globe (#132): their joined tiles' version, and their squares (coarse hidden there)
+    outer_detail?: { v: string | null; tiles: boolean; mask: GeoJSON.Geometry | null; building: boolean } | null } | null;
   branch: string;
   compare: string | null;
   day: number;
