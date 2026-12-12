@@ -26,10 +26,17 @@ def active_at(doc: dict[str, Any], day: int | None) -> bool:
     return True
 
 
+def _tidy(d: dict[str, Any]) -> dict[str, Any]:
+    """A document as the code compares it: a place's type in lower case (notes may have stored "City", and every
+    check of a settlement's kind is against "city"); a copy, so the store's own documents aren't changed."""
+    t = d.get("location_type")
+    return {**d, "location_type": t.strip().lower()} if isinstance(t, str) and t != t.strip().lower() else d
+
+
 class WorldView:
     def __init__(self, docs: Iterable[dict[str, Any]], day: int | None = None) -> None:
         self.day = day
-        self.all: dict[str, dict[str, Any]] = {d["@id"]: d for d in docs}
+        self.all: dict[str, dict[str, Any]] = {d["@id"]: _tidy(d) for d in docs}
         self.docs: dict[str, dict[str, Any]] = {
             i: d for i, d in self.all.items()
             if d["@type"] in ("ForecastRun", "Alias") or active_at(d, day)
