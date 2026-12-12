@@ -207,6 +207,14 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `outer-labels` (`label-water-ocean`, `label-outer-land`). Generator speed-ups for planet sizes: numpy in
   `routes.plan` (joining a landmass's networks), `polities.build` (town spacing) and `_balanced_seeds`. Parchment
   `VERSION` v12.
+- **The world in blocks** (epic #128; phase 1 #129, `atlas/blocks.py`): the planet detailed at the region's ~20 km
+  cells in `BLOCK_KM` (2000) blocks, because `AzgaarWorld.layers` on a whole planet is ~quadratic (shapely ops against
+  planet-wide shapes: 219 s at 100 km cells, 1,544 s at 60 km). `ensure_frame(folder, slug)` reruns
+  `outer.generate_world` (same seed, same planet as `outer/`, ~15 s) and saves `outer/frame.npz` (per-cell `ARRAYS`)
+  + `frame.json` (big rivers, `TRUNK` routes, states, capitals, blocks; `FRAME_VERSION`); `outer.build`/`import_world`
+  removing `outer/` drop it too. Grid: `block_grid(centre_lon)` equal-area rows of `BLOCK_KM` over +-`LAT_MAX`, ids
+  `"<col>_<row>"`, `block_index` vectorised; `Block.kind` land | sea | region (touches the region's map frame; it may
+  still hold land outside it, `land_cells`, which blocks must detail).
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
