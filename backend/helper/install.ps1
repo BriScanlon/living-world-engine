@@ -93,16 +93,17 @@ try {
     try { & $venv -m helper --engine $Engine --join $Join --name $Name --join-only; Check "Joining" } finally { Pop-Location }
   }
 
-  Say "Access: the helper (LocalService) reads the code and keeps its settings; only it and administrators see its key"
+  Say "Access: the helper (LocalService) updates its own code and keeps its settings; only it and administrators see its key"
   # On the folders only (what's inside inherits): /T would put (OI)(CI) entries on files, which can't hold them,
   # and with /inheritance:r leave the files with no entries at all (no one could read the key)
-  icacls $Prefix /grant "${LocalService}:(OI)(CI)RX" /Q | Out-Null; Check "Setting access to the code"
+  # modify: helper.launch swaps in the engine's newer code itself (#144)
+  icacls $Prefix /grant "${LocalService}:(OI)(CI)M" /Q | Out-Null; Check "Setting access to the code"
   icacls $Data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "${LocalService}:(OI)(CI)M" /Q | Out-Null
   Check "Setting access to the settings"
   icacls (Join-Path $Data "*") /reset /T /Q | Out-Null
   Check "Setting access to the settings"
 
-  $argList = "-m helper --log `"$(Join-Path $Logs 'helper.log')`""
+  $argList = "-m helper.launch --log `"$(Join-Path $Logs 'helper.log')`""
   if ($Workers -gt 0) { $argList += " --workers $Workers" }
   if ($NoTask) {
     Say "Installed. Start it with:"

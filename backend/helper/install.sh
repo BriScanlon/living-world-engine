@@ -83,7 +83,8 @@ if [ -n "$JOIN" ]; then
     "$PREFIX/venv/bin/python" -m helper --engine "$ENGINE" --join "$JOIN" --name "$NAME" --join-only)
 fi
 
-RUN="$PREFIX/venv/bin/python -m helper${WORKERS:+ --workers $WORKERS}"
+# helper.launch runs the helper and updates it to the engine's code when that changes (#144)
+RUN="$PREFIX/venv/bin/python -m helper.launch${WORKERS:+ --workers $WORKERS}"
 if [ "$SERVICE" = 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   say "The lwe-helper service"
   cat > /etc/systemd/system/lwe-helper.service <<EOF

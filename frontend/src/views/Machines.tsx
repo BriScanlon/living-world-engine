@@ -108,8 +108,14 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKe
           <span className="font-medium text-ink-100">{m.name}</span>
           {!m.enabled ? <Badge>switched off</Badge> : m.online ? <Badge tone="green">online</Badge>
             : <Badge tone="red">offline · {ago(m.last_seen)}</Badge>}
-          {behind && <Badge tone="ember" title="It runs older code: it's given no work until it's updated">needs update</Badge>}
-          {older && <Badge tone="slate" title="Its code differs from the server's, but it can still do the work: run the installer again to update it">older code</Badge>}
+          {m.version.updating && m.online ? <Badge tone="ember" title="It's fetching the server's code and will start again">updating…</Badge>
+            : (behind || older) && m.version.updates && !m.version.update_error
+              ? <Badge tone="slate" title="It updates itself to the server's code once its current work is done">update pending</Badge>
+              : <>
+                  {behind && <Badge tone="ember" title="It runs older code: it's given no work until it's updated (run its installer again)">needs update</Badge>}
+                  {older && <Badge tone="slate" title="Its code differs from the server's, but it can still do the work: run the installer again to update it">older code</Badge>}
+                </>}
+          {m.version.update_error && <Badge tone="red" title={m.version.update_error}>update failed</Badge>}
         </div>
         <div className="text-xs text-ink-400">
           {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}

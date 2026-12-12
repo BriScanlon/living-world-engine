@@ -295,6 +295,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   used by `flows.comfy_image`/`comfy_loop` and per picture in `studio/packs.paint`. Battle maps: the VTT adds `comfy` to
   the worker request and `battlemap/comfy_pick.pick` chooses (with no pool the old `paint.reachable(COMFY_URL)` check).
   `/api/machines` deep-copies capabilities before annotating them (they are the stored reports the pools read).
+  Self-update (#144): the installers' services run `python -m helper.launch` (stdlib only; `layout()` = `<prefix>/app`
+  beside `<prefix>/venv`, else it just runs the helper). It `chdir`s to the prefix and runs `python -m helper` as a child
+  (`PYTHONPATH=app`, `LWE_HELPER_LAUNCHER=1`, `LWE_HELPER_UPDATE_ERROR`): on exit `UPDATE` (75) it downloads the
+  package into `app.new`, pip only if `requirements-helper.txt` changed, renames `app` -> `app.old` -> gone; a failure
+  writes `update-error.json` (the helper reports it and waits `UPDATE_RETRY_S`). The lease route sends
+  `X-LWE-Code-Version`; `Helper.wants_update()` (launched, other code, no fresh error) sets `stop` so jobs in hand
+  finish, then `say_updating` and exit 75. Windows grants LocalService modify on the prefix for this.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
