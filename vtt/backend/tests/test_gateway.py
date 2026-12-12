@@ -109,3 +109,17 @@ def test_the_table_screen_shows_only_the_table(gw):
     new = httpx.post(gw["dm"] + "/gateway/screen/rotate", headers=alice).json()["url"]
     assert new.rsplit("/", 1)[1] != key
     assert httpx.get(gw["screen"] + "/table", cookies={"lwe_screen": key}).status_code == 403
+
+
+def test_the_engine_sets_one_comfyui_pool_for_every_table(gw):
+    """#143: only the engine's key sets it; each DM's table process reads the same list."""
+    alice = {"X-LWE-Proxy-Key": SECRET, "X-authentik-username": "alice"}
+    bob = {"X-LWE-Proxy-Key": SECRET, "X-authentik-username": "bob"}
+    pool = {"servers": [{"url": "http://10.0.0.7:8188", "name": "gpu-box", "models": {"checkpoints": ["a.safetensors"]}},
+                        {"url": "file:///etc/passwd", "name": "nope"}]}
+    assert httpx.put(gw["dm"] + "/api/comfy-pool", headers=alice, json=pool).status_code == 403
+    r = httpx.put(gw["dm"] + "/api/comfy-pool", headers={"X-LWE-Engine-Key": ENGINE}, json=pool)
+    assert r.status_code == 200 and r.json() == {"servers": 1}
+    for who in (alice, bob):
+        got = httpx.get(gw["dm"] + "/api/comfy-pool", headers=who, timeout=90).json()["servers"]
+        assert [s["name"] for s in got] == ["gpu-box"]

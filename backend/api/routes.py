@@ -1,6 +1,7 @@
 """HTTP API for the DM dashboard."""
 from __future__ import annotations
 
+import copy
 import re
 
 import asyncio
@@ -1469,10 +1470,17 @@ def list_machines() -> dict[str, Any]:
     s = get_settings()
     machines = agents.machines()
     for m in machines:  # #142: is its Ollama any use to the engine?
+        m["capabilities"] = copy.deepcopy(m["capabilities"])  # it's the stored report: the pools read it too
         o = m["capabilities"].get("ollama")
         if isinstance(o, dict) and o.get("url"):
             o["serves"] = pool.serves(o.get("models") or [], s.llm_model)
             o["reachable"] = m["online"] and pool.healthy(o["url"])
+        c = m["capabilities"].get("comfyui")  # #143
+        if isinstance(c, dict) and c.get("url"):
+            from vtt_link import comfy_pool
+            c["reachable"] = m["online"] and comfy_pool.healthy(c["url"])
+            c["shared"] = c["reachable"] and m["enabled"] and s.comfy_pool and bool(s.vtt_url)
+            c["models"] = {k: len(v) for k, v in (c.get("models") or {}).items()} if c.get("models") else None
     return {"machines": machines, "engine_url": s.agent_public_url or None,
             "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]},
             "llm": {"model": s.llm_model, "mock": s.mock_llm, "pool": s.llm_pool, "servers": pool.status()}}

@@ -42,7 +42,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import condition, paint, prep
+from . import comfy_pick, condition, paint, prep
 from .furnish import furnish, labels
 from .grade import grade
 
@@ -76,6 +76,7 @@ class JobRequest(BaseModel):
     subtitle: str | None = Field(default=None, max_length=120)
     mode: str = Field(default="day", pattern="^(day|evening)$")
     paint: bool = True
+    comfy: list[dict[str, Any]] = Field(default_factory=list, max_length=32)  # helper machines' ComfyUI (#143)
     labels: bool = True                        # a name tag on each smithy, inn, temple...
     seed: int = 5
     # one tile of a map made over time: ``margin`` squares rendered round it and painted to match ``context``, the
@@ -233,10 +234,15 @@ def finish_job(jid: str, rendered: dict[str, Any]) -> None:
     window, graded = rendered["window"], rendered["graded"]
     final = graded
     painted = False
-    if req.paint and paint.reachable(COMFY_URL):
+    comfy = None
+    if req.paint and req.comfy:  # helper machines' ComfyUI too: the least busy that has the painter's models
+        comfy = comfy_pick.pick(COMFY_URL, req.comfy, paint.graph("x", 0, 0.5, 0.5, 0.5, 8, 8))
+    elif req.paint and paint.reachable(COMFY_URL):
+        comfy = COMFY_URL
+    if comfy:
         _set(jid, stage="paint", progress=0.3)
         out = d / "painted.png"
-        paint.paint(str(graded), str(out), window=str(d / "window.json"), comfy_url=COMFY_URL,
+        paint.paint(str(graded), str(out), window=str(d / "window.json"), comfy_url=comfy,
                     progress=lambda done, total: _set(jid, progress=round(0.3 + 0.65 * done / total, 3)),
                     context=_context(req.context, graded, d) if req.context else None)
         final, painted = out, True

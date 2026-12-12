@@ -112,7 +112,8 @@ class Tables:
             if t.running:
                 return t
             t.data_dir.mkdir(parents=True, exist_ok=True)
-            env = {**os.environ, "DATA_DIR": str(t.data_dir), "WATCH_INBOX": os.environ.get("TABLE_WATCH_INBOX", "false")}
+            env = {**os.environ, "DATA_DIR": str(t.data_dir), "WATCH_INBOX": os.environ.get("TABLE_WATCH_INBOX", "false"),
+                   "COMFY_POOL_FILE": str(DATA_DIR / "comfy_pool.json")}  # one pool for every table (#143)
             log.info("Starting the VTT for %s on :%s (%s)", name, t.port, t.data_dir)
             t.proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(t.port),

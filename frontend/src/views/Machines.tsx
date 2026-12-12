@@ -37,7 +37,7 @@ export default function Machines({ me }: { me: Me | null }) {
   return (
     <div className="space-y-4">
       <Card title="Helper machines"
-        subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama for the engine's model calls."
+        subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama (the engine's model calls) and ComfyUI (the table's paintings)."
         actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}>✦ Add a machine</Button>}>
         <ErrorBox error={error} />
         {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
@@ -79,6 +79,20 @@ function OllamaLine({ o, model, mock }: { o: NonNullable<Machine["capabilities"]
   );
 }
 
+function ComfyLine({ c }: { c: NonNullable<Machine["capabilities"]["comfyui"]> }) {
+  const why = !c.reachable ? "the server can't reach it: start ComfyUI with --listen on that machine"
+    : !c.shared ? "not sent to the table (no VTT linked, or COMFY_POOL=false)"
+    : "paints maps, portraits and studio packs when it's the least busy with the models a job needs";
+  const ckpts = c.models?.checkpoints;
+  return (
+    <div className="text-xs text-ink-400">
+      <span className={c.shared ? "text-emerald-300" : "text-ember-300"}>ComfyUI</span>
+      {c.gpu ? ` · ${c.gpu}${c.vram_gb ? ` (${c.vram_gb} GB)` : ""}` : ""}
+      {ckpts !== undefined ? ` · ${ckpts} checkpoint${ckpts === 1 ? "" : "s"}` : ""} · {why}
+    </div>
+  );
+}
+
 function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKeep }: {
   m: Machine; versions: MachineList["versions"]; llm: MachineList["llm"]; busy: boolean; removing: boolean;
   onSwitch: () => void; onRemove: () => void; onKeep: () => void;
@@ -102,6 +116,7 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKe
           {m.added_by ? ` · added by ${m.added_by}` : ""}
         </div>
         {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} />}
+        {m.capabilities.comfyui && <ComfyLine c={m.capabilities.comfyui} />}
         {m.jobs.length > 0 && (
           <div className="text-xs text-ink-300">
             Building {m.jobs.map((j) => j.block ? `${j.slug} area ${j.block}` : j.kind).join(", ")}

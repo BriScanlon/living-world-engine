@@ -28,6 +28,7 @@ export interface Machine {
   capabilities: {
     cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean };
     ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean };
+    comfyui?: { url: string; gpu: string; vram_gb: number; models: Record<string, number> | null; reachable?: boolean; shared?: boolean };
   } & Record<string, any>;
   version: { block?: number; frame?: number; code?: string; python?: string };
   jobs: { id: string; kind: string; started: number; slug?: string; block?: string }[];

@@ -286,6 +286,15 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   busy under `LLM_CONCURRENCY`, ties to the base), `pool.failed` rests it `COOLDOWN_S`; `self.client` stays the base's
   client (tests fake it), helpers get `_helpers[url]`. Thread pools in `simulation/engine.py` and the wizard's prose
   use `pool.parallelism()` = `LLM_CONCURRENCY` x servers.
+  ComfyUI pool (#143): helpers add `capabilities.comfyui` = `{url, gpu, vram_gb, models: {folder: [files]} | None}`
+  (`helper.run.comfyui`; `--no-comfyui`). `vtt_link/comfy_pool.py`: a thread (`start`, from `main._world_blocks`)
+  pushes reachable ones (`GET /system_stats` from the engine) to the VTT's `PUT /api/comfy-pool` when the list changes
+  (and every `REFRESH_S`); the gateway answers that route itself (engine key only) and writes `DATA_DIR/comfy_pool.json`,
+  which every table process reads (`COMFY_POOL_FILE`). VTT `app/pipeline/comfy_pool.pick(base, graph)`: `needs(graph)`
+  (model inputs -> folders), `fits`, shortest ComfyUI `/queue`, the configured URL on a tie or when nothing answers;
+  used by `flows.comfy_image`/`comfy_loop` and per picture in `studio/packs.paint`. Battle maps: the VTT adds `comfy` to
+  the worker request and `battlemap/comfy_pick.pick` chooses (with no pool the old `paint.reachable(COMFY_URL)` check).
+  `/api/machines` deep-copies capabilities before annotating them (they are the stored reports the pools read).
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;

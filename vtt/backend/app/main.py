@@ -390,6 +390,19 @@ class BattlemapRequest(BaseModel):
     push: bool = False
 
 
+@app.put("/api/comfy-pool")
+async def put_comfy_pool(body: dict) -> dict:
+    """The engine's list of helper machines' ComfyUI (#143); in multi-user mode the gateway takes this instead."""
+    from .pipeline import comfy_pool
+    return {"servers": comfy_pool.save(body.get("servers") or [])}
+
+
+@app.get("/api/comfy-pool")
+async def get_comfy_pool() -> dict:
+    from .pipeline import comfy_pool
+    return {"servers": comfy_pool.servers()}
+
+
 @app.get("/api/battlemaps/health")
 async def battlemap_health() -> dict:
     """Is the battle-map worker there (and its Blender, textures and ComfyUI)?"""
