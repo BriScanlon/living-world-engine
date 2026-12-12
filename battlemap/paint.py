@@ -59,10 +59,8 @@ NEGATIVE = ("photo, photograph, 3d render, cgi, blurry, isometric, perspective, 
 
 
 def graph(image_name: str, seed: int, denoise: float, cn: float, lora: float, w: int, h: int, negative: str = NEGATIVE,
-          positive: str = POSITIVE, mask_name: str | None = None) -> dict:
-    """The painter's ComfyUI graph for one tile. ``mask_name``: an uploaded mask (white where the tile is ours to
-    paint, black where the neighbours' paint is held), so what is painted round their paint grows out of it."""
-    g = {
+          positive: str = POSITIVE) -> dict:
+    return {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "DreamShaperXL_Lightning.safetensors"}},
         "2": {"class_type": "LoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1],
                                                      "lora_name": "dnd_battlemap_sdxl.safetensors",
@@ -84,29 +82,16 @@ def graph(image_name: str, seed: int, denoise: float, cn: float, lora: float, w:
         "11": {"class_type": "VAEDecode", "inputs": {"samples": ["10", 0], "vae": ["6", 0]}},
         "12": {"class_type": "SaveImage", "inputs": {"images": ["11", 0], "filename_prefix": "bm_paint"}},
     }
-    if mask_name:  # the sampler only denoises where the mask is white; the rest is held to the tile's own latent
-        g["13"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_name, "channel": "red"}}
-        g["14"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["7", 0], "mask": ["13", 0]}}
-        g["10"]["inputs"]["latent_image"] = ["14", 0]
-    return g
 
 
-def _upload(cli: httpx.Client, im: Image.Image) -> str:
+def paint_tile(cli: httpx.Client, tile: Image.Image, seed: int, a) -> Image.Image:
     buf = io.BytesIO()
-    im.save(buf, "PNG")
+    tile.save(buf, "PNG")
     name = f"bm_{uuid.uuid4().hex}.png"
     cli.post(f"{COMFY}/upload/image", files={"image": (name, buf.getvalue(), "image/png")},
              data={"overwrite": "true"}).raise_for_status()
-    return name
-
-
-def paint_tile(cli: httpx.Client, tile: Image.Image, seed: int, a, free: np.ndarray | None = None) -> Image.Image:
-    """One tile painted. ``free`` (0..1, the tile's size): where it is ours to paint; None: all of it."""
-    name = _upload(cli, tile)
-    mask = _upload(cli, Image.fromarray((np.clip(free, 0, 1) * 255).astype(np.uint8)).convert("RGB")) \
-        if free is not None else None
     pid = cli.post(f"{COMFY}/prompt", json={"prompt": graph(name, seed, a.denoise, a.cn, a.lora, *tile.size, positive=getattr(a, "prompt", POSITIVE),
-                                                      negative=getattr(a, "negative", NEGATIVE), mask_name=mask)}
+                                                      negative=getattr(a, "negative", NEGATIVE))}
                    ).json()["prompt_id"]
     while True:
         time.sleep(1.0)
@@ -268,16 +253,6 @@ def run(a) -> None:
     if a.crop:
         x, y, w, h = map(int, a.crop.split(","))
         im = im.crop((x, y, x + w, y + h))
-    ctx = getattr(a, "context", None)
-    if ctx is not None:  # start from the neighbours' paint where there is some, so ours carries on from it
-        K, M = ctx
-        im = Image.fromarray(np.clip(np.asarray(im).astype(float) * (1 - M[..., None]) + K * M[..., None], 0, 255)
-                             .astype(np.uint8))
-    hold = None
-    if ctx is not None:  # how much of the neighbours' paint is kept where: held while painting, and laid back after
-        hold = keep(ctx[1], ramp=int(getattr(a, "ramp", 105)))
-        if a.window:
-            hold = by_house(hold, ctx[1], json.loads(Path(a.window).read_text()))
     W, H = im.size
     T, ov = min(a.tile, W, H), a.overlap
     step = T - ov
@@ -287,7 +262,7 @@ def run(a) -> None:
         xs.append(W - T)
     if ys[-1] + T < H:
         ys.append(H - T)
-    out = paint_all(im, xs, ys, T, ov, a, a.denoise, a.cn, hold)
+    out = paint_all(im, xs, ys, T, ov, a, a.denoise, a.cn)
     if a.water_denoise:
         src = np.asarray(im).astype(float)
         r, g, b = src[..., 0], src[..., 1], src[..., 2]
@@ -296,23 +271,97 @@ def run(a) -> None:
         mask = np.asarray(Image.fromarray(water).filter(ImageFilter.MinFilter(15)).filter(ImageFilter.GaussianBlur(6))).astype(float)[..., None] / 255
         if mask.mean() >= 0.01:  # water worth a second pass
             gentle = paint_all(im, xs, ys, T, ov, argparse.Namespace(**{**vars(a), "prompt": WATER}), a.water_denoise,
-                               0.6, hold)
+                               0.6)
             out = out * (1 - mask) + gentle * mask
-    if ctx is not None:  # the neighbours' own paint where they have it, fading into ours: no seam
-        F = hold[..., None]
-        out = out * (1 - F) + ctx[0] * F
+    ctx = getattr(a, "context", None)
+    if ctx is not None:
+        out = join_neighbours(out, ctx, a)
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(a.out)
     print("painted", a.out)
 
 
-HELD = 0.98  # a tile held this much everywhere is the neighbours' paint already: not painted at all
-FREE = 0.02  # a tile held less than this anywhere is painted freely (no mask)
+def join_neighbours(out: np.ndarray, ctx, a) -> np.ndarray:
+    """Our paint joined to the neighbours' where they have painted (``ctx`` = their pixels and where they have
+    some). Theirs is kept well inside; across the ``RAMP`` band the two are joined band by band (``blend``): colour
+    and tone fade over the whole band, fine detail switches along one wavy line through it, so palettes meet gently
+    and the grass stays sharp. Ours is painted from the render alone. Earlier ways each showed: their paint laid into
+    the render before painting left an edge the painter drew as a path; fading one painting into the other left a
+    hazy strip; painting that strip again kept the haze, or lined the join with stones."""
+    K, M = ctx
+    hold = keep(M, ramp=int(getattr(a, "ramp", RAMP)))
+    if a.window:
+        hold = by_house(hold, M, json.loads(Path(a.window).read_text()))
+    if not hold.any():
+        return out
+    theirs = K * M[..., None] + out * (1 - M[..., None])  # past their edge, ours: no black for the blur to pull in
+    h, w = hold.shape
+    wobble = (_noise(h, w, WOBBLE_PX, getattr(a, "seed", 0)) - 0.5) * WOBBLE
+    line = np.where(hold >= 0.98, 1.0, np.where(hold <= 0.02, 0.0, (hold + wobble > 0.5).astype(float)))
+    return blend(out, theirs, line, coarse=hold)
 
 
-def paint_all(im, xs, ys, T, ov, a, denoise, cn, hold=None):
-    """Every tile painted at one strength, blended with feathered overlaps. ``hold`` (0..1, the picture's size): the
-    neighbours' paint kept there; a tile that has some is painted round it (a noise mask), so ours carries on from
-    theirs instead of meeting it at a seam."""
+def _noise(h: int, w: int, cell: int, seed: int) -> np.ndarray:
+    """Smooth value noise in 0..1 with features about ``cell`` pixels across."""
+    rng = np.random.default_rng(seed + 7919)
+    small = rng.random((max(2, h // cell + 2), max(2, w // cell + 2)))
+    im = Image.fromarray((small * 255).astype(np.uint8)).resize(((w // cell + 2) * cell, (h // cell + 2) * cell),
+                                                                Image.BICUBIC)
+    return np.asarray(im).astype(float)[:h, :w] / 255
+
+
+def _down(x: np.ndarray) -> np.ndarray:
+    """Half size, after the pyramid's 5-tap binomial blur."""
+    return _blur(x)[::2, ::2]
+
+
+def _blur(x: np.ndarray) -> np.ndarray:
+    k = np.array([1, 4, 6, 4, 1], np.float32) / 16
+    for axis in (0, 1):
+        pad = [(2, 2) if i == axis else (0, 0) for i in range(x.ndim)]
+        p = np.pad(x, pad, mode="edge")
+        n = x.shape[axis]
+        x = sum(k[i] * np.take(p, range(i, i + n), axis=axis) for i in range(5))
+    return x
+
+
+def _resize(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    chans = [x] if x.ndim == 2 else [x[..., c] for c in range(x.shape[2])]
+    outs = [np.asarray(Image.fromarray(c.astype(np.float32), mode="F").resize(size, Image.BILINEAR)) for c in chans]
+    return outs[0] if x.ndim == 2 else np.stack(outs, -1)
+
+
+def blend(ours: np.ndarray, theirs: np.ndarray, line: np.ndarray, coarse: np.ndarray, levels: int = 6) -> np.ndarray:
+    """``ours`` and ``theirs`` (HxWx3) joined band by band (a Laplacian pyramid): fine detail switches along ``line``
+    (1 = theirs) with the mask blurred to each level's scale, so it is sharp but not cut; the coarsest level (colour
+    and tone) follows ``coarse``, a wide fade."""
+    def pyramid(x):
+        g = [x]
+        for _ in range(levels):
+            g.append(_down(g[-1]))
+        lap = [g[i] - _resize(g[i + 1], (g[i].shape[1], g[i].shape[0])) for i in range(levels)]
+        return lap + [g[-1]]
+    A, Bp = pyramid(ours.astype(np.float32)), pyramid(theirs.astype(np.float32))
+    m = [line.astype(np.float32)]
+    for _ in range(levels):
+        m.append(_down(m[-1]))
+    cs = coarse.astype(np.float32)
+    for _ in range(levels):
+        cs = _down(cs)
+    m[-1] = cs
+    res = A[-1] * (1 - m[-1][..., None]) + Bp[-1] * m[-1][..., None]
+    for i in range(levels - 1, -1, -1):
+        res = _resize(res, (A[i].shape[1], A[i].shape[0]))
+        res = res + A[i] * (1 - m[i][..., None]) + Bp[i] * m[i][..., None]
+    return res
+
+
+RAMP = 210  # px (three squares): how wide the band where the neighbours' paint and ours are joined
+WOBBLE = 0.8  # how far the join line wanders across that band (in its 0..1 fade), so it is never a straight line
+WOBBLE_PX = 90  # and over what distance
+
+
+def paint_all(im, xs, ys, T, ov, a, denoise, cn):
+    """Every tile painted at one strength, blended with feathered overlaps."""
     W, H = im.size
     a = argparse.Namespace(**{**vars(a), "denoise": denoise, "cn": cn})
     acc = np.zeros((H, W, 3))
@@ -322,12 +371,7 @@ def paint_all(im, xs, ys, T, ov, a, denoise, cn, hold=None):
         for j, y in enumerate(ys):
             for i, x in enumerate(xs):
                 tile = im.crop((x, y, x + T, y + T))
-                h = hold[y:y + T, x:x + T] if hold is not None else None
-                if h is not None and h.min() >= HELD:
-                    p = np.asarray(tile).astype(float)  # all theirs
-                else:
-                    free = None if h is None or h.max() < FREE else 1 - h
-                    p = np.asarray(paint_tile(cli, tile, a.seed + j * 97 + i, a, free)).astype(float)
+                p = np.asarray(paint_tile(cli, tile, a.seed + j * 97 + i, a)).astype(float)
                 f = feather(T, T, ov)
                 acc[y:y + T, x:x + T] += p * f
                 wts[y:y + T, x:x + T] += f
