@@ -148,7 +148,7 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
                         Open
                       </Button>
                     ) : null}
-                    {j.status !== "running" && j.kind !== "forecast" && (
+                    {j.status !== "running" && j.kind !== "forecast" && j.kind !== "world" && (
                       <button type="button" aria-label={`Remove ${j.title} from the list`} title="Remove from the list"
                         className="rounded px-1 text-ink-500 hover:text-ink-100" onClick={() => dismiss(j)}>✕</button>
                     )}

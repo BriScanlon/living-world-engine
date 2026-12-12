@@ -963,8 +963,33 @@ def list_jobs() -> dict[str, Any]:
                     "message": r.error if status == "failed" else (f"{len(steps)} steps done" if steps else None),
                     "progress": None, "error": r.error, "resumable": r.resumable,
                     "started_at": r.created_at, "finished_at": r.updated_at if status != "running" else None})
+    out += _world_block_jobs(now)
     out.sort(key=lambda j: -(j.get("started_at") or 0))
     return {"jobs": out}
+
+
+def _world_block_jobs(now: float) -> list[dict[str, Any]]:
+    """This world's map being detailed block by block (#128): while it runs, and for a day after it ends."""
+    try:
+        from atlas import blockrun
+        from atlas.service import atlas_path
+        atlases = _store().all_documents("main", doc_type="WorldAtlas")
+    except Exception:  # noqa: BLE001 - only the tray
+        return []
+    out = []
+    for a in atlases:
+        slug = a.get("uid") or a["@id"].split("/", 1)[1]
+        st = blockrun.status(atlas_path(slug))
+        if not st or (not st["running"] and now - (st["finished_at"] or now) > FORECAST_RECENT_S):
+            continue
+        status = "running" if st["running"] else "failed" if st["failed"] else "done"
+        total = st["total"] or 0
+        out.append({"id": f"world-{slug}", "kind": "world", "title": "Detailing the world map", "place": None,
+                    "branch": "main", "campaign": None, "ref": slug, "status": status,
+                    "message": f"{st['done']} of {total} areas" if total else "Starting…",
+                    "progress": (st["done"] / total) if total else None, "error": st["failed"],
+                    "started_at": st["started_at"], "finished_at": st["finished_at"]})
+    return out
 
 
 @router.delete("/jobs/{job_id}")

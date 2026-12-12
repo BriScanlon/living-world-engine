@@ -354,6 +354,8 @@ def ensure(folder: Path, slug: str, *, wait: bool = True) -> dict[str, Any] | No
             def run() -> None:
                 try:
                     ensure(folder, slug, wait=True)
+                    from atlas import blockrun
+                    blockrun.start(folder, slug)  # then its detail, block by block (#128)
                 except Exception:  # noqa: BLE001 - the atlas works without it
                     log.exception("Making the world round %s failed", slug)
 

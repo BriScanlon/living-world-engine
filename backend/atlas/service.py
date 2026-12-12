@@ -58,6 +58,8 @@ def import_world(store: GraphStore, path: str | Path, *, branch: str = "main", s
     folder.mkdir(parents=True, exist_ok=True)
     from atlas import parchment
     parchment.forget_warm(world.slug)
+    from atlas import blockrun
+    blockrun.forget(folder)  # its blocks go with the world round it
     shutil.rmtree(folder / "parchment", ignore_errors=True)  # parchment tiles of the old map (#57)
     shutil.rmtree(folder / "outer", ignore_errors=True)  # and the world round it (#74): made again for the new land
     layers = world.layers(detail=get_settings().atlas_coast_detail)
@@ -223,6 +225,12 @@ def _outer_ready(slug: str) -> str | None:
     except Exception:  # noqa: BLE001 - the atlas works without it
         log.exception("The world round %s", slug)
         return None
+    if meta:
+        try:
+            from atlas import blockrun
+            blockrun.start(atlas_path(slug), slug)  # and its detail, block by block (#128): a no-op once going
+        except Exception:  # noqa: BLE001 - the coarse world still shows
+            log.exception("World blocks for %s", slug)
     return str(int((meta["dir"] / "meta.json").stat().st_mtime)) if meta else None
 
 

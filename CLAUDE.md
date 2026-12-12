@@ -226,6 +226,16 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   edge cells are written as sea: a land outline along the frame is one long straight segment and `detailed_coast`
   displaces in proportion to segment length (it cut hundreds of km into blocks). `clip_layers` to `keep_shape`
   (square less the region's frame). Full-size: ~19k cells, 40-75 s (layers ~85%), ~0.6 GB a block.
+  Phase 3 #131, `atlas/blockrun.py`: `build_all(folder, slug, workers=, stop=, limit=, status=, on_block=)` builds
+  `order(frame)` (blocks with `land_cells`, region blocks first, then by distance to the region's centre) less
+  `pending`'s made ones, clearing `*.part`; workers are spawned processes (`_build_one` reloads the frame from disk;
+  `os.nice(10)`), at most `workers` in flight. `start(folder, slug)` = daemon thread per folder, keyed by frame +
+  block versions, only when `atlas_world_blocks` and `outer.made` and not a planet marker (`outer.build` replaces
+  `outer/`, blocks included). Started by `main._world_blocks` -> `start_all()` (every atlas folder on disk, so every
+  user's worlds), `service._outer_ready` (atlas opened) and `outer.ensure`'s background thread when it finishes;
+  `forget` on import. `/api/jobs` adds a `kind: "world"` entry per atlas of the open world (`_world_block_jobs`;
+  JobTray shows no remove button for it). Tests use `workers=0`: spawned workers don't see monkeypatched settings
+  (and on Windows a spawned pool needs a real `__main__` file, not stdin).
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
