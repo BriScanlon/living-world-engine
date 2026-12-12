@@ -224,6 +224,11 @@ class Helper:
                 time.sleep(0.5)
 
 
+def stop(why: str) -> None:
+    log.error(why)
+    sys.exit(why)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m helper", description="A Living World Engine helper machine")
     ap.add_argument("--engine", help="the engine's address, e.g. http://192.168.1.10:8000 (saved)")
@@ -233,15 +238,25 @@ def main(argv: list[str] | None = None) -> None:
                     help="jobs at once (default: all cores but two)")
     ap.add_argument("--once", action="store_true", help="do what there is, then stop")
     ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
+    ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
     a = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers = None
+    if a.log:
+        from logging.handlers import RotatingFileHandler
+        Path(a.log).parent.mkdir(parents=True, exist_ok=True)
+        handlers = [RotatingFileHandler(a.log, maxBytes=5_000_000, backupCount=3, encoding="utf-8")]
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    if a.log:
+        logging.getLogger("httpx").setLevel(logging.WARNING)  # a line per poll would fill the file
+        # nothing reads the task's console: a crash goes to the log
+        sys.excepthook = lambda kind, exc, tb: log.critical("The helper stopped", exc_info=(kind, exc, tb))
     lower_priority()
     cfg_file = config_path()
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
     if a.engine:
         cfg["engine"] = a.engine.rstrip("/")
     if not cfg.get("engine"):
-        sys.exit("Give the engine's address once with --engine")
+        stop("Give the engine's address once with --engine")
     client = httpx.Client(base_url=cfg["engine"], timeout=httpx.Timeout(60.0, connect=10.0))
     if a.join:
         cfg.update(join(client, a.join, a.name, a.workers))
@@ -253,7 +268,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.join_only:
         return
     if not cfg.get("key"):
-        sys.exit("This machine hasn't joined yet: run once with --join CODE (from the Machines page)")
+        stop("This machine hasn't joined yet: run once with --join CODE (from the Machines page)")
     h = Helper(client, cfg["key"], 0 if a.once else a.workers)
     if a.once:
         log.info("Sent %s jobs", h.run_once())

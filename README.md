@@ -769,8 +769,17 @@ It builds up to `--workers` blocks at once (default: all cores but two) at a low
 whole; the server checks it (only a block's files, its id and version) and makes its globe tiles if the helper has no
 tippecanoe. A job a helper stops reporting on goes back to the queue after two minutes. In multi-user mode the API
 isn't published, so set `LWE_AGENT_BIND` to the server's LAN address: `/api/agents/` is then reachable on
-`LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy. A Windows
-installer (.msi) and Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
+`LWE_AGENT_PORT` (8010) with the machine's key, and everything else there still needs the sign-in proxy.
+
+On **Windows** (10, 11, Server 2019+), *Add a machine* also offers **Windows installer (.msi)**: the server builds it
+with `wixl` (msitools, in the backend image) with its address and that join code inside, so it installs with a
+double-click (one machine per download). It holds `install.ps1`, which it runs as SYSTEM: Python from python.org
+(pinned, signature checked) into `Program Files\LWE Helper`, the engine's code and a venv as on Linux, the join, and
+a scheduled task "LWE Helper" that starts with the machine as LocalService at below-normal priority (settings and
+logs in `%ProgramData%\LivingWorldHelper`, readable only by the helper and administrators). Uninstalling it from
+Apps runs `uninstall.ps1` (task, Python, code, settings); repairing it updates the code. Without the .msi, in an
+administrator PowerShell: `& ([scriptblock]::Create((irm http://<server>:8010/api/agents/install.ps1))) -Join <code>`.
+Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
 fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from
@@ -828,7 +837,8 @@ Interactive docs at `/docs`. Highlights:
 | GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET · POST · PATCH · DELETE | `/api/machines` · `/machines/join-codes` · `/machines/{id}` | admins: helper machines (no keys) · a one-time join code · switch one on/off · remove it |
-| GET | `/api/agents/install.sh` · `/agents/uninstall.sh` · `/agents/package.tar.gz` | Linux helper installer and remover (the engine's address filled in) · the engine's backend code for helpers (no key needed) |
+| GET | `/api/agents/install.sh\|ps1` · `/agents/uninstall.sh\|ps1` · `/agents/package.tar.gz` | helper installer and remover for Linux / Windows (the engine's address filled in) · the engine's backend code for helpers (no key needed) |
+| GET | `/api/machines/helper.msi?code=` | the Windows helper installer with this engine and join code inside (admins; 503 without wixl) |
 | POST · GET · PUT | `/api/agents/join` · `/agents/lease` · `/agents/jobs/{id}/renew\|fail` · `/agents/jobs/{id}/frame/{file}` · `/agents/jobs/{id}/result` | helper machines (header `X-LWE-Agent-Key`, outside sign-in): join with a code · next job (204: none) · keep / give up a job · a world's frame · the finished job (a tar) |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
