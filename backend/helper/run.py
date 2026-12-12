@@ -53,13 +53,56 @@ def versions() -> dict[str, Any]:
             "python": platform.python_version()}
 
 
-def capabilities(workers: int) -> dict[str, Any]:
-    return {"cpu": {"cores": os.cpu_count() or 1, "workers": workers, "os": platform.system(),
-                    "tippecanoe": bool(shutil.which("tippecanoe"))}}
+SHARE = {"ollama": True}  # --no-ollama turns sharing off
+SERVICE_S = 60.0  # how often the local services are looked at again
+_services: dict[str, tuple[float, Any]] = {}
+
+
+def lan_ip(engine: str) -> str:
+    """This machine's address on the way to the engine (what the engine can reach it at)."""
+    from urllib.parse import urlsplit
+    u = urlsplit(engine)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+        sk.connect((u.hostname or "127.0.0.1", u.port or 80))  # UDP: nothing is sent
+        return sk.getsockname()[0]
+
+
+def ollama_port() -> int:
+    host = os.environ.get("OLLAMA_HOST", "")
+    tail = host.rsplit(":", 1)[-1] if ":" in host.split("//")[-1] else ""
+    return int(tail) if tail.isdigit() else 11434
+
+
+def ollama(engine: str) -> dict[str, Any] | None:
+    """A local Ollama to share (#142): its address as the engine should call it, and its models. The engine checks
+    it can reach it: Ollama must listen on the network (OLLAMA_HOST=0.0.0.0)."""
+    if not SHARE["ollama"] or not engine:
+        return None
+    hit = _services.get("ollama")
+    if hit and time.time() - hit[0] < SERVICE_S:
+        return hit[1]
+    port, found = ollama_port(), None
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/api/tags", timeout=2.0)
+        if r.status_code == 200:
+            found = {"url": f"http://{lan_ip(engine)}:{port}/v1",
+                     "models": sorted(m["name"] for m in r.json().get("models", []) if m.get("name"))}
+    except (httpx.HTTPError, OSError, ValueError):
+        found = None
+    _services["ollama"] = (time.time(), found)
+    return found
+
+
+def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
+    caps: dict[str, Any] = {"cpu": {"cores": os.cpu_count() or 1, "workers": workers, "os": platform.system(),
+                                    "tippecanoe": bool(shutil.which("tippecanoe"))}}
+    if (o := ollama(engine)) is not None:
+        caps["ollama"] = o
+    return caps
 
 
 def join(client: httpx.Client, code: str, name: str, workers: int) -> dict[str, str]:
-    r = client.post("/api/agents/join", json={"code": code, "name": name, "capabilities": capabilities(workers),
+    r = client.post("/api/agents/join", json={"code": code, "name": name, "capabilities": capabilities(workers, str(client.base_url)),
                                               "version": versions()})
     if r.status_code != 200:
         raise SystemExit(f"Joining failed ({r.status_code}): {r.text}")
@@ -113,7 +156,8 @@ class Helper:
         v = versions()
         r = self._post("/api/agents/lease", json={"kinds": ["world-block"], "block_version": v["block"],
                                                   "frame_version": v["frame"],
-                                                  "capabilities": capabilities(self.workers), "version": v})
+                                                  "capabilities": capabilities(self.workers, str(self.client.base_url)),
+                                                  "version": v})
         if r.status_code == 204:
             return None
         r.raise_for_status()
@@ -238,6 +282,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="jobs at once (default: all cores but two)")
     ap.add_argument("--once", action="store_true", help="do what there is, then stop")
     ap.add_argument("--join-only", action="store_true", help="join, then stop (the installers)")
+    ap.add_argument("--no-ollama", action="store_true", help="don't share this machine's Ollama with the engine")
     ap.add_argument("--log", help="log to this file (kept to 3 x 5 MB) instead of the console (the Windows task)")
     a = ap.parse_args(argv)
     handlers = None
@@ -251,6 +296,7 @@ def main(argv: list[str] | None = None) -> None:
         # nothing reads the task's console: a crash goes to the log
         sys.excepthook = lambda kind, exc, tb: log.critical("The helper stopped", exc_info=(kind, exc, tb))
     lower_priority()
+    SHARE["ollama"] = not a.no_ollama
     cfg_file = config_path()
     cfg = json.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.exists() else {}
     if a.engine:

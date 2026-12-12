@@ -86,6 +86,16 @@ class LLMClient:
         # max_retries=0: LLM_MAX_RETRIES is the only retry policy, so no attempt goes unlogged
         self.client = OpenAI(base_url=self.s.llm_base_url, api_key=self.s.llm_api_key,
                              timeout=self.s.llm_timeout_seconds, max_retries=0)
+        self._helpers: dict[str, object] = {}  # a client per helper machine's Ollama (llm.pool)
+
+    def _client_for(self, ep):
+        if not ep.helper:
+            return self.client
+        if ep.url not in self._helpers:
+            from openai import OpenAI
+            self._helpers[ep.url] = OpenAI(base_url=ep.url, api_key="ollama", timeout=self.s.llm_timeout_seconds,
+                                           max_retries=0)
+        return self._helpers[ep.url]
 
     def _request_options(self, schema: type[BaseModel], json_schema: dict) -> dict:
         kwargs: dict = {"max_tokens": self.s.llm_max_tokens}
@@ -120,33 +130,37 @@ class LLMClient:
         attempts = self.s.llm_max_retries + 1
         last_err: Exception | None = None
         cut_off = 0
+        from llm import pool
         for attempt in range(1, attempts + 1):
             t0 = time.monotonic()
-            try:
-                resp = self.client.chat.completions.create(
-                    model=self.s.llm_model,
-                    messages=messages,
-                    temperature=self.s.llm_temperature if temperature is None else temperature,
-                    **kwargs,
-                )
-            except Exception as e:  # noqa: BLE001 - classified below
-                dt = time.monotonic() - t0
-                if not _retryable(e):
-                    log.error("LLM %s %s attempt %s/%s failed after %.1fs: %s",
-                              self.s.llm_model, schema.__name__, attempt, attempts, dt, e)
-                    raise
-                last_err = e
-                log.warning("LLM %s %s attempt %s/%s: %s after %.1fs",
-                            self.s.llm_model, schema.__name__, attempt, attempts, type(e).__name__, dt)
-                continue
+            with pool.take(self.s.llm_model) as ep:  # this attempt's server: the least busy (#142)
+                where = "" if not ep.helper else f" on {ep.name}"
+                try:
+                    resp = self._client_for(ep).chat.completions.create(
+                        model=self.s.llm_model,
+                        messages=messages,
+                        temperature=self.s.llm_temperature if temperature is None else temperature,
+                        **kwargs,
+                    )
+                except Exception as e:  # noqa: BLE001 - classified below
+                    dt = time.monotonic() - t0
+                    if not _retryable(e):
+                        log.error("LLM %s %s attempt %s/%s%s failed after %.1fs: %s",
+                                  self.s.llm_model, schema.__name__, attempt, attempts, where, dt, e)
+                        raise
+                    pool.failed(ep, e)
+                    last_err = e
+                    log.warning("LLM %s %s attempt %s/%s%s: %s after %.1fs",
+                                self.s.llm_model, schema.__name__, attempt, attempts, where, type(e).__name__, dt)
+                    continue
             dt = time.monotonic() - t0
             choice = resp.choices[0]
             content = choice.message.content or ""
             finish = choice.finish_reason
             used = getattr(resp.usage, "completion_tokens", None) if resp.usage else None
             prompt_tokens = getattr(resp.usage, "prompt_tokens", None) if resp.usage else None
-            log.info("LLM %s %s attempt %s/%s: %.1fs, finish=%s, %s prompt + %s output tokens",
-                     self.s.llm_model, schema.__name__, attempt, attempts, dt, finish, prompt_tokens, used)
+            log.info("LLM %s %s attempt %s/%s%s: %.1fs, finish=%s, %s prompt + %s output tokens",
+                     self.s.llm_model, schema.__name__, attempt, attempts, where, dt, finish, prompt_tokens, used)
             if finish == "length" and used is not None and used < self.s.llm_max_tokens - 16:
                 # Stopped well short of max_tokens: the context window ran out, not the reply cap. The same prompt
                 # would hit the same wall, so say so now instead of spending more attempts.

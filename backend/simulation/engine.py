@@ -89,6 +89,12 @@ class Ctx:
         return get_llm()
 
 
+def _parallel() -> int:
+    """LLM calls at once: LLM_CONCURRENCY for each server in the pool (helper machines' Ollama too, #142)."""
+    from llm import pool
+    return pool.parallelism()
+
+
 def _ctx(config) -> Ctx:
     return config["configurable"]["ctx"]
 
@@ -321,7 +327,7 @@ def run_agent_turns(state: SimState, config) -> dict[str, Any]:
     if c.mock:
         results = [turn(a) for a in agents]
     else:
-        with ThreadPoolExecutor(max_workers=max(1, c.settings.llm_concurrency)) as pool:
+        with ThreadPoolExecutor(max_workers=_parallel()) as pool:
             results = list(pool.map(turn, agents))
     intents = [{**i.model_dump(), "round": r, "agent_name": world.name(i.agent_id),
                 "target_name": world.name(i.target_id) if i.target_id else None} for i, _ in results]
@@ -423,7 +429,7 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
         def resolve(user: str) -> list[WorldEventDraft]:
             return c.llm().structured(prompts.ARBITER_SYSTEM, user, ArbiterResult, temperature=0.4).events
 
-        with ThreadPoolExecutor(max_workers=max(1, min(len(groups), c.settings.llm_concurrency))) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, min(len(groups), _parallel()))) as pool:
             result = ArbiterResult(events=[d for evs in pool.map(resolve, users) for d in evs])
 
     drafts = list(result.events)

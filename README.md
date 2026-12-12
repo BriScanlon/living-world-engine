@@ -779,7 +779,15 @@ a scheduled task "LWE Helper" that starts with the machine as LocalService at be
 logs in `%ProgramData%\LivingWorldHelper`, readable only by the helper and administrators). Uninstalling it from
 Apps runs `uninstall.ps1` (task, Python, code, settings); repairing it updates the code. Without the .msi, in an
 administrator PowerShell: `& ([scriptblock]::Create((irm http://<server>:8010/api/agents/install.ps1))) -Join <code>`.
-Ollama/ComfyUI sharing are the epic's next phases. The page shows each machine (online,
+
+**Sharing Ollama** (#142): a helper with Ollama running reports its models and LAN address with each poll
+(`--no-ollama` to keep it to itself). Each attempt of an engine model call goes to the least busy of the server's
+own `LLM_BASE_URL` and every switched-on, online helper whose Ollama has `LLM_MODEL` and answers the server, at most
+`LLM_CONCURRENCY` calls on each (forecasts run that many per server at once); one that fails is skipped for two
+minutes, and `LLM_BASE_URL` is always the fallback. On the helper, Ollama must listen on the network
+(`OLLAMA_HOST=0.0.0.0`) and have the model pulled under the same name; the Machines page says which machines take
+calls, and why not. `LLM_POOL=false` keeps every call on `LLM_BASE_URL`; mock mode never uses the pool. ComfyUI
+sharing is the epic's next phase. The page shows each machine (online,
 switched off, "needs update" when it runs older job formats and gets no work, or "older code" when only its code
 fingerprint differs from the server's), what it is building, and switches it off or
 removes it; the job tray counts the areas helpers built. `AGENT_PUBLIC_URL` (set by the multi-user compose file from

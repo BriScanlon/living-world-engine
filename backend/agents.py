@@ -136,6 +136,22 @@ def machines() -> list[dict[str, Any]]:
     return sorted(out, key=lambda m: m["name"].lower())
 
 
+def services(kind: str) -> list[dict[str, Any]]:
+    """What machines that are on and online offer of a service (``"ollama"``, ``"comfyui"``): each as reported in
+    their capabilities (``url``, and e.g. ``models``) plus the machine's ``id`` and ``name``."""
+    now = time.time()
+    with _lock:
+        d = _load()
+    out = []
+    for aid, a in d["agents"].items():
+        if not a.get("enabled", True) or now - _seen.get(aid, 0) >= SEEN_S:
+            continue
+        svc = ((_reports.get(aid) or {}).get("capabilities") or {}).get(kind)
+        if isinstance(svc, dict) and isinstance(svc.get("url"), str) and svc["url"].startswith(("http://", "https://")):
+            out.append({**svc, "id": aid, "name": a["name"]})
+    return out
+
+
 def set_enabled(aid: str, enabled: bool) -> bool:
     with _lock:
         d = _load()

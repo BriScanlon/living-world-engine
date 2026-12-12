@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.1:8b"
     llm_temperature: float = 0.7
     llm_json_mode: Literal["json_object", "json_schema", "none"] = "json_object"
-    llm_concurrency: int = 4
+    llm_concurrency: int = 4  # calls at once per LLM server (LLM_BASE_URL, and each helper's Ollama)
+    llm_pool: bool = True  # helper machines' Ollama take calls too (#142)
     llm_timeout_seconds: float = 120.0
     llm_max_retries: int = 2
     # Cap on each reply, so a model that starts looping stops instead of running until the timeout.

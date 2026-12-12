@@ -1464,9 +1464,18 @@ def list_machines() -> dict[str, Any]:
     """Helper machines, the versions they must match, and where they reach the engine."""
     import agents
     from atlas import blockgen, blocks
+    from llm import pool
     _admin()
-    return {"machines": agents.machines(), "engine_url": get_settings().agent_public_url or None,
-            "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]}}
+    s = get_settings()
+    machines = agents.machines()
+    for m in machines:  # #142: is its Ollama any use to the engine?
+        o = m["capabilities"].get("ollama")
+        if isinstance(o, dict) and o.get("url"):
+            o["serves"] = pool.serves(o.get("models") or [], s.llm_model)
+            o["reachable"] = m["online"] and pool.healthy(o["url"])
+    return {"machines": machines, "engine_url": s.agent_public_url or None,
+            "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]},
+            "llm": {"model": s.llm_model, "mock": s.mock_llm, "pool": s.llm_pool, "servers": pool.status()}}
 
 
 @router.post("/machines/join-codes")

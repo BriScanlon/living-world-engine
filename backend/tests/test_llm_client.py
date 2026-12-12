@@ -105,3 +105,45 @@ def test_a_context_window_cut_off_says_so_and_stops(make_client):
                                        r"left room for only 3308"):
         c.structured("sys", "user", Reply)
     assert len(fake.calls) == 1
+
+
+def test_helper_machines_ollama_shares_the_calls(make_client, monkeypatch):
+    """#142: a helper's Ollama is used when the server's is busy or failing; a failing one is rested."""
+    import httpx
+    import openai
+    from llm import pool
+    pool.reset()
+    helper = pool.Endpoint("http://10.0.0.9:11434/v1", "gpu-box", True)
+    monkeypatch.setattr(pool, "helper_endpoints", lambda model: [helper])
+    c, server = make_client([openai.APIConnectionError(request=httpx.Request("POST", "http://server/v1"))],
+                            MOCK_LLM="false", LLM_CONCURRENCY="1")
+    remote = FakeCompletions([_resp('{"answer": "from the helper"}'), _resp('{"answer": "again"}')])
+    c._helpers[helper.url] = SimpleNamespace(chat=SimpleNamespace(completions=remote))
+    assert [e.name for e in pool.endpoints()] == ["server", "gpu-box"] and pool.parallelism() == 2
+    # the server is tried first (a tie goes to it), fails, rests; the retry goes to the helper
+    assert c.structured("s", "u", Reply).answer == "from the helper"
+    assert len(server.calls) == 1 and len(remote.calls) == 1
+    assert [s["resting"] for s in pool.status()] == [True, False]
+    assert c.structured("s", "u", Reply).answer == "again" and len(server.calls) == 1  # still resting
+    # least busy: while the server holds a call (limit 1), the next goes to the helper
+    pool.reset()
+    with pool.take() as first:
+        with pool.take() as second:
+            assert (first.name, second.name) == ("server", "gpu-box")
+    pool.reset()
+
+
+def test_the_pool_knows_ollama_tags_and_stays_out_of_mock_mode(monkeypatch):
+    from config import get_settings
+    from llm import pool
+    assert pool.serves(["qwen3:8b", "llama3:latest"], "llama3") and pool.serves(["qwen3:8b"], "qwen3:8b")
+    assert not pool.serves(["qwen3:8b"], "qwen3:14b") and not pool.serves(["qwen3:8b"], "qwen3")
+    monkeypatch.setattr(pool, "helper_endpoints", lambda model: [pool.Endpoint("http://h/v1", "h", True)])
+    get_settings.cache_clear()
+    monkeypatch.setenv("MOCK_LLM", "true")
+    assert [e.name for e in pool.endpoints()] == ["server"]
+    monkeypatch.setenv("MOCK_LLM", "false")
+    monkeypatch.setenv("LLM_POOL", "false")
+    get_settings.cache_clear()
+    assert [e.name for e in pool.endpoints()] == ["server"]
+    get_settings.cache_clear()

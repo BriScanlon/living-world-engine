@@ -278,6 +278,14 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `(OI)(CI)` left files with an empty ACL, so grant on folders and `/reset` what's inside; a folder moved from the temp
   folder keeps its ACL (the Python one is reset every run); a repair/upgrade re-runs install.ps1 with a used code, so
   it skips the join when `helper.json` exists.
+  Ollama pool (#142, `llm/pool.py`): helpers add `capabilities.ollama` = `{url: http://<lan ip>:<port>/v1, models}`
+  to every lease poll (`helper.run.ollama`, looked at every `SERVICE_S`; `--no-ollama`); `agents.services(kind)` =
+  enabled, online machines' reports (http(s) urls only). `pool.endpoints()` = `LLM_BASE_URL` + helpers serving
+  `LLM_MODEL` (`serves`: no tag means `:latest`) that pass `healthy` (GET `/api/tags` from the engine, cached
+  `HEALTH_S`); off in mock mode or `LLM_POOL=false`. `LLMClient.structured` takes one per attempt (`pool.take`: least
+  busy under `LLM_CONCURRENCY`, ties to the base), `pool.failed` rests it `COOLDOWN_S`; `self.client` stays the base's
+  client (tests fake it), helpers get `_helpers[url]`. Thread pools in `simulation/engine.py` and the wizard's prose
+  use `pool.parallelism()` = `LLM_CONCURRENCY` x servers.
 - **Party map styles** (#57): `party_map.STYLES` (`colour`, `ink`) are palettes for the world section; setting
   `party_map_style`; `render(..., style=)`, `to_table(..., style=)` tags the VTT map `lwe-style:<style>` and
   `refresh_if_shown` redraws in it. Realm names use `frame.Labels.add_along` (per-letter positions, angles and boxes;
