@@ -129,12 +129,14 @@ function BattlemapLine({ b, off }: { b: NonNullable<Machine["capabilities"]["bat
   const why = off ? "switched off for this machine"
     : !b.reachable ? "the server can't reach it: let port 8095 through that machine's firewall"
     : !b.ok ? `it can't render yet: ${!b.blender ? "no Blender" : !b.assets ? "no textures and models" : "see its log"}`
+    : b.gpu === null ? "checking which graphics card Blender can use…"
+    : b.farm === false ? "no graphics card Blender can use, so a map would take most of an hour: kept out (set \"battlemap_cpu\": true in its helper.json to use it anyway)"
     : !b.shared ? "not sent to the table (no VTT linked, or BATTLEMAP_FARM=false)"
     : "renders battle maps when it's the least busy worker";
   return (
     <div className="text-xs text-ink-400">
       <span className={b.shared ? "text-emerald-300" : "text-ember-300"}>Battle maps</span>
-      {` · ${b.lanes} lane${b.lanes === 1 ? "" : "s"}${b.comfy ? " · paints on its own ComfyUI" : ""}`} · {why}
+      {` · ${b.lanes} lane${b.lanes === 1 ? "" : "s"}${b.device && b.device !== "NONE" ? ` · ${b.device}` : b.gpu === false ? " · processor only" : ""}${b.comfy ? " · paints on its own ComfyUI" : ""}`} · {why}
     </div>
   );
 }

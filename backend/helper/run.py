@@ -179,17 +179,25 @@ def battlemap(engine: str) -> dict[str, Any] | None:
     if not SHARE["battlemap"] or not engine:
         return None
     hit = _services.get("battlemap")
-    # not found is looked at again sooner: the worker the helper starts takes a few seconds to answer
-    if hit and time.time() - hit[0] < (SERVICE_S if hit[1] else MISSING_S):
+    # looked at again sooner while missing (the worker the helper starts takes a few seconds to answer) or still
+    # asking Blender which device it has
+    settled = bool(hit and hit[1] and hit[1].get("gpu") is not None)
+    if hit and time.time() - hit[0] < (SERVICE_S if settled else MISSING_S):
         return hit[1]
     port, found = battlemap_port(), None
     try:
         r = httpx.get(f"http://127.0.0.1:{port}/health", timeout=3.0)
         if r.status_code == 200:
             h = r.json()
+            # a worker without a card takes the best part of an hour a map: reported, but not for the farm unless the
+            # machine's settings say so ("battlemap_cpu": true); while it is still asking Blender ("gpu": null), not
+            # yet. A worker from before the question ("gpu" missing) joins as it did.
+            gpu = h.get("gpu", True)
+            farm = gpu is True or (gpu is False and bool(_settings().get("battlemap_cpu")))
             found = {"url": f"http://{lan_ip(engine)}:{port}", "key": battlemap_key(), "ok": bool(h.get("ok")),
                      "lanes": int(h.get("lanes") or 1), "blender": bool(h.get("blender")),
-                     "assets": bool(h.get("assets")), "comfy": bool(h.get("comfy"))}
+                     "assets": bool(h.get("assets")), "comfy": bool(h.get("comfy")),
+                     "gpu": gpu, "device": h.get("device"), "farm": farm}
     except (httpx.HTTPError, OSError, ValueError, TypeError):
         found = None
     _services["battlemap"] = (time.time(), found)

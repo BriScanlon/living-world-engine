@@ -813,8 +813,9 @@ when adding a machine (Linux `--battlemap`, Windows the battle-map .msi or `-Bat
 4.2.5 (blender.org, checksum and signature checked) and the Poly Haven textures and models (about 650 MB in all);
 the helper runs the worker with its own key, starts it again if it stops, and updates it with itself: before an
 update it leaves the farm and lets the worker finish the battle maps it has (up to an hour). Blender renders on
-whatever card it finds (NVIDIA, AMD, Intel) or on the processor. Battle maps no
-longer wait behind the
+whatever card it finds (NVIDIA, AMD, Intel). A machine with no card it can use would take the best part of an hour
+a map (a 2-core test box ran past the worker's 30-minute limit), so it stays out of the farm and the Machines page
+says why; `"battlemap_cpu": true` in its `helper.json` lets it in anyway. Battle maps no longer wait behind the
 VTT's other jobs: up to 8 from a table run at once, spread over the farm. `BATTLEMAP_FARM=false` keeps them on the
 configured worker.
 

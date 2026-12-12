@@ -33,7 +33,8 @@ export interface Machine {
     cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean };
     ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean; is_server?: boolean };
     comfyui?: { url: string; gpu: string; vram_gb: number; models: Record<string, number> | null; reachable?: boolean; shared?: boolean };
-    battlemap?: { url: string; ok: boolean; lanes: number; blender: boolean; assets: boolean; comfy: boolean; reachable?: boolean; shared?: boolean };
+    battlemap?: { url: string; ok: boolean; lanes: number; blender: boolean; assets: boolean; comfy: boolean; reachable?: boolean; shared?: boolean;
+      gpu?: boolean | null; device?: string | null; farm?: boolean };
   } & Record<string, any>;
   version: { block?: number; frame?: number; code?: string; python?: string; updates?: boolean; updating?: boolean; update_error?: string };
   jobs: { id: string; kind: string; started: number; slug?: string; block?: string }[];

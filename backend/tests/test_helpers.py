@@ -426,6 +426,12 @@ def test_machines_join_the_battlemap_farm(client, monkeypatch):
     assert agents.services("battlemap")[0]["key"] == "worker-secret"  # the stored report keeps it for the push
     client.patch(f"/api/machines/{page['id']}", json={"uses": {"battlemap": False}})
     assert battlemap_pool.push_once() and sent[-1] == []  # switched off: the table stops sending it maps
+    client.patch(f"/api/machines/{page['id']}", json={"uses": {"battlemap": True}})
+    caps["battlemap"].update(gpu=False, device="NONE", farm=False)  # #159: no card to render on
+    client.post("/api/agents/lease", json={"kinds": [], "capabilities": caps}, headers={"X-LWE-Agent-Key": key})
+    assert battlemap_pool.workers() == []
+    bm = client.get("/api/machines").json()["machines"][0]["capabilities"]["battlemap"]
+    assert bm["reachable"] and bm["farm"] is False and not bm["shared"]
 
 
 def test_a_helper_reports_its_battlemap_worker(monkeypatch, tmp_path):
@@ -449,7 +455,18 @@ def test_a_helper_reports_its_battlemap_worker(monkeypatch, tmp_path):
     got = hr.battlemap("http://engine:8000")
     assert asked == ["http://127.0.0.1:8096/health"]
     assert got == {"url": "http://10.0.0.5:8096", "key": "from-file", "ok": True, "lanes": 2, "blender": True,
-                   "assets": True, "comfy": True}
+                   "assets": True, "comfy": True, "gpu": True, "device": None, "farm": True}  # older worker: as before
+    # #159: a worker without a card is reported but kept out of the farm, unless the machine's settings let it in
+    health = {"ok": True, "lanes": 1, "blender": "b", "assets": True, "comfy": False, "gpu": None, "device": None}
+    R.json = staticmethod(lambda: health)
+    monkeypatch.setattr(hr, "_settings", lambda: {})
+    for gpu, device, cpu_ok, farm in ((None, None, False, False), (True, "HIP", False, True),
+                                      (False, "NONE", False, False), (False, "NONE", True, True)):
+        health.update(gpu=gpu, device=device)
+        monkeypatch.setattr(hr, "_services", {})
+        monkeypatch.setattr(hr, "_settings", lambda cpu_ok=cpu_ok: {"battlemap_cpu": True} if cpu_ok else {})
+        got = hr.battlemap("http://engine:8000")
+        assert (got["gpu"], got["device"], got["farm"]) == (gpu, device, farm)
     monkeypatch.setattr(hr, "SHARE", {**hr.SHARE, "battlemap": False})
     assert hr.battlemap("http://engine:8000") is None
 

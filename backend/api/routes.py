@@ -1488,7 +1488,7 @@ def list_machines() -> dict[str, Any]:
             from vtt_link import battlemap_pool
             bm.pop("key", None)
             bm["reachable"] = m["online"] and battlemap_pool.healthy(bm["url"])
-            bm["shared"] = bm["reachable"] and bool(bm.get("ok")) and m["enabled"] and m["uses"]["battlemap"]                 and s.battlemap_farm and bool(s.vtt_url)
+            bm["shared"] = bm["reachable"] and bool(bm.get("ok")) and bm.get("farm", True) and m["enabled"]                 and m["uses"]["battlemap"] and s.battlemap_farm and bool(s.vtt_url)
     return {"machines": machines, "engine_url": s.agent_public_url or None,
             "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]},
             "llm": {"model": s.llm_model, "mock": s.mock_llm, "pool": s.llm_pool, "servers": pool.status()}}

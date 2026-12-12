@@ -309,7 +309,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `_port`), restarts it after `RESTART_S`, stops it before exiting (so an update can swap the code); before an update
   `drain(say)` leaves the farm (`SHARE["battlemap"]` off, `say_updating` every `CHECK_S`) and waits until the worker's
   `active` has been 0 for `QUIET_S` (at most `DRAIN_S`). Blender: `render.gpu()` tries OPTIX, CUDA, HIP, ONEAPI
-  (`DEVICE`), `denoise_on_card` uses OptiX only where Blender has it. Installers:
+  (`DEVICE`), `denoise_on_card` tries OptiX (bl_rna's static enum never lists it) and falls back to OIDN. The worker
+  runs `blender/device.py` once at start-up (`_probe_device`; `BATTLEMAP_PROBE=0` skips it): `/health` `gpu`
+  true/false/null + `device`; the helper reports `farm` = gpu, or no gpu and `battlemap_cpu` in helper.json (a worker
+  without the field joins as before), and the engine's `battlemap_pool.workers()` skips `farm: false`. Installers:
   `install.sh --battlemap [--battlemap-port N]`, `install.ps1 -Battlemap/-BattlemapPort` (Blender `BLENDER_VERSION`
   pinned sha256, Windows Authenticode; `fetch_assets.py`; firewall rule "LWE Helper battle maps"), .msi property
   `BATTLEMAPPORT` (`?battlemap=true`). `helper.launch` reinstalls `battlemap/requirements.txt` when it changed on such
