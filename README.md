@@ -681,13 +681,19 @@ of the tile it falls in (`atlas/tiles.py`: the world cut into map-sized tiles, r
 wide at the latitude of their quarter-degree band, so the rows of a band line up column for column), centred on the tile, so neighbouring maps meet edge to edge. Everything on a map is chosen by
 where it stands, not by the window it was drawn in (each house's roof, walls and shape, each tree, tuft, heap of
 crates; houses the frame cuts are built whole; open country's trees come from a grid laid on the world), so two maps
-build the same street where they overlap. Each tile is rendered with a margin of six squares and painted to match
+build the same street where they overlap. What is seeded by position (tufts, patches, graves) and the ground's own
+textures (grass, earth, verges, paving, water) are seeded in a frame fixed to the world (`prep.world_at`: metres from
+the corner of the spot's quarter-degree band, the window's `world`; `build.world_textures` moves every texture's
+coordinates there), not the plan's: open country's plan is anchored at its own spot, and the ground's textures were
+read round each map's middle, so the same meadow rendered differently on each map and the paint followed. Each tile is rendered with a margin of six squares and painted to match
 the tiles already made next door: their pictures (the padded one each tile keeps) are laid into the new map's frame
-by their offsets, the painter starts from them, and their paint is kept in the overlap, fading over a square or so
-into the new, house by house (a roof they painted whole is kept whole, so it is never half thatch and half shingle), so
+by their offsets, the painter starts from them and paints round them (a ComfyUI noise mask holds their paint while
+it paints, so its own grows out of theirs; a patch all theirs isn't painted), and their paint is kept in the overlap,
+fading over a square or so into the new, house by house (a roof they painted whole is kept whole, so it is never half thatch and half shingle), so
 there is no seam. On the globe a tile is drawn with its painted margin round it (`Map.margin_px`; `atlas.footprint.
 with_margin`), the margin fading out at its outer edge and stepping aside wherever another map's own picture lies, so
-it fills the gaps between maps (a corner, a row that doesn't quite line up) without lying over them. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
+it fills the gaps between maps (a corner, a row that doesn't quite line up) without lying over them; the globe asks
+for each picture again whenever the maps change (`?maps=`), so an older tile's margin steps aside for a newer one. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
 globe and the worker is up (`"plan"` / `"paint"` force one; `condition` overrides). Set `VTT_BATTLEMAP_URL` to turn it
 on. A few minutes a map; without ComfyUI the unpainted render is used, and the job says so.
 

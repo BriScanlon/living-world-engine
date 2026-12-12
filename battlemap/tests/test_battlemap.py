@@ -262,6 +262,44 @@ def test_overlapping_windows_agree_where_they_overlap(tmp_path):
     assert len(a["house_districts"]) == len(a["houses"])
 
 
+def test_open_country_maps_next_door_scatter_alike(tmp_path):
+    """Open country's plan is anchored at its own spot, so each map had its own frame: its tufts and patches were
+    seeded there, and two maps showing the same meadow scattered it differently (a seam where one's paint met the
+    other's). Seeded in the world's frame (prep.world_at), they agree, plan or no plan."""
+    lon, lat = 9.9086, 36.9321
+    k = 111320 * math.cos(math.radians(36.875))  # the band's middle, as world_at
+    windows = []
+    road = [[lon - 0.002, lat - 0.0005], [lon + 0.002, lat + 0.0005]]  # one road through both
+    for i, (lo, la) in enumerate(((lon, lat), (lon + 50 / k, lat + 9 / 110574))):  # 50 m east, 9 m north
+        plan = {"type": "FeatureCollection", "properties": {"anchor": [lo, la]}, "features": [
+            {"type": "Feature", "geometry": {"type": "LineString", "coordinates": road},
+             "properties": {"layer": "roads", "width": 3.0}}]}
+        path = tmp_path / f"wild{i}.json"
+        path.write_text(json.dumps(plan))
+        windows.append(prep.prepare(str(path), str(tmp_path / f"w{i}.json"), at=f"lonlat:{lo},{la}",
+                                    describe="long abandoned, overgrown"))
+    a, b = windows
+    assert a["world"] != b["world"] and a["centre"] == b["centre"] == [0.0, 0.0]  # each plan round its own spot
+
+    def world(w):
+        return {(round(x + w["world"][0], 1), round(y + w["world"][1], 1)) for x, y, _ in w["tufts"]}
+
+    both = (a["world"][0] + 21, a["world"][1] - 10, a["world"][0] + 29, a["world"][1] + 10)  # in both frames
+
+    def inside(pts):
+        return {p for p in pts if both[0] < p[0] < both[2] and both[1] < p[1] < both[3]}
+    ta, tb = inside(world(a)), inside(world(b))
+    assert len(ta) > 15 and ta == tb
+
+
+def test_world_frame_is_shared_across_a_band():
+    """Two spots a tile apart in one band are as far apart in the world's frame as on the ground; small numbers."""
+    a, b = prep.world_at(9.9086, 36.9321), prep.world_at(9.9086 + 0.0006846, 36.9321 + 0.000386)
+    k = 111320 * math.cos(math.radians(36.875))
+    assert abs((b[0] - a[0]) - 0.0006846 * k) < 0.01 and abs((b[1] - a[1]) - 0.000386 * 110574) < 0.01
+    assert 0 <= a[0] < 0.25 * 111320 and 0 <= a[1] < 0.25 * 110574
+
+
 def test_a_tile_is_painted_to_match_the_maps_next_door(tmp_path, monkeypatch):
     """A tile is rendered with a margin, its neighbours' pictures laid into that frame by their offsets and given to
     the painter; their paint is kept where they have it (fading into the new), the core is cut out as the map and
@@ -316,6 +354,39 @@ def test_a_tile_is_painted_to_match_the_maps_next_door(tmp_path, monkeypatch):
     a = np.asarray(core).astype(int)
     assert a[14 * px, -2][0] > 150 > a[14 * px, -2][1]       # at the east edge: the neighbour's red, kept
     assert a[14 * px, 20 * px][1] > 120 > a[14 * px, 20 * px][0]  # in the middle: this map's own paint
+
+
+def test_the_painter_paints_round_the_neighbours_paint(tmp_path, monkeypatch):
+    """Where a tile of the painter's work holds some of the neighbours' paint, it is painted round it (a noise mask:
+    black where theirs is held), so the new paint grows out of theirs; a tile all theirs isn't painted at all."""
+    import argparse
+
+    import numpy as np
+    from PIL import Image
+
+    from battlemap import paint
+    g = paint.graph("t.png", 1, 0.8, 0.5, 0.5, 64, 64, mask_name="m.png")
+    assert g["13"]["class_type"] == "LoadImageMask" and g["14"]["class_type"] == "SetLatentNoiseMask"
+    assert g["10"]["inputs"]["latent_image"] == ["14", 0] and g["14"]["inputs"]["samples"] == ["7", 0]
+    assert "13" not in paint.graph("t.png", 1, 0.8, 0.5, 0.5, 64, 64)
+
+    calls = []
+
+    def fake_tile(cli, tile, seed, a, free=None):
+        calls.append(None if free is None else (float(free.min()), float(free.max())))
+        return Image.new("RGB", tile.size, (0, 200, 0))
+
+    monkeypatch.setattr(paint, "paint_tile", fake_tile)
+    im = Image.new("RGB", (300, 100), (100, 100, 100))
+    hold = np.zeros((100, 300))
+    hold[:, 200:] = 1.0                    # the third tile is all the neighbours'
+    hold[:, 150:200] = np.linspace(0, 1, 50)  # fading into the second
+    a = argparse.Namespace(seed=1, denoise=0.8, cn=0.5)
+    out = paint.paint_all(im, [0, 100, 200], [0], 100, 0, a, 0.8, 0.5, hold)
+    assert calls[0] is None                # nothing of theirs: painted freely
+    assert calls[1][0] < 0.05 and calls[1][1] == 1.0  # part theirs: painted round it
+    assert len(calls) == 2                 # all theirs: left as it is
+    assert (out[:, 250] == 100).all() and (out[:, 50] == [0, 200, 0]).all()
 
 
 def test_keep_fades_into_the_new_paint():

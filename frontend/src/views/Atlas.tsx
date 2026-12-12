@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
+import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
@@ -31,6 +31,13 @@ const EVENT_COLORS: [string, string][] = [
 const PLACE_OPACITY: any = ["step", ["zoom"],
   ["case", ["any", ["==", ["get", "kind"], "capital"], ["get", "campaign"]], 1, 0], 5,
   ["case", ["any", ["in", ["get", "kind"], ["literal", ["capital", "city"]]], ["get", "campaign"]], 1, 0], 6.5, 1];
+
+/** A short tag for the set of maps on the globe: it changes when one is made or unlinked (FNV-1a). */
+function footprintVersion(ids: string[]): string {
+  let h = 0x811c9dc5;
+  for (const c of [...ids].sort().join(",")) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(36);
+}
 
 /** Villages and hamlets (#72): map only, between the towns, from regional-close zoom. */
 const VILLAGE_DOTS_FROM = 8.5, VILLAGE_NAMES_FROM = 9.5, HAMLET_NAMES_FROM = 10.5;
@@ -757,16 +764,25 @@ export default function Atlas({ branches, route }: {
     townIds.current = towns.map((t) => townSource(t.url));
     for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
     footprintIds.current = [];
+    // a tile's picture steps aside where the maps made next to it since lie (atlas/footprint.py: with_margin), so it is
+    // asked for again whenever the maps change; the same address was the browser's cached picture for a day
+    const mapsNow = footprintVersion(fps.map((f) => f.id));
     for (const f of fps) {
       if (!f.vtt_map_id) continue;
       const sid = `fp-${f.id}`;
       footprintIds.current.push(sid);
+      const url = `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id)}?maps=${mapsNow}`;
+      const corners = f.corners as [[number, number], [number, number], [number, number], [number, number]];
       // a town drawn (or redrawn, after its plan is saved again) since goes in just under the outlines too, so it
       // would cover the maps already there: lift them back over it
-      if (map.getSource(sid)) { if (map.getLayer(sid)) map.moveLayer(sid, "footprint-line"); continue; }
+      const had = map.getSource(sid) as ImageSource | undefined;
+      if (had) {
+        if (had.url !== url) had.updateImage({ url, coordinates: corners });
+        if (map.getLayer(sid)) map.moveLayer(sid, "footprint-line");
+        continue;
+      }
       // the map with soft, ragged edges (atlas/footprint.py), so it melts into the globe round it
-      map.addSource(sid, { type: "image", url: `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id)}`,
-        coordinates: f.corners as [[number, number], [number, number], [number, number], [number, number]] });
+      map.addSource(sid, { type: "image", url, coordinates: corners });
       map.addLayer({ id: sid, type: "raster", source: sid, minzoom: 11, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
     }
   }, [state, showSecret]);

@@ -357,13 +357,30 @@ def prepare(plan: str, out: str, *, at: str = "market", size: str = "40x28", lan
             people: str | None = None, culture: str | None = None, district: str | None = None) -> dict:
     """Write the window JSON (and its shore map beside it) to ``out``; returns it. ``at`` may also be
     ``lonlat:LON,LAT`` for a plan laid on the globe."""
+    world = None
     if at.startswith("lonlat:"):
         lon, lat = map(float, at[7:].split(","))
         lon0, lat0 = json.load(open(plan, encoding="utf-8"))["properties"]["anchor"]
         at = f"{(lon - lon0) * 111320 * math.cos(math.radians(lat0))},{(lat - lat0) * 110574}"
+        world = world_at(lon, lat)
     return _run(argparse.Namespace(plan=plan, out=out, at=at, size=size, land=land, seed=seed, condition=condition,
                                    describe=describe, climate=climate, people=people, culture=culture,
-                                   district=district))
+                                   district=district, world=world))
+
+
+BAND_DEG = 0.25  # as the engine's battle-map tiles (backend atlas/tiles.py): the rows of a band share their columns
+
+
+def world_at(lon: float, lat: float) -> tuple[float, float]:
+    """Where a spot is in a frame fixed to the world, in metres: from the south-west corner of its 0.25 degree band
+    cell, a degree of longitude as long as at the band's middle (as the tiles' columns). Everything a map seeds by
+    position (scattered tufts and patches, the ground's textures) is seeded here, so every map that shows a piece of
+    ground draws it alike, whatever plan it was made from (a town's, anchored at the town; open country's, anchored
+    at the spot) and wherever its own middle is. Small numbers, so Blender's float32 textures stay sharp."""
+    b_lat = math.floor(lat / BAND_DEG) * BAND_DEG
+    b_lon = math.floor(lon / BAND_DEG) * BAND_DEG
+    k = 111320 * math.cos(math.radians(b_lat + BAND_DEG / 2))
+    return round((lon - b_lon) * k, 3), round((lat - b_lat) * 110574, 3)
 
 
 def main():
@@ -391,6 +408,8 @@ def _run(a) -> dict:
     W, H = sw * SQ, sh * SQ
     layers, land = read_plan(a.plan, a.land)
     cx, cy, what = anchor(layers, a.at)
+    # where things are seeded from: the world's frame when the map is laid on the globe, else the plan's
+    wx, wy = getattr(a, "world", None) or (cx, cy)
     move = lambda g: shapely.affinity.translate(g, -cx, -cy)  # noqa: E731
     layers = {k: [(move(g), p) for g, p in v] for k, v in layers.items()}
     win = box(-W / 2 - 4, -H / 2 - 4, W / 2 + 4, H / 2 + 4)
@@ -401,17 +420,17 @@ def _run(a) -> dict:
     # everything chosen at random is chosen by where it is in the plan, not by what came before it in this window:
     # the same house, tree and tuft wherever the window falls, so neighbouring maps agree where they overlap
     def wr(key, x, y):
-        return random.Random(f"{key}:{x + cx:.1f},{y + cy:.1f}")
+        return random.Random(f"{key}:{x + wx:.1f},{y + wy:.1f}")
 
     def scatter(q, per, key):
         """Points over ``q`` about one per ``per`` m2, each with its own random: one jittered point in each cell of a
         grid laid on the plan (not the window)."""
         s = math.sqrt(max(per, 0.5))
         x0, y0, x1, y1 = q.bounds
-        for i in range(math.floor((x0 + cx) / s), math.floor((x1 + cx) / s) + 1):
-            for j in range(math.floor((y0 + cy) / s), math.floor((y1 + cy) / s) + 1):
+        for i in range(math.floor((x0 + wx) / s), math.floor((x1 + wx) / s) + 1):
+            for j in range(math.floor((y0 + wy) / s), math.floor((y1 + wy) / s) + 1):
                 r = random.Random(f"{key}:{i},{j}:{s:.3f}")
-                pt = Point(i * s + r.random() * s - cx, j * s + r.random() * s - cy)
+                pt = Point(i * s + r.random() * s - wx, j * s + r.random() * s - wy)
                 if q.contains(pt):
                     yield pt, r
     # no land given (nor an "earth" layer): all land; already in window coordinates, so not moved
@@ -432,7 +451,7 @@ def _run(a) -> dict:
 
     values = (layers.get("values") or [(None, {})])[0][1]
     village = values.get("generator") == "lwe-village" or len(list(shapely.get_parts(union(layers, "buildings")))) < 150
-    out = {"size": [W, H], "squares_wh": [sw, sh], "centre": [cx, cy], "at": what, "kind": "village" if village else "town",
+    out = {"size": [W, H], "squares_wh": [sw, sh], "centre": [cx, cy], "world": [wx, wy], "at": what, "kind": "village" if village else "town",
            "condition": a.condition or condition.from_text(a.describe), "climate": a.climate or "temperate"}
     cond = condition.get(out["condition"], out["climate"])
     people = a.people or condition.people_from(a.describe)
@@ -558,9 +577,9 @@ def _run(a) -> dict:
         inner = yard.buffer(-0.9).intersection(win_big)
         x0, y0, x1, y1 = inner.bounds if not inner.is_empty else (0, 0, 0, 0)
         # on the plan's own grid (rows run north-south, a grave every 1.5 m), so the map next door has the same ones
-        for i in range(math.floor((x0 + cx) / 2.6), math.floor((x1 + cx) / 2.6) + 1):
-            for j in range(math.floor((y0 + cy) / 1.5), math.floor((y1 + cy) / 1.5) + 1):
-                gx_, gy_, gr = i * 2.6 - cx, j * 1.5 - cy, random.Random(f"grave:{i},{j}")
+        for i in range(math.floor((x0 + wx) / 2.6), math.floor((x1 + wx) / 2.6) + 1):
+            for j in range(math.floor((y0 + wy) / 1.5), math.floor((y1 + wy) / 1.5) + 1):
+                gx_, gy_, gr = i * 2.6 - wx, j * 1.5 - wy, random.Random(f"grave:{i},{j}")
                 pt = Point(gx_ + gr.uniform(-0.15, 0.15), gy_ + gr.uniform(-0.1, 0.1))
                 if gr.random() < 0.25 or not inner.contains(pt.buffer(0.6)) or pt.distance(kirk) < 2.0:
                     continue
