@@ -477,6 +477,8 @@ export default function Atlas({ branches, route }: {
       paint: { "line-color": "#f5c77e", "line-width": 1.5, "line-dasharray": [2, 1],
         "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.9, 16.5, 0] },
     });
+    // the whole of a battle map, to click: opens the place it's of (a map's spot has no dot on the globe)
+    map.addLayer({ id: "footprint-hit", type: "fill", source: "footprints", minzoom: 11, paint: { "fill-opacity": 0 } });
     map.addSource("villages", { type: "geojson", data: `${location.origin}${api.atlasFile(a.slug, "villages.geojson")}` });
     map.addLayer({
       id: "villages", type: "circle", source: "villages", minzoom: VILLAGE_DOTS_FROM,
@@ -572,7 +574,12 @@ export default function Atlas({ branches, route }: {
       }
       if (layer === "province-fill" && map.getLayer("villages")
         && map.queryRenderedFeatures(e.point, { layers: ["villages"] }).length) return;  // the village's note instead
-      const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}` : f.properties?.id;
+      if (layer === "province-fill" && map.getLayer("footprint-hit")
+        && map.queryRenderedFeatures(e.point, { layers: ["footprint-hit"] }).length) return;  // the map's place instead
+      if (layer === "footprint-hit"
+        && map.queryRenderedFeatures(e.point, { layers: ["places", "events", "villages"].filter((l) => map.getLayer(l)) }).length) return;
+      const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}`
+        : layer === "footprint-hit" ? f.properties?.place : f.properties?.id;
       if (id && layer !== "events") openRef.current(id);
       if (layer === "places" && map.getZoom() >= LOCAL_ZOOM && f.geometry.type === "Point") {
         map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number] });
@@ -584,7 +591,7 @@ export default function Atlas({ branches, route }: {
           .addTo(map);
       }
     };
-    for (const l of ["province-fill", "places", "events", "villages"]) {
+    for (const l of ["province-fill", "places", "events", "villages", "footprint-hit"]) {
       map.on("click", l, pick(l));
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
@@ -733,7 +740,7 @@ export default function Atlas({ branches, route }: {
     const fps = state.maps ?? [];
     (map.getSource("footprints") as GeoJSONSource).setData({
       type: "FeatureCollection",
-      features: fps.map((f) => ({ type: "Feature", properties: { id: f.id, name: f.name },
+      features: fps.map((f) => ({ type: "Feature", properties: { id: f.id, name: f.name, place: f.place },
         geometry: { type: "Polygon", coordinates: [[...f.corners, f.corners[0]]] } })),
     });
     for (const old of footprintIds.current) {

@@ -87,7 +87,10 @@ def test_painting_a_spot_makes_a_place_and_links_the_map_there(world, vtt):
     w = WorldView(world.all_documents("main"), 10)
     place = w.get(first["place"])
     assert place["location_type"] == "wilderness" and "local-map" in place["tags"] and place["province"]
-    fp = next(m for m in atlas_state(world, day=10)["maps"] if m["place"] == first["place"])
+    st = atlas_state(world, day=10)
+    fp = next(m for m in st["maps"] if m["place"] == first["place"])
+    # no dot for the spot on the globe (a batch of maps made a grid of them): the footprint marks it
+    assert first["place"] not in {f["properties"]["id"] for f in st["places"]["features"]}
     cx = sum(c[0] for c in fp["corners"]) / 4
     assert abs(cx - spot[0]) < 1e-3 and 42 < fp["width_m"] < 43.5  # a 140 ft map, right where we zoomed in
     assert linked["day"] == 10
