@@ -283,6 +283,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
     for loc in w.of_type("Location"):
         if pv and loc["@id"] not in pv.places and loc.get("location_type") != "continent":
             continue
+        if "local-map" in (loc.get("tags") or []) and not (pv and pv.where == loc["@id"]):
+            continue  # a battle map's spot: its footprint marks it (a dot per map made grids of them), unless the party is there
         xy = _coords(w, loc["@id"])
         if not xy:
             continue

@@ -643,7 +643,9 @@ existing places. The engine describes the spot from the world around it: the bio
 holds it, the nearest settlement (how far, which way), a road, river or coast close by, creatures known in that
 province's wilds (or the SRD's fauna for the biome) and recent public events nearby. You can edit the name and brief;
 the spot becomes a `wilderness` place (painting the same spot again repaints it), the VTT paints it, and the map is
-linked at true scale, so its footprint appears on the globe exactly where you zoomed in.
+linked at true scale, so its footprint appears on the globe exactly where you zoomed in. The spot gets no dot or
+name of its own on the globe (a batch of maps made a grid of them, unless the party is there): click the map's
+footprint to open it.
 
 **Battle maps from a town's own plan.** Inside a town whose plan is on the globe, the same panel offers **✦ Battle
 map here**: the VTT's battle-map worker ([battlemap/](battlemap/README.md)) cuts a 40 x 28 square window of the plan
