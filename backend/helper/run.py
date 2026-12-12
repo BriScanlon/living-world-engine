@@ -133,7 +133,8 @@ class Helper:
         r = self.client.put(f"/api/agents/jobs/{job['id']}/result", content=data,
                             headers={KEY_HEADER: self.key, "Content-Type": "application/x-tar"})
         if r.status_code in (409, 410):
-            log.info("Job %s was no longer wanted", job["id"])
+            log.info("%s block %s was no longer wanted (the engine restarted, or gave it to another machine)",
+                     job["payload"].get("slug"), job["payload"].get("block"))
             return False
         r.raise_for_status()
         return True
@@ -196,8 +197,8 @@ class Helper:
                 for fut in [f for f in flying if f.done()]:
                     job = flying.pop(fut)
                     try:
-                        self.send(job, fut.result())
-                        log.info("Sent %s block %s", job["payload"]["slug"], job["payload"]["block"])
+                        if self.send(job, fut.result()):  # else: no longer wanted (logged by send)
+                            log.info("Sent %s block %s", job["payload"]["slug"], job["payload"]["block"])
                     except Exception as e:  # noqa: BLE001
                         log.exception("Job %s failed", job["id"])
                         self.failed(job, e)
