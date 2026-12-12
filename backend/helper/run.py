@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -78,6 +78,7 @@ def update_error() -> dict[str, Any] | None:
 SHARE = {"ollama": True, "comfyui": True, "battlemap": True}  # --no-ollama, --no-comfyui, --no-battlemap
 COMFY_FOLDERS = ("checkpoints", "loras", "vae", "controlnet", "diffusion_models", "unet", "text_encoders", "clip")
 SERVICE_S = 60.0  # how often the local services are looked at again
+MISSING_S = 10.0  # ... a battle-map worker that wasn't there
 _services: dict[str, tuple[float, Any]] = {}
 
 
@@ -178,7 +179,8 @@ def battlemap(engine: str) -> dict[str, Any] | None:
     if not SHARE["battlemap"] or not engine:
         return None
     hit = _services.get("battlemap")
-    if hit and time.time() - hit[0] < SERVICE_S:
+    # not found is looked at again sooner: the worker the helper starts takes a few seconds to answer
+    if hit and time.time() - hit[0] < (SERVICE_S if hit[1] else MISSING_S):
         return hit[1]
     port, found = battlemap_port(), None
     try:
@@ -194,12 +196,36 @@ def battlemap(engine: str) -> dict[str, Any] | None:
     return found
 
 
+def stop_tree(p: subprocess.Popen) -> None:
+    """Stop a process and everything it started (the worker and its Blender)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=60)
+    else:
+        import signal
+        for sig, wait in ((signal.SIGTERM, 20), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(p.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                break
+            try:
+                p.wait(timeout=wait)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 class WorkerKeeper:
     """Runs this machine's battle-map worker (#159) when the installers set one up (``battlemap_blender`` in the
     helper's settings): ``python -m uvicorn battlemap.worker:app`` from the helper's own code, started again (after
     ``RESTART_S``) if it stops, and stopped with the helper, so it updates with it (#144)."""
     RESTART_S = 60.0
     CHECK_S = 10.0
+    DRAIN_S = 3600.0  # the longest an update waits for the worker's battle maps to finish
+    QUIET_S = 60.0  # out of the farm this long with nothing in hand: no job is still on its way
 
     def __init__(self, cfg: dict[str, Any]) -> None:
         self.cfg = cfg
@@ -232,9 +258,9 @@ class WorkerKeeper:
         cmd, env, work = self.command()
         work.mkdir(parents=True, exist_ok=True)
         out = open(work / "worker.log", "ab")  # noqa: SIM115 - the child keeps it
-        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        self.proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT,
-                                     creationflags=flags)
+        # its own process group: stopping it stops the Blender it runs too (left alone, Blender carried on)
+        extra: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}             if os.name == "nt" else {"start_new_session": True}
+        self.proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT, **extra)
         out.close()
         self.started = time.monotonic()
         _services.pop("battlemap", None)  # report it as soon as it answers
@@ -267,15 +293,43 @@ class WorkerKeeper:
         self.thread = threading.Thread(target=loop, name="battlemap-worker", daemon=True)
         self.thread.start()
 
+    def active(self) -> int | None:
+        """Battle maps the worker has in hand (waiting or being worked on); None if it doesn't answer."""
+        try:
+            r = httpx.get(f"http://127.0.0.1:{battlemap_port()}/health", timeout=5.0)
+            return int(r.json().get("active", r.json().get("queued")) or 0) if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
+
+    def drain(self, say: Callable[[], None] = lambda: None) -> None:
+        """Before an update: leave the farm (``say`` tells the engine, every ``CHECK_S``, that this machine is
+        updating and has no worker to offer, so the table stops getting it), then wait until the worker has finished
+        its battle maps, at most ``DRAIN_S``."""
+        if self.proc is None or self.proc.poll() is not None:
+            return
+        SHARE["battlemap"] = False
+        _services.pop("battlemap", None)
+        log.info("Leaving the battle-map farm: waiting for the worker's battle maps before updating")
+        start = quiet = time.monotonic()
+        while time.monotonic() - start < self.DRAIN_S and self.proc is not None and self.proc.poll() is None:
+            try:
+                say()
+            except Exception:  # noqa: BLE001 - the engine may be down; the wait goes on
+                pass
+            n = self.active()
+            if n:
+                quiet = time.monotonic()
+            elif time.monotonic() - quiet >= self.QUIET_S:
+                return
+            time.sleep(self.CHECK_S)
+        if time.monotonic() - start >= self.DRAIN_S:
+            log.warning("The worker still had battle maps after %s min: updating anyway", int(self.DRAIN_S / 60))
+
     def stop(self) -> None:
         self.quit.set()
         p, self.proc = self.proc, None
-        if p is not None and p.poll() is None:
-            p.terminate()
-            try:
-                p.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                p.kill()
+        if p is not None:
+            stop_tree(p)
 
 
 def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
@@ -544,6 +598,8 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         h.stop.set()
     finally:
+        if h.update:
+            keeper.drain(h.say_updating)  # its battle maps finish first
         keeper.stop()  # before an update swaps the code it runs
     if h.update:
         h.say_updating()

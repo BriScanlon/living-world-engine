@@ -114,10 +114,9 @@ try {
       icacls $blenderDir /reset /T /Q | Out-Null; Check "Setting access to Blender"
     }
     Say "Battle maps: the worker's packages, and textures and models from Poly Haven (CC0, about 260 MB the first time)"
-    & $venv -m pip install -q --disable-pip-version-check -r (Join-Path $new "battlemap
-equirements.txt"); Check "Installing the worker's packages"
+    & $venv -m pip install -q --disable-pip-version-check -r (Join-Path $new "battlemap\requirements.txt"); Check "Installing the worker's packages"
     $env:BATTLEMAP_ASSETS = Join-Path $Prefix "battlemap-assets"
-    & $venv (Join-Path $new "battlemap\scriptsetch_assets.py") | Out-Null; Check "Fetching textures and models"
+    & $venv (Join-Path $new "battlemap\scripts\fetch_assets.py") | Out-Null; Check "Fetching textures and models"
     Remove-Item Env:BATTLEMAP_ASSETS
   }
   $app = Join-Path $Prefix "app"
@@ -137,11 +136,12 @@ equirements.txt"); Check "Installing the worker's packages"
     Say "Battle maps: the worker's settings (its own key) and the firewall (its port; jobs need its key)"
     $port = if ($BattlemapPort -gt 0) { $BattlemapPort } else { 0 }
     & $venv -I -c @"
-import json, secrets, sys
+import json, os, secrets, sys
 p, pre, data, port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 c = json.load(open(p, encoding='utf-8'))
-c.update(battlemap_blender=pre + r'lenderlender.exe', battlemap_assets=pre + r'attlemap-assets',
-         battlemap_work=data + r'attlemap-work', battlemap_key=c.get('battlemap_key') or secrets.token_urlsafe(24))
+j = os.path.join
+c.update(battlemap_blender=j(pre, 'blender', 'blender.exe'), battlemap_assets=j(pre, 'battlemap-assets'),
+         battlemap_work=j(data, 'battlemap-work'), battlemap_key=c.get('battlemap_key') or secrets.token_urlsafe(24))
 if port:
     c['battlemap_port'] = port
 open(p, 'w', encoding='utf-8').write(json.dumps(c, indent=1))

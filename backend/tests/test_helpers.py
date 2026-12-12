@@ -467,6 +467,8 @@ def test_helpers_can_set_up_and_run_a_battlemap_worker(client, monkeypatch, tmp_
     assert not any(n.startswith("battlemap/tests/") for n in names)
     sh, ps = client.get("/api/agents/install.sh").text, client.get("/api/agents/install.ps1").text
     assert "--battlemap)" in sh and "sha256sum -c" in sh and "[switch]$Battlemap" in ps and "Get-FileHash" in ps
+    for text in (sh, ps):  # nothing but text (an escape slipped into one once: a backspace in a path)
+        assert not [c for c in text if ord(c) < 32 and c not in "\r\n\t"]
     ns = {"w": "http://schemas.microsoft.com/wix/2006/wi"}
     port = lambda root: root.find(".//w:Property[@Id='BATTLEMAPPORT']", ns).get("Value")  # noqa: E731
     assert port(ET.fromstring(msi.wxs("http://e"))) == "0"
@@ -496,3 +498,56 @@ def test_helpers_can_set_up_and_run_a_battlemap_worker(client, monkeypatch, tmp_
     p = keeper.proc
     keeper.stop()
     assert p.poll() is not None and keeper.proc is None
+
+
+def test_an_update_waits_for_the_workers_battle_maps(monkeypatch):
+    """#159: a helper about to update leaves the battle-map farm (telling the engine as it waits) and stops its
+    worker only once its battle maps are done, so a render isn't cut off."""
+    import sys
+    import subprocess
+    from helper import run as hr
+    monkeypatch.setattr(hr, "SHARE", {**hr.SHARE, "battlemap": True})
+    keeper = hr.WorkerKeeper({"battlemap_blender": "blender"})
+    keeper.proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    in_hand = [2, 1, 1, 0, 0, 0, 0]
+    monkeypatch.setattr(keeper, "active", lambda: in_hand.pop(0) if len(in_hand) > 1 else 0)
+    monkeypatch.setattr(keeper, "CHECK_S", 0.01)
+    monkeypatch.setattr(keeper, "QUIET_S", 0.03)
+    said = []
+    keeper.drain(lambda: said.append(hr.battlemap("http://engine:8000")))
+    assert hr.SHARE["battlemap"] is False and said and said[0] is None  # out of the farm while it waits
+    assert len(in_hand) <= 3 and keeper.proc.poll() is None  # it waited for the maps; the worker still ran
+    keeper.stop()
+    assert keeper.proc is None
+
+
+def test_stopping_the_worker_stops_its_blender_too(tmp_path):
+    """#159: the worker runs Blender as a child; stopping the worker left a render running on its own."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from helper import run as hr
+    pid_file = tmp_path / "child.pid"
+    parent = f"import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); " \
+             f"open(r'{pid_file}', 'w').write(str(c.pid)); time.sleep(120)"
+    extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    p = subprocess.Popen([sys.executable, "-c", parent], **extra)
+    for _ in range(100):
+        if pid_file.exists() and pid_file.read_text():
+            break
+        time.sleep(0.1)
+    child = int(pid_file.read_text())
+    hr.stop_tree(p)
+    assert p.poll() is not None
+    time.sleep(0.5)
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {child}", "/NH"], capture_output=True, text=True).stdout
+        assert str(child) not in out
+    else:
+        try:
+            os.kill(child, 0)
+            alive = open(f"/proc/{child}/stat").read().split(")")[1].split()[0] != "Z"
+        except (ProcessLookupError, FileNotFoundError):
+            alive = False
+        assert not alive

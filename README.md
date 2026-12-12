@@ -811,7 +811,9 @@ settings) joins the farm: the engine sends it to the VTT, and each battle map go
 in hand for each of its lanes (the configured `VTT_BATTLEMAP_URL` wins a tie). The installers set one up (#159): tick *It renders battle maps too*
 when adding a machine (Linux `--battlemap`, Windows the battle-map .msi or `-Battlemap`). That adds Blender
 4.2.5 (blender.org, checksum and signature checked) and the Poly Haven textures and models (about 650 MB in all);
-the helper runs the worker with its own key, starts it again if it stops, and updates it with itself. Battle maps no
+the helper runs the worker with its own key, starts it again if it stops, and updates it with itself: before an
+update it leaves the farm and lets the worker finish the battle maps it has (up to an hour). Blender renders on
+whatever card it finds (NVIDIA, AMD, Intel) or on the processor. Battle maps no
 longer wait behind the
 VTT's other jobs: up to 8 from a table run at once, spread over the farm. `BATTLEMAP_FARM=false` keeps them on the
 configured worker.

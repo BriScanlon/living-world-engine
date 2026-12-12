@@ -306,7 +306,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   Helpers run the worker (#159): `helper/package.py` `entries()` adds `battlemap/` (beside the backend on the engine,
   inside `app/` on a helper; the image copies it to `/app/battlemap`); `helper.run.WorkerKeeper` starts
   `uvicorn battlemap.worker:app` when helper.json has `battlemap_blender` (+ `battlemap_assets`, `_work`, `_key`,
-  `_port`), restarts it after `RESTART_S`, stops it before exiting (so an update can swap the code). Installers:
+  `_port`), restarts it after `RESTART_S`, stops it before exiting (so an update can swap the code); before an update
+  `drain(say)` leaves the farm (`SHARE["battlemap"]` off, `say_updating` every `CHECK_S`) and waits until the worker's
+  `active` has been 0 for `QUIET_S` (at most `DRAIN_S`). Blender: `render.gpu()` tries OPTIX, CUDA, HIP, ONEAPI
+  (`DEVICE`), `denoise_on_card` uses OptiX only where Blender has it. Installers:
   `install.sh --battlemap [--battlemap-port N]`, `install.ps1 -Battlemap/-BattlemapPort` (Blender `BLENDER_VERSION`
   pinned sha256, Windows Authenticode; `fetch_assets.py`; firewall rule "LWE Helper battle maps"), .msi property
   `BATTLEMAPPORT` (`?battlemap=true`). `helper.launch` reinstalls `battlemap/requirements.txt` when it changed on such

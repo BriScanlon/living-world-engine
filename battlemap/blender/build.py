@@ -2347,7 +2347,7 @@ def build_plan():
     sc = reset(transparent=False)
     sc.cycles.samples = 96 if MODE == "evening" else 64
     sc.cycles.use_auto_tile, sc.cycles.tile_size = True, 1024  # smaller tiles: less memory at full size
-    sc.cycles.denoiser, sc.cycles.denoising_use_gpu = "OPTIX", True  # denoise on the card, not in RAM
+    denoise_on_card(sc)  # noqa: F821 - render.py's (exec-chained): on the card, not in RAM; OptiX only where there is one
     light_and_sky(sc)
     chimney = pbr("chimney", "brick", 0)
     flat = []
