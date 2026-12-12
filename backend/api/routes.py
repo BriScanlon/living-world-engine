@@ -484,6 +484,51 @@ def atlas_local_map(body: LocalMapBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
+class LocalMapsBody(BaseModel):
+    lon: float
+    lat: float
+    branch: str = MAIN
+    day: int | None = None
+    area: str = Field(default="around", pattern="^(around|town)$")  # the tiles round the spot, or the town's plan
+    radius: int = Field(default=1, ge=0, le=3)  # "around": 1 = 3 x 3 tiles
+    description: str | None = None
+    condition: str | None = Field(default=None, pattern="^(pristine|kept|worn|overgrown)$")
+    redo: bool = False  # make tiles that already have a map again
+    preview: bool = False  # only say what it would make
+
+
+@router.post("/atlas/local-maps")
+def atlas_local_maps(body: LocalMapsBody) -> dict[str, Any]:
+    """Battle maps of a whole area (#160): the tiles round a spot or a town's whole plan, sent across the battle-map
+    farm in waves (no two neighbours at once, so each paints up to the ones made before it), as one job in the tray.
+    ``preview``: the tiles and waves, nothing started."""
+    import jobs
+    from atlas import batch
+    from vtt_link import client
+    if not (-180 <= body.lon <= 180 and -90 <= body.lat <= 90):
+        raise HTTPException(400, "lon/lat out of range")
+    try:
+        p = batch.plan(_store(), body.lon, body.lat, area=body.area, radius=body.radius, branch=body.branch,
+                       day=body.day, redo=body.redo)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    out = {"name": p["name"], "tiles": len(p["tiles"]), "waves": [len(w) for w in p["waves"]],
+           "existing": p["existing"], "job": None}
+    if body.preview or not p["tiles"]:
+        return out
+    try:
+        if not client.battlemap_health().get("ok"):
+            raise HTTPException(400, "The tabletop has no battle-map worker that can render")
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+    b = batch.Batch(_store(), p, branch=body.branch, day=body.day, condition=body.condition,
+                    description=body.description)
+    what = f"all of {p['name']}" if p["name"] else f"{len(p['tiles'])} tiles round the spot"
+    job = jobs.track("battlemaps", f"Battle maps of {what}", branch=body.branch, poll=b.poll,
+                     give_up_s=batch.GIVE_UP_S, stoppable=True, on_start=lambda j: setattr(b, "job", j))
+    return {**out, "job": job["id"]}
+
+
 class PartyMarkBody(BaseModel):
     place: str
     state: str  # visited | heard | unknown
@@ -992,6 +1037,15 @@ def _world_block_jobs(now: float) -> list[dict[str, Any]]:
                     "progress": (st["done"] / total) if total else None, "error": st["failed"],
                     "started_at": st["started_at"], "finished_at": st["finished_at"]})
     return out
+
+
+@router.post("/jobs/{job_id}/stop")
+def stop_job(job_id: str) -> dict[str, Any]:
+    """Stop a batch of battle maps: the maps in hand finish, no more are started."""
+    import jobs
+    if not jobs.stop(job_id):
+        raise HTTPException(404, "No such running job to stop")
+    return {"ok": True}
 
 
 @router.delete("/jobs/{job_id}")

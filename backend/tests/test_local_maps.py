@@ -197,3 +197,49 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert other["place"] != out["place"]
     again = render_here(world, tile[0] + 0.0001, tile[1], day=10)  # ~8 m off: the same tile, the same spot again
     assert again["place"] == out["place"]
+
+
+def test_a_whole_town_is_mapped_in_waves_that_paint_up_to_each_other(world, vtt, monkeypatch):
+    """#160: every tile of a town's plan, sent in waves; each map after the first wave is given the maps already
+    made next door as its painter's context, and is linked where it belongs."""
+    from atlas import batch, tiles
+    from atlas.local import _atlas_dir
+    from atlas.townmap import town_dir
+    from graph.world import WorldView
+    from vtt_link import client
+    _, lon, lat = _greywater(world)
+    folder = _atlas_dir(WorldView(world.all_documents("main")))
+    c = tiles.centre(*tiles.tile_of(lon, lat))
+    dlon, dlat = 1.2 * tiles.TILE_W / tiles._m_per_deg_lon(c[1]), 1.2 * tiles.TILE_H / tiles.M_PER_DEG_LAT
+    ring = [[c[0], c[1]], [c[0] + dlon, c[1]], [c[0] + dlon, c[1] + dlat], [c[0], c[1] + dlat], [c[0], c[1]]]
+    town_dir(folder).mkdir(parents=True, exist_ok=True)
+    (town_dir(folder) / "greywater.geojson").write_text(json.dumps({
+        "type": "FeatureCollection", "properties": {"anchor": [lon, lat]},
+        "features": [{"type": "Feature", "properties": {"layer": "districts"},
+                      "geometry": {"type": "Polygon", "coordinates": [ring]}}]}), encoding="utf-8")
+    monkeypatch.setattr(client, "battlemap_health", lambda: {"ok": True})
+    sent = []
+
+    def render_battlemap(plan_, **kw):
+        jid = f"bm{len(sent)}"
+        sent.append({"at": kw["at"], "context": kw["context"]})
+        vtt[jid] = {"id": jid, "status": "done", "result_asset_id": f"map-{jid}", "input": {"tags": kw["tags"]}}
+        return vtt[jid]
+    monkeypatch.setattr(client, "render_battlemap", render_battlemap)
+
+    p = batch.plan(world, c[0] + 1e-5, c[1] + 1e-5, area="town", redo=True)
+    assert p["name"] == "Greywater" and len(p["tiles"]) >= 4 and len(p["waves"]) >= 3  # 1.2 tiles each way: 2 x 2+
+    b = batch.Batch(world, p, day=10)
+    for _ in range(10):
+        r = b.poll()
+        if r["status"] != "running":
+            break
+    assert r["status"] == "done" and len(b.made) == len(p["tiles"]), r
+    assert sent[0]["context"] == [] or len(p["waves"][0]) == len(sent)  # the first wave has nothing new next door
+    later = sent[len(p["waves"][0]):]
+    assert later and all(s["context"] for s in later)  # every later map paints up to maps already made
+    made_ids = {f"map-bm{k}" for k in range(len(sent))}
+    assert all(cx["map_id"] in made_ids or cx["map_id"].startswith("map-") for s in later for cx in s["context"])
+    assert batch.made(world, day=None) >= set(p["tiles"])  # all linked, each at its tile
+    again = batch.plan(world, c[0], c[1], area="town")
+    assert again["tiles"] == [] and again["existing"] == len(p["tiles"])  # made: left alone next time

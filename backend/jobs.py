@@ -44,12 +44,18 @@ def _campaign() -> str | None:
 
 
 def track(kind: str, title: str, *, place: str | None = None, branch: str = "main", poll: Poll | None = None,
-          ref: str | None = None) -> dict[str, Any]:
+          ref: str | None = None, give_up_s: float = GIVE_UP_S, stoppable: bool = False,
+          on_start: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Record a job the signed-in user started (and watch it, given ``poll``). ``kind``: paint | town-plan |
-    own-plan | portraits | plan-pins. ``ref`` is the job's own id where it has one (a VTT job, an own-plan job)."""
+    own-plan | portraits | plan-pins | battlemaps. ``ref`` is the job's own id where it has one (a VTT job, an
+    own-plan job). ``stoppable``: the tray offers Stop, which sets the job's ``stop`` (the poll decides what that
+    means); ``on_start`` gets the job before its watcher starts (a batch keeps it, to see ``stop``)."""
     job = {"id": uuid.uuid4().hex[:12], "kind": kind, "title": title, "place": place, "branch": branch,
            "campaign": _campaign(), "ref": ref, "status": "running", "message": None, "progress": None,
-           "error": None, "started_at": time.time(), "finished_at": None}
+           "error": None, "started_at": time.time(), "finished_at": None, "give_up_s": give_up_s,
+           "stoppable": stoppable, "stop": False}
+    if on_start:
+        on_start(job)
     user = _user()
     with _lock:
         mine = _jobs.setdefault(user, [])
@@ -75,7 +81,7 @@ def _watch(job: dict[str, Any], poll: Poll) -> None:
                 continue
             got = {"status": "failed", "error": str(e)}
         update(job, got)
-        if job["status"] == "running" and time.time() - started > GIVE_UP_S:
+        if job["status"] == "running" and time.time() - started > job.get("give_up_s", GIVE_UP_S):
             update(job, {"status": "failed", "error": "It took too long and was given up."})
 
 
@@ -104,6 +110,17 @@ def dismiss(job_id: str, user: str | None = None) -> bool:
         found = len(keep) != len(mine)
         mine[:] = keep
         return found
+
+
+def stop(job_id: str, user: str | None = None) -> bool:
+    """Ask a stoppable job to stop (a batch lets the maps in hand finish and starts no more)."""
+    with _lock:
+        for j in _jobs.get(user or _user(), []):
+            if j["id"] == job_id and j["status"] == "running" and j.get("stoppable"):
+                j["stop"] = True
+                j["message"] = "Stopping: the maps in hand will finish"
+                return True
+    return False
 
 
 def clear_finished(user: str | None = None) -> None:

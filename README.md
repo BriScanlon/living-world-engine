@@ -819,6 +819,15 @@ says why; `"battlemap_cpu": true` in its `helper.json` lets it in anyway. Battle
 VTT's other jobs: up to 8 from a table run at once, spread over the farm. `BATTLEMAP_FARM=false` keeps them on the
 configured worker.
 
+**A whole area at once**: under *✦ Battle map here* (and *Battle map from the atlas*), *Or a whole area at once…*
+makes 3 × 3, 5 × 5 or 7 × 7 maps round the spot, or **all of the town** (every tile its plan on the globe touches),
+up to 64 maps. It counts them first; tiles that already have a map are left alone unless you tick *Redo existing*,
+and tiles with nothing to build are skipped. The maps go out in four **waves** by the tiles' column and row, so no
+two neighbours are made together and each map is painted up to the maps made in the waves before it, so they join up
+edge to edge. One entry in the job tray follows the batch ("Wave 2 of 4: 9 of 25 made"); **Stop** lets the maps
+being made finish and starts no more. The batch is kept in memory like the tray's other jobs: a backend restart ends
+it, the maps already made stay.
+
 **What each machine is given**: under each machine, *Give it:* switches world building (CPU), its Ollama, its
 ComfyUI and its battle-map worker on or off separately, e.g. a GPU PC that should paint and answer model calls but not build the world map.
 Switching world building off sends the areas it holds back to the server. An Ollama that is the server's own
@@ -858,6 +867,8 @@ Interactive docs at `/docs`. Highlights:
 | GET · POST | `/api/party/map.webp?branch=&day=&style=` · `/api/party/map-to-table` | the party's overland map (`style`: `colour` or `ink`) · show it on the table |
 | GET | `/api/travel?a=&b=&branch=&day=` | route and days between two things: on foot, horseback, an army, news |
 | GET · POST | `/api/atlas/local-brief?lon=&lat=` · `/api/atlas/local-map` | describe a spot on the globe · paint it, or render it from the town's plan (`renderer` auto/plan/paint, `condition`; poll `/api/vtt/jobs/{job}/collect`) |
+| POST | `/api/atlas/local-maps` | battle maps of an area in waves across the farm (`area` around/town, `radius` 0-3, `condition`, `redo`; `preview` only counts them); one job in the tray |
+| POST | `/api/jobs/{id}/stop` | stop a batch of battle maps (the maps in hand finish) |
 | GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` and `outer.geojson` are made on first ask) |
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |

@@ -50,7 +50,8 @@ backend/
             towns + ports, balanced provinces, routes.py roads/trails/highways and sea lanes),
             service.py (atlas_state, place_detail), party.py (party knowledge/fog), party_map.py (overland image), cartography.py (its drawn look),
             travel.py (routes, roads, sea, paces), local.py (zoom-in maps of any spot), tiles.py (the battle-map tile grid: maps snap to it and paint up to their neighbours),
-            buildings.py (what each building of a town plan is: temple, inn, smithy, mill...; stored in the globe plan)
+            buildings.py (what each building of a town plan is: temple, inn, smithy, mill...; stored in the globe plan),
+            batch.py (battle maps of a whole area in waves across the farm, #160)
   wizard/   spec.py, builder.py (World Builder's Guidebook-style new-world wizard, one commit per step),
             prose.py (real model rewrites template descriptions in a 6th `[setup] prose` commit; public facts only)
   srd/      srd_5_2_1.json (generated, CC-BY-4.0) + catalogue.py (lookups, biome bestiary, NPC templates,
@@ -317,6 +318,15 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   pinned sha256, Windows Authenticode; `fetch_assets.py`; firewall rule "LWE Helper battle maps"), .msi property
   `BATTLEMAPPORT` (`?battlemap=true`). `helper.launch` reinstalls `battlemap/requirements.txt` when it changed on such
   a machine.
+  Many maps at once (#160, `atlas/batch.py`): `plan(area="around"|"town", radius, redo)` = tiles (`around`: a
+  square, each row's column found under the spot's longitude since columns shift between bands; `town_tiles`: tiles
+  the town plan's `_built_up` shape touches via `over`) less `made` (current battle `Map`s within `SAME_TILE_M` of a
+  tile centre), at most `MAX_TILES`; `waves` = parity classes `WAVE_ORDER` of (i, j), so no two tiles of a wave touch
+  (diagonals included) and their padded frames never meet. `Batch.poll` (the tray watcher calls it): `collect`s the
+  wave's VTT jobs; once none are running it `render_here`s the next wave's tile centres (ValueError = skipped, a VTT
+  error = failed), so `tiles.neighbours` of a later wave reads the earlier waves' linked Maps. `jobs.track(...,
+  give_up_s=, stoppable=, on_start=)`: `POST /api/jobs/{id}/stop` sets `job["stop"]`; the batch starts no more waves.
+  Route `POST /api/atlas/local-maps` (`preview`); frontend `AreaMaps` in `Atlas.tsx`, tray Stop in `JobTray.tsx`.
   Uses: `agents.USES` (cpu, ollama, comfyui, battlemap), per machine `uses` in `agents.json` (all on by default, `uses_of`);
   `lease` drops job kinds whose use (`JOB_USE`) is off, `services(kind)` skips machines with that use off, and
   `set_uses` (PATCH `/api/machines/{id}` `{"uses": {...}}`) expires its leases of a use switched off.
