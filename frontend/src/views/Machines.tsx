@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, Machine, Machines as MachineList, Me } from "../api";
+import { api, Machine, MachineUse, Machines as MachineList, Me } from "../api";
 import { Badge, Button, Card, Empty, ErrorBox, Spinner } from "../ui";
 
 const ago = (t: number) => {
@@ -54,6 +54,7 @@ export default function Machines({ me }: { me: Me | null }) {
             {list.machines.map((m) => (
               <MachineRow key={m.id} m={m} versions={list.versions} llm={list.llm} busy={busy === m.id} removing={removing === m.id}
                 onSwitch={() => act(m.id, () => api.setMachine(m.id, !m.enabled))}
+                onUse={(use, on) => act(m.id, () => api.setMachineUses(m.id, { [use]: on }))}
                 onRemove={() => (removing === m.id
                   ? act(m.id, () => api.removeMachine(m.id)).then(() => setRemoving(null))
                   : setRemoving(m.id))}
@@ -66,11 +67,12 @@ export default function Machines({ me }: { me: Me | null }) {
   );
 }
 
-function OllamaLine({ o, model, mock }: { o: NonNullable<Machine["capabilities"]["ollama"]>; model: string; mock: boolean }) {
-  const why = !o.reachable ? "the server can't reach it: set OLLAMA_HOST=0.0.0.0 on that machine and restart Ollama"
+function OllamaLine({ o, model, mock, off }: { o: NonNullable<Machine["capabilities"]["ollama"]>; model: string; mock: boolean; off: boolean }) {
+  const why = off && !o.is_server ? "switched off for this machine" : o.is_server ? "the server's own model server (LLM_BASE_URL)"
+    : !o.reachable ? "the server can't reach it: set OLLAMA_HOST=0.0.0.0 on that machine and restart Ollama"
     : !o.serves ? `it doesn't have ${model}: ollama pull ${model}`
     : mock ? "takes calls once the engine runs the real model (MOCK_LLM=false)" : "takes the engine's model calls";
-  const ok = o.reachable && o.serves;
+  const ok = o.reachable && o.serves && (!off || o.is_server);
   return (
     <div className="text-xs text-ink-400">
       <span className={ok ? "text-emerald-300" : "text-ember-300"}>Ollama</span>
@@ -79,8 +81,8 @@ function OllamaLine({ o, model, mock }: { o: NonNullable<Machine["capabilities"]
   );
 }
 
-function ComfyLine({ c }: { c: NonNullable<Machine["capabilities"]["comfyui"]> }) {
-  const why = !c.reachable ? "the server can't reach it: start ComfyUI with --listen on that machine"
+function ComfyLine({ c, off }: { c: NonNullable<Machine["capabilities"]["comfyui"]>; off: boolean }) {
+  const why = off ? "switched off for this machine" : !c.reachable ? "the server can't reach it: start ComfyUI with --listen on that machine"
     : !c.shared ? "not sent to the table (no VTT linked, or COMFY_POOL=false)"
     : "paints maps, portraits and studio packs when it's the least busy with the models a job needs";
   const ckpts = c.models?.checkpoints;
@@ -93,9 +95,38 @@ function ComfyLine({ c }: { c: NonNullable<Machine["capabilities"]["comfyui"]> }
   );
 }
 
-function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKeep }: {
+const USES: { use: MachineUse; label: string; what: string }[] = [
+  { use: "cpu", label: "World building", what: "builds areas of the world map (CPU)" },
+  { use: "ollama", label: "Ollama", what: "takes the engine's model calls" },
+  { use: "comfyui", label: "ComfyUI", what: "paints for the table: maps, portraits, battle maps" },
+];
+
+/** What the machine may be given, each one switched on or off. */
+function UseSwitches({ m, busy, onUse }: { m: Machine; busy: boolean; onUse: (use: MachineUse, on: boolean) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs">
+      <span className="text-ink-500">Give it:</span>
+      {USES.map(({ use, label, what }) => {
+        const has = use === "cpu" ? true : !!m.capabilities[use];
+        const own = use === "ollama" && m.capabilities.ollama?.is_server;
+        const title = !has ? `${label} wasn't found on it (it's looked for every minute)`
+          : own ? "This is the server's own Ollama (LLM_BASE_URL): the server always uses it; switching it here only stops it being counted twice"
+          : `${what}`;
+        return (
+          <label key={use} title={title} className={`flex items-center gap-1.5 ${has ? "text-ink-200" : "text-ink-600"} ${busy || !m.enabled ? "" : "cursor-pointer"}`}>
+            <input type="checkbox" className="accent-emerald-400" disabled={busy || !m.enabled}
+              checked={m.uses[use]} onChange={(e) => onUse(use, e.target.checked)} />
+            {label}{!has && " (not found)"}{own && " (the server's own)"}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemove, onKeep }: {
   m: Machine; versions: MachineList["versions"]; llm: MachineList["llm"]; busy: boolean; removing: boolean;
-  onSwitch: () => void; onRemove: () => void; onKeep: () => void;
+  onSwitch: () => void; onUse: (use: MachineUse, on: boolean) => void; onRemove: () => void; onKeep: () => void;
 }) {
   const cpu = m.capabilities.cpu;
   const behind = m.version.block !== undefined && (m.version.block !== versions.block || m.version.frame !== versions.frame);
@@ -121,8 +152,9 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onRemove, onKe
           {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}
           {m.added_by ? ` · added by ${m.added_by}` : ""}
         </div>
-        {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} />}
-        {m.capabilities.comfyui && <ComfyLine c={m.capabilities.comfyui} />}
+        {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} off={!m.uses.ollama} />}
+        {m.capabilities.comfyui && <ComfyLine c={m.capabilities.comfyui} off={!m.uses.comfyui} />}
+        <UseSwitches m={m} busy={busy} onUse={onUse} />
         {m.jobs.length > 0 && (
           <div className="text-xs text-ink-300">
             Building {m.jobs.map((j) => j.block ? `${j.slug} area ${j.block}` : j.kind).join(", ")}

@@ -295,6 +295,9 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   used by `flows.comfy_image`/`comfy_loop` and per picture in `studio/packs.paint`. Battle maps: the VTT adds `comfy` to
   the worker request and `battlemap/comfy_pick.pick` chooses (with no pool the old `paint.reachable(COMFY_URL)` check).
   `/api/machines` deep-copies capabilities before annotating them (they are the stored reports the pools read).
+  Uses: `agents.USES` (cpu, ollama, comfyui), per machine `uses` in `agents.json` (all on by default, `uses_of`);
+  `lease` drops job kinds whose use (`JOB_USE`) is off, `services(kind)` skips machines with that use off, and
+  `set_uses` (PATCH `/api/machines/{id}` `{"uses": {...}}`) expires its leases of a use switched off.
   Self-update (#144): the installers' services run `python -m helper.launch` (stdlib only; `layout()` = `<prefix>/app`
   beside `<prefix>/venv`, else it just runs the helper). It `chdir`s to the prefix and runs `python -m helper` as a child
   (`PYTHONPATH=app`, `LWE_HELPER_LAUNCHER=1`, `LWE_HELPER_UPDATE_ERROR`): on exit `UPDATE` (75) it downloads the
