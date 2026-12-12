@@ -191,7 +191,9 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemov
 }
 
 function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: number }; engine: string; onClose: () => void }) {
-  const linux = `curl -fsSL ${engine}/api/agents/install.sh | sudo sh -s -- --join ${code.code}`;
+  const [maps, setMaps] = useState(false);  // #159: it renders battle maps too
+  const linux = `curl -fsSL ${engine}/api/agents/install.sh | sudo sh -s -- --join ${code.code}${maps ? " --battlemap" : ""}`;
+  const msi = maps ? "lwe-helper-battlemaps.msi" : "lwe-helper.msi";
   const byHand = `python -m helper --engine ${engine} --join ${code.code}`;
   return (
     <div className="mb-4 space-y-2 rounded-lg border border-ember-600/40 bg-ember-600/10 p-3 text-sm text-ink-200">
@@ -202,6 +204,14 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
         </div>
         <Button onClick={onClose}>Done</Button>
       </div>
+      <label className="flex items-start gap-2 text-xs text-ink-300">
+        <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={maps} onChange={(e) => setMaps(e.target.checked)} />
+        <span>
+          <b className="text-ink-200">It renders battle maps too</b>: also installs Blender, its textures and models
+          (about 650 MB) and runs a battle-map worker, so the machine joins the battle-map farm. Best on a machine with a
+          graphics card; painting goes to a ComfyUI on the network.
+        </span>
+      </label>
       <p className="text-xs text-ink-400">
         <b className="text-ink-200">Linux</b> (Debian, Ubuntu, Fedora…): installs Python if needed, the engine's code
         and a <code>lwe-helper</code> service that starts with the machine. Run it again later to update.
@@ -214,8 +224,8 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
       </p>
       <a
         className="inline-block rounded bg-ember-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-ember-500"
-        href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}`}
-        download="lwe-helper.msi"
+        href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}${maps ? "&battlemap=true" : ""}`}
+        download={msi}
       >
         ⬇ Windows installer (.msi)
       </a>

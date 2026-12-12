@@ -808,7 +808,11 @@ run once more to get the launcher.
 **The battle-map farm** (#157, phase 1 #158): a helper machine that also runs a battle-map worker (`battlemap/`, on
 port 8095 or `BATTLEMAP_PORT`; its key from `BATTLEMAP_KEY`, `BATTLEMAP_KEY_FILE` or `battlemap_key` in the helper's
 settings) joins the farm: the engine sends it to the VTT, and each battle map goes to the worker with the fewest jobs
-in hand for each of its lanes (the configured `VTT_BATTLEMAP_URL` wins a tie). Battle maps no longer wait behind the
+in hand for each of its lanes (the configured `VTT_BATTLEMAP_URL` wins a tie). The installers set one up (#159): tick *It renders battle maps too*
+when adding a machine (Linux `--battlemap`, Windows the battle-map .msi or `-Battlemap`). That adds Blender
+4.2.5 (blender.org, checksum and signature checked) and the Poly Haven textures and models (about 650 MB in all);
+the helper runs the worker with its own key, starts it again if it stops, and updates it with itself. Battle maps no
+longer wait behind the
 VTT's other jobs: up to 8 from a table run at once, spread over the farm. `BATTLEMAP_FARM=false` keeps them on the
 configured worker.
 

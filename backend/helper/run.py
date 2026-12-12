@@ -11,6 +11,8 @@ import shutil
 import socket
 import sys
 import tarfile
+import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -190,6 +192,90 @@ def battlemap(engine: str) -> dict[str, Any] | None:
         found = None
     _services["battlemap"] = (time.time(), found)
     return found
+
+
+class WorkerKeeper:
+    """Runs this machine's battle-map worker (#159) when the installers set one up (``battlemap_blender`` in the
+    helper's settings): ``python -m uvicorn battlemap.worker:app`` from the helper's own code, started again (after
+    ``RESTART_S``) if it stops, and stopped with the helper, so it updates with it (#144)."""
+    RESTART_S = 60.0
+    CHECK_S = 10.0
+
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.cfg = cfg
+        self.proc: subprocess.Popen | None = None
+        self.started = 0.0
+        self.quit = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    @staticmethod
+    def code_root() -> Path:
+        """The folder holding both the ``helper`` and ``battlemap`` packages (a checkout: the repo, beside backend)."""
+        here = Path(__file__).resolve().parent.parent
+        return here if (here / "battlemap").is_dir() else here.parent
+
+    def wanted(self) -> bool:
+        return bool(self.cfg.get("battlemap_blender")) and SHARE["battlemap"]             and (self.code_root() / "battlemap" / "worker.py").exists()
+
+    def command(self) -> tuple[list[str], dict[str, str], Path]:
+        work = Path(self.cfg.get("battlemap_work") or Path(tempfile.gettempdir()) / "lwe-battlemap")
+        env = {**os.environ, "PYTHONPATH": str(self.code_root()), "BLENDER": str(self.cfg["battlemap_blender"]),
+               "BATTLEMAP_ASSETS": str(self.cfg.get("battlemap_assets") or ""), "BATTLEMAP_WORK": str(work),
+               "BATTLEMAP_KEY": battlemap_key()}
+        if self.cfg.get("battlemap_comfy"):
+            env["COMFY_URL"] = str(self.cfg["battlemap_comfy"])
+        cmd = [sys.executable, "-m", "uvicorn", "battlemap.worker:app", "--host", "0.0.0.0",
+               "--port", str(battlemap_port())]
+        return cmd, env, work
+
+    def start(self) -> None:
+        cmd, env, work = self.command()
+        work.mkdir(parents=True, exist_ok=True)
+        out = open(work / "worker.log", "ab")  # noqa: SIM115 - the child keeps it
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        self.proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                     creationflags=flags)
+        out.close()
+        self.started = time.monotonic()
+        _services.pop("battlemap", None)  # report it as soon as it answers
+        log.info("Started the battle-map worker on port %s (pid %s)", battlemap_port(), self.proc.pid)
+
+    def check(self) -> None:
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        if self.proc is not None:
+            log.warning("The battle-map worker stopped (exit %s); starting it again in %ss",
+                        self.proc.returncode, int(self.RESTART_S))
+            self.proc = None
+            self.started = time.monotonic()
+            return
+        if time.monotonic() - self.started >= self.RESTART_S or not self.started:
+            self.start()
+
+    def run(self) -> None:
+        if not self.wanted():
+            return
+
+        def loop() -> None:
+            while not self.quit.is_set():
+                try:
+                    self.check()
+                except Exception:  # noqa: BLE001 - keep trying; the helper goes on either way
+                    log.exception("Couldn't run the battle-map worker")
+                    self.started = time.monotonic()
+                self.quit.wait(self.CHECK_S)
+        self.thread = threading.Thread(target=loop, name="battlemap-worker", daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.quit.set()
+        p, self.proc = self.proc, None
+        if p is not None and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                p.kill()
 
 
 def capabilities(workers: int, engine: str = "") -> dict[str, Any]:
@@ -451,10 +537,14 @@ def main(argv: list[str] | None = None) -> None:
         log.info("Sent %s jobs", h.run_once())
         return
     log.info("Helping %s with %s workers", cfg["engine"], a.workers)
+    keeper = WorkerKeeper(cfg)
+    keeper.run()
     try:
         h.run()
     except KeyboardInterrupt:
         h.stop.set()
+    finally:
+        keeper.stop()  # before an update swaps the code it runs
     if h.update:
         h.say_updating()
         log.info("Stopping for helper.launch to update the code")

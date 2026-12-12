@@ -452,3 +452,47 @@ def test_a_helper_reports_its_battlemap_worker(monkeypatch, tmp_path):
                    "assets": True, "comfy": True}
     monkeypatch.setattr(hr, "SHARE", {**hr.SHARE, "battlemap": False})
     assert hr.battlemap("http://engine:8000") is None
+
+
+def test_helpers_can_set_up_and_run_a_battlemap_worker(client, monkeypatch, tmp_path):
+    """#159: the package carries the battle-map worker; the installers' battle-map option is there (Linux flag,
+    Windows parameter, the .msi's BATTLEMAPPORT); the helper runs the worker, starts it again when it stops, and
+    stops it with itself."""
+    import sys
+    import xml.etree.ElementTree as ET
+    from helper import msi, run as hr
+    from helper.package import backend_root, entries
+    names = [rel for rel, _ in entries(backend_root())]
+    assert "battlemap/worker.py" in names and "battlemap/blender/build.py" in names
+    assert not any(n.startswith("battlemap/tests/") for n in names)
+    sh, ps = client.get("/api/agents/install.sh").text, client.get("/api/agents/install.ps1").text
+    assert "--battlemap)" in sh and "sha256sum -c" in sh and "[switch]$Battlemap" in ps and "Get-FileHash" in ps
+    ns = {"w": "http://schemas.microsoft.com/wix/2006/wi"}
+    port = lambda root: root.find(".//w:Property[@Id='BATTLEMAPPORT']", ns).get("Value")  # noqa: E731
+    assert port(ET.fromstring(msi.wxs("http://e"))) == "0"
+    assert port(ET.fromstring(msi.wxs("http://e", "C", battlemap=True))) == "8095"
+    assert "-BattlemapPort [BATTLEMAPPORT]" in msi.wxs("http://e")
+
+    assert not hr.WorkerKeeper({}).wanted()  # not set up: nothing runs
+    keeper = hr.WorkerKeeper({"battlemap_blender": "blender", "battlemap_work": str(tmp_path)})
+    assert keeper.wanted() and keeper.code_root() == backend_root().parent
+    cmd, env, work = keeper.command()
+    assert cmd[2:5] == ["uvicorn", "battlemap.worker:app", "--host"] and env["BLENDER"] == "blender" and work == tmp_path
+    runs = []
+
+    def fake_command():  # a "worker" that stops at once the first time, then keeps running
+        runs.append(1)
+        code = "import time; time.sleep(60)" if len(runs) > 1 else "pass"
+        return [sys.executable, "-c", code], dict(env), tmp_path
+    monkeypatch.setattr(keeper, "command", fake_command)
+    monkeypatch.setattr(keeper, "RESTART_S", 0.0)
+    keeper.check()  # starts it
+    first = keeper.proc
+    first.wait(timeout=30)
+    keeper.check()  # it stopped: noted
+    assert keeper.proc is None
+    keeper.check()  # and started again
+    assert keeper.proc is not None and keeper.proc.poll() is None and len(runs) == 2
+    p = keeper.proc
+    keeper.stop()
+    assert p.poll() is not None and keeper.proc is None

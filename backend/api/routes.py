@@ -1682,7 +1682,7 @@ def agent_script(script: str, request: Request):
 
 
 @router.get("/machines/helper.msi")
-def machine_installer(request: Request, code: str = ""):
+def machine_installer(request: Request, code: str = "", battlemap: bool = False):
     """The Windows helper installer (#141), built here with wixl: the engine's address and, given one, a join code
     baked in, so it installs with a double-click."""
     from fastapi import Response
@@ -1692,6 +1692,7 @@ def machine_installer(request: Request, code: str = ""):
         raise HTTPException(503, "This server can't build Windows installers (wixl isn't installed)")
     if code and not re.fullmatch(r"[A-Za-z0-9-]{4,64}", code):
         raise HTTPException(422, "That isn't a join code")
-    data = msi.build(_engine_url(request), code)
+    data = msi.build(_engine_url(request), code, battlemap)
+    name = "lwe-helper-battlemaps.msi" if battlemap else "lwe-helper.msi"
     return Response(data, media_type="application/x-msi",
-                    headers={"Content-Disposition": 'attachment; filename="lwe-helper.msi"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

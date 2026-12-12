@@ -303,6 +303,14 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `/health` (worker's `active` = queued + running jobs), configured on a tie; `battlemaps.render` picks and POSTs
   under one lock, then polls that worker. `JobManager` runs battle maps outside the GPU queue (`_farm_one`, up to
   `BATTLEMAP_AT_ONCE`).
+  Helpers run the worker (#159): `helper/package.py` `entries()` adds `battlemap/` (beside the backend on the engine,
+  inside `app/` on a helper; the image copies it to `/app/battlemap`); `helper.run.WorkerKeeper` starts
+  `uvicorn battlemap.worker:app` when helper.json has `battlemap_blender` (+ `battlemap_assets`, `_work`, `_key`,
+  `_port`), restarts it after `RESTART_S`, stops it before exiting (so an update can swap the code). Installers:
+  `install.sh --battlemap [--battlemap-port N]`, `install.ps1 -Battlemap/-BattlemapPort` (Blender `BLENDER_VERSION`
+  pinned sha256, Windows Authenticode; `fetch_assets.py`; firewall rule "LWE Helper battle maps"), .msi property
+  `BATTLEMAPPORT` (`?battlemap=true`). `helper.launch` reinstalls `battlemap/requirements.txt` when it changed on such
+  a machine.
   Uses: `agents.USES` (cpu, ollama, comfyui, battlemap), per machine `uses` in `agents.json` (all on by default, `uses_of`);
   `lease` drops job kinds whose use (`JOB_USE`) is off, `services(kind)` skips machines with that use off, and
   `set_uses` (PATCH `/api/machines/{id}` `{"uses": {...}}`) expires its leases of a use switched off.
