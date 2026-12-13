@@ -474,6 +474,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   stands at its own spot (`lon`/`lat`), and **The locals know about it** (on by default) gives the town's people and
   factions a KNOWS of it, so forecasts can use it. Places with a spot show their kind's icon from zoom 13; **Move**
   on a place's card drags its pin again (not for towns and villages: their plans and maps are laid where they stand).
+* **New towns, villages and castles** — *Add a place here* also founds a settlement or stronghold (the amber
+  buttons: hamlet, village, town, city, capital, castle, fort, tower): it stands on its own, with **People** (a guess
+  by kind if left empty), **Held by** (the province's holder to start with: a ControlEdge from that day), **A port**
+  (ticked near the coast: its town plan gets a harbour) and *Whoever holds it knows about it*. It gets a town plan
+  link like any settlement, a pin dropped in it later lands inside it, a castle, fort or tower is built on battle maps
+  round it (`STRONGHOLD_TYPES`), and the parchment map draws it (`atlas/added.py` writes `added.geojson` from canon
+  and drops the cached tiles round it).
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

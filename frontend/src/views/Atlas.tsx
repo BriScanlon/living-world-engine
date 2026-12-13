@@ -104,7 +104,7 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
  * sprite sheet: the label fonts are bundled glyphs, which have no emoji. */
 const PLACE_ICONS: Record<string, string> = {
   tavern: "🍺", inn: "🛏️", temple: "🏛️", chapel: "⛪", shrine: "🕯️", shop: "🧺", market: "⚖️", smithy: "⚒️",
-  guildhall: "📜", manor: "🏡", palace: "👑", castle: "🏰", keep: "🏰", tower: "🗼", barracks: "⚔️", docks: "⚓",
+  guildhall: "📜", manor: "🏡", palace: "👑", castle: "🏰", keep: "🏰", fort: "🛡️", tower: "🗼", barracks: "⚔️", docks: "⚓",
   warehouse: "📦", hideout: "🗝️", park: "🌳", landmark: "🗿", ruin: "🏚️", camp: "⛺", cave: "🕳️", mine: "⛏️",
   mill: "🌾", watermill: "🌾", windmill: "🌾", granary: "🌾", stables: "🐎", bathhouse: "♨️", brewery: "🍺",
   playhouse: "🎭", theatre: "🎭", fightpit: "🥊", arena: "🥊", graveyard: "🪦", library: "📚", school: "📚",
@@ -114,6 +114,14 @@ const PLACE_ICONS: Record<string, string> = {
 const KIND_CHIPS = ["tavern", "inn", "temple", "shrine", "shop", "smithy", "guildhall", "manor", "house", "barracks",
   "docks", "hideout", "landmark", "ruin", "camp", "cave", "tower", "lair"];
 const PLACE_ICONS_FROM = 13;
+/** Settlements and strongholds the DM can found: they stand on their own, have people and a holder, and are drawn on
+ * the parchment map (atlas/added.py). */
+const SETTLE_CHIPS: [string, string][] = [["hamlet", "🛖"], ["village", "🏘️"], ["town", "🏙️"], ["city", "🏙️"],
+  ["capital", "👑"], ["castle", "🏰"], ["fort", "🛡️"], ["tower", "🗼"]];
+const SETTLEMENT_KINDS = ["hamlet", "village", "town", "city", "capital"];
+const HELD_KINDS = [...SETTLEMENT_KINDS, "castle", "keep", "fort", "tower"];
+const POPULATION_GUESS: Record<string, number> = { hamlet: 60, village: 300, town: 3000, city: 15000, capital: 40000,
+  castle: 150, keep: 80, fort: 120, tower: 10 };
 /** Settlements aren't moved by hand: their plans, villages and battle maps are laid where they stand. */
 const NOT_MOVED = ["continent", "capital", "city", "town", "village", "hamlet"];
 
@@ -2059,17 +2067,33 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
   const [inside, setInside] = useState("");
   const [description, setDescription] = useState("");
   const [locals, setLocals] = useState(true);
+  const [population, setPopulation] = useState("");
+  const [holder, setHolder] = useState("");
+  const [holders, setHolders] = useState<NamedDoc[]>([]);
+  const [port, setPort] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const chose = useRef({ kind: false, inside: false });  // what the DM picked stays when the pin moves
+  const chose = useRef({ kind: false, inside: false, holder: false, port: false });  // the DM's picks stay when the pin moves
+  const held = HELD_KINDS.includes(kind.trim()), settlement = SETTLEMENT_KINDS.includes(kind.trim());
+  useEffect(() => {
+    if (held && !holders.length) api.names(["Faction", "Character"], branch, day).then(setHolders).catch(() => undefined);
+  }, [held, branch, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickKind = (k: string) => {
+    chose.current.kind = true;
+    setKind(k);
+    if (HELD_KINDS.includes(k) && !chose.current.inside) setInside("");  // a new town or castle stands on its own
+  };
   useDragPin(mapRef, at, setPos);
   useEffect(() => {
     let live = true;
     api.spot(pos.lon, pos.lat, branch, day).then((s) => {
       if (!live) return;
       setSpot(s);
-      if (!chose.current.inside || !s.inside.some((p) => p.id === inside)) setInside(s.inside[0]?.id ?? "");
+      if (!chose.current.inside || !s.inside.some((p) => p.id === inside))
+        setInside(chose.current.kind && HELD_KINDS.includes(kind) ? "" : s.inside[0]?.id ?? "");
       if (!chose.current.kind) setKind(kindAt(s));
+      if (!chose.current.holder) setHolder(s.holder?.id ?? "");
+      if (!chose.current.port) setPort(s.coast_km != null && s.coast_km < 1.5);
     }).catch((e) => live && setErr((e as Error).message));
     return () => { live = false; };
   }, [pos, branch, day]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2085,7 +2109,12 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
       const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim() || "place", lon: pos.lon, lat: pos.lat };
       if (inside) fields.parent = inside;
       if (description.trim()) fields.description = description.trim();
-      const r = await api.addDoc({ type: "Location", fields, branch, day, locals_know: !!inside && locals });
+      if (held) {
+        if (population.trim()) fields.population = population.trim();
+        if (holder) fields.controller = holder;
+        if (settlement && port) fields.tags = ["port"];
+      }
+      const r = await api.addDoc({ type: "Location", fields, branch, day, locals_know: (!!inside || (held && !!holder)) && locals });
       onAdded(r.id);
     } catch (e) {
       setErr((e as Error).message);
@@ -2111,8 +2140,17 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
         </Field>
         <Field label="Kind">
           <div className="mb-1.5 flex flex-wrap gap-1">
+            {SETTLE_CHIPS.map(([k, icon]) => (
+              <button key={k} type="button" onClick={() => pickKind(k)}
+                className={cx("rounded-full px-2 py-0.5 text-xs ring-1", kind === k
+                  ? "bg-amber-500 text-ink-950 ring-amber-400" : "bg-ink-800 text-amber-200 ring-amber-900/60 hover:ring-ink-500")}>
+                {icon} {k}
+              </button>
+            ))}
+          </div>
+          <div className="mb-1.5 flex flex-wrap gap-1">
             {KIND_CHIPS.map((k) => (
-              <button key={k} type="button" onClick={() => { chose.current.kind = true; setKind(k); }}
+              <button key={k} type="button" onClick={() => pickKind(k)}
                 className={cx("rounded-full px-2 py-0.5 text-xs ring-1", kind === k
                   ? "bg-amber-500 text-ink-950 ring-amber-400" : "bg-ink-800 text-ink-200 ring-ink-700 hover:ring-ink-500")}>
                 {PLACE_ICONS[k]} {k}
@@ -2120,9 +2158,32 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
             ))}
           </div>
           <input className={inputCls} list="place-kinds" value={kind} placeholder="or any other kind"
-            onChange={(e) => { chose.current.kind = true; setKind(e.target.value); }} />
+            onChange={(e) => pickKind(e.target.value)} />
           <datalist id="place-kinds">{PLACE_KINDS.map((k) => <option key={k} value={k} />)}</datalist>
         </Field>
+        {held && spot && !spot.on_land && (
+          <p className="text-[11px] text-amber-300">The pin is at sea: drag it onto land.</p>
+        )}
+        {settlement && spot?.settlement && (
+          <p className="text-[11px] text-amber-300">This spot is already in {spot.settlement.name}: a new {kind} here would sit on top of it.</p>
+        )}
+        {held && <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="People">
+              <input className={inputCls} type="number" min={0} value={population} placeholder={String(POPULATION_GUESS[kind.trim()] ?? "")}
+                onChange={(e) => setPopulation(e.target.value)} />
+            </Field>
+            {settlement && (
+              <label className="mt-5 flex items-center gap-2 text-xs text-ink-300" title="Its town plan gets a harbour">
+                <input type="checkbox" className="accent-amber-500" checked={port} onChange={(e) => { chose.current.port = true; setPort(e.target.checked); }} />
+                A port
+              </label>
+            )}
+          </div>
+          <Field label="Held by" hint={spot?.holder ? `${spot.holder.name} holds this province` : undefined}>
+            <RefPicker value={holder} choices={holders} onChange={(v) => { chose.current.holder = true; setHolder(v); }} />
+          </Field>
+        </>}
         <Field label="Inside">
           <select className={inputCls} value={inside} onChange={(e) => { chose.current.inside = true; setInside(e.target.value); }}>
             {(spot?.inside ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind ? ` (${p.kind})` : ""}</option>)}
@@ -2136,11 +2197,11 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
           <textarea className={cx(inputCls, "min-h-[3.5rem]")} value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder="What it's like, who runs it, who drinks there…" />
         </Field>
-        {inside && (
+        {(inside || (held && holder)) && (
           <label className="flex items-start gap-2 text-xs text-ink-300"
-            title="Forecasts only use what someone knows: the people and factions of the town learn of it">
+            title="Forecasts only use what someone knows: the people and factions of the town (or whoever holds it) learn of it">
             <input type="checkbox" className="mt-0.5 accent-amber-500" checked={locals} onChange={(e) => setLocals(e.target.checked)} />
-            The locals know about it
+            {inside ? "The locals know about it" : "Whoever holds it knows about it"}
           </label>
         )}
         <ErrorBox error={err} />

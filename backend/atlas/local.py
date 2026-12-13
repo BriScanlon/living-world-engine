@@ -257,6 +257,10 @@ def plan_here(store: GraphStore, lon: float, lat: float, *, branch: str = "main"
     return {"place": place_id, "name": s["name"], **save_town_plan(store, place_id, branch, info["day"], push=push)}
 
 
+STRONGHOLD_TYPES = {"castle": "keep", "keep": "keep", "citadel": "keep", "fort": "fort", "tower": "watchtower",
+                    "watchtower": "watchtower"}  # a place's kind (location_type) as a battle map's stronghold
+
+
 def stronghold_kind(name: str | None) -> str | None:
     """watchtower, keep or fort, if the name says so."""
     for kind, pattern in STRONGHOLD_WORDS:
@@ -275,7 +279,7 @@ def strongholds_near(w: WorldView, lon: float, lat: float, name: str | None = No
                 "properties": {"layer": "landmarks", "kind": kind, "seed": seed}}
     out = []
     for l in w.of_type("Location"):
-        kind = stronghold_kind(l.get("name"))
+        kind = STRONGHOLD_TYPES.get(l.get("location_type") or "") or stronghold_kind(l.get("name"))
         if kind and l.get("lon") is not None and l.get("location_type") not in NOT_STRONGHOLDS                 and haversine_km((lon, lat), (l["lon"], l["lat"])) <= STRONGHOLD_KM:
             out.append(mark(kind, l["lon"], l["lat"], l["@id"]))
     kind = stronghold_kind(name)
@@ -302,7 +306,13 @@ def spot(store: GraphStore, lon: float, lat: float, branch: str = "main", day: i
     out: dict[str, Any] = {"lon": round(lon, 6), "lat": round(lat, 6), "day": w.day,
                            "on_land": any(pg.contains(pt) for _, _, pg in _features(folder, "land")),
                            "province": {"id": prov["@id"], "name": prov["name"]} if prov else None,
+                           "holder": None, "coast_km": None,
                            "settlement": None, "district": None, "building": None, "inside": []}
+    if prov and w.controller_of(prov["@id"]):
+        h = w.controller_of(prov["@id"])
+        out["holder"] = {"id": h, "name": w.name(h)}  # who'd hold a new town or castle here
+    coast = min((_km(pg.boundary, lon, lat) for _, pg, _ in _features(folder, "land")), default=None)
+    out["coast_km"] = round(coast, 2) if coast is not None else None
     s = settlement_at(w, folder, lon, lat)
     if not s:
         return out

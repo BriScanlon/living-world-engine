@@ -274,3 +274,45 @@ def test_a_spot_says_which_town_district_and_building_a_new_place_would_be_in(wo
     assert spot(world, lon + 0.002, lat + 0.002)["building"] is None   # in the ward, between buildings
     far = spot(world, lon + 3, lat + 3)
     assert far["settlement"] is None and far["inside"] == []
+
+
+def test_a_new_town_and_castle_are_held_drawn_and_built_on_battle_maps(world):
+    import json as _json
+
+    from atlas import added, parchment
+    from atlas.local import _atlas_dir, spot, strongholds_near
+    from atlas.service import plan_slug, place_detail
+    from graph.edit import add
+    from graph.world import WorldView
+    w0 = WorldView(world.all_documents("main"), 10)
+    town = w0.get("Location/greywater")
+    lon, lat = town["lon"] + 0.6, town["lat"] + 0.4               # open country, away from Greywater
+    here = spot(world, lon, lat)
+    assert here["settlement"] is None and "coast_km" in here
+    holder = here["holder"]["id"] if here["holder"] else "Faction/house-vane"
+    out = add(world, "Location", {"name": "Thornwick", "location_type": "village", "lon": lon, "lat": lat,
+                                  "controller": holder, "tags": ["port"]}, "main", 10, locals_know=True)
+    w = WorldView(world.all_documents("main"), 10)
+    doc = w.get(out["id"])
+    assert doc["population"] == 300 and w.controller_of(out["id"]) == holder   # a village's people; who holds it
+    assert out["known_by"] == 1 and out["id"] in w.known_ids(holder)
+    assert place_detail(world, out["id"], "main", 10)["town_plan"]            # a village gets its plan link
+    assert spot(world, lon + 0.0005, lat)["settlement"]["id"] == out["id"]    # and a pin there is now in it
+
+    keep = add(world, "Location", {"name": "Old Grey", "location_type": "castle", "lon": lon + 0.05, "lat": lat},
+               "main", 10)
+    marks = strongholds_near(WorldView(world.all_documents("main"), 10), lon + 0.05, lat)
+    assert [m["properties"]["kind"] for m in marks] == ["keep"]               # a castle by its kind, not its name
+
+    folder = _atlas_dir(w)
+    assert added.sync(world) >= 2
+    drawn = {f["properties"]["name"]: f["properties"] for f in
+             _json.loads((folder / "added.geojson").read_text(encoding="utf-8"))["features"]}
+    assert drawn["Thornwick"]["kind"] == "village" and drawn["Thornwick"]["port"] and drawn["Old Grey"]["kind"] == "castle"
+    slug = plan_slug(w)
+    stamp = (folder / "land.geojson").stat().st_mtime + (folder / "added.geojson").stat().st_mtime
+    reg = parchment._region(slug, stamp)
+    near = lambda c, x: abs(c[0] - x) < 1e-4 and abs(c[1] - lat) < 1e-4  # noqa: E731
+    kinds = [k for c, k in reg["villages"] if near(c, lon) or near(c, lon + 0.05)]
+    assert sorted(kinds) == ["castle", "village"]
+    assert keep["id"]

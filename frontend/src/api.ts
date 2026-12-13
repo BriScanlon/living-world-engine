@@ -751,6 +751,8 @@ export interface Spot {
   day: number;
   on_land: boolean;
   province: { id: string; name: string } | null;
+  holder: { id: string; name: string } | null;  // who holds the province
+  coast_km: number | null;
   settlement: { id: string | null; name: string; kind: string } | null;
   district: { id: string | null; name: string | null } | null;
   building: { kind: string; name: string | null } | null;

@@ -55,6 +55,7 @@ from atlas.blockgen import BLOCK_VERSION as _BLOCK_VERSION  # noqa: E402
 VERSION = f"{VERSION}-b{_BLOCK_VERSION}"
 
 
+STRONGHOLD_EMBLEM = {"castle": "castle", "keep": "castle", "fort": "castle", "tower": "tower", "watchtower": "tower"}
 VILLAGE_K = 0.6  # villages' symbol scale (towns are 0.8, capitals 1)
 
 
@@ -124,8 +125,13 @@ def _plans_of(files: tuple[tuple[str, int], ...]) -> list[tuple[str, Any]]:
 
 def forget_plan_tiles(slug: str, bounds: tuple[float, float, float, float]) -> int:
     """Drop the cached tiles a town plan covers (every look, from PLANS_FROM): they are drawn again round it."""
+    return forget_tiles(slug, bounds, PLANS_FROM)
+
+
+def forget_tiles(slug: str, bounds: tuple[float, float, float, float], from_zoom: int = 0) -> int:
+    """Drop the cached tiles round ``bounds`` (lon/lat), every look, from ``from_zoom``: they are drawn again."""
     gone = 0
-    for z in range(PLANS_FROM, MAX_ZOOM + 1):
+    for z in range(from_zoom, MAX_ZOOM + 1):
         n = 2 ** z
         tx = lambda lon: int((lon + 180) / 360 * n)  # noqa: E731
         ty = lambda lat: int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)  # noqa: E731
@@ -154,6 +160,13 @@ def _region(slug: str, stamp: float) -> dict[str, Any]:
     from atlas.villages import ensure_villages
     ensure_villages(atlas_path(slug), slug)  # older atlases: made from their layers the first time
     villages = [(f["geometry"]["coordinates"], f["properties"].get("kind")) for f in _layer(slug, "villages")]
+    # the DM's own towns, villages and castles (atlas.added): towns are drawn with the import's, the rest as their kind
+    for f in _layer(slug, "added"):
+        c, p = f["geometry"]["coordinates"], f["properties"]
+        if p.get("kind") in ("town", "city", "capital"):
+            burgs.append((c, {**p, "added": True}))
+        else:
+            villages.append((c, p.get("kind")))
     return {"bbox": (minx - pad, miny - pad, maxx + pad, maxy + pad), "cell_km": cell_km, "provinces": provinces,
             "burgs": burgs, "villages": villages}
 
@@ -253,7 +266,9 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
     ``start_outer``: start making that world if it isn't there (a worker process only looks)."""
     from atlas.party_map import STYLES, draw_world
     land_file = atlas_path(slug) / "land.geojson"
-    reg = _region(slug, land_file.stat().st_mtime if land_file.exists() else 0.0)
+    added_file = atlas_path(slug) / "added.geojson"
+    reg = _region(slug, (land_file.stat().st_mtime if land_file.exists() else 0.0)
+                  + (added_file.stat().st_mtime if added_file.exists() else 0.0))
     T = TILE * RENDER
     probe = MercatorTile(z, x, y, T, 0)
     lon0, lat1 = probe.inverse(0, 0)
@@ -318,7 +333,12 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
             for c, kind in reg["villages"] + block_villages:
                 px_, py_ = proj(c[0], c[1])
                 if -band <= px_ - margin <= T + band and -band <= py_ - margin <= T + band:
-                    if kind == "village":
+                    if kind in STRONGHOLD_EMBLEM:  # the DM's castles and towers (atlas.added)
+                        emblem = STRONGHOLD_EMBLEM[kind]
+                        half = emblems.SIZE.get(emblem, 20) * SS * VILLAGE_K * 0.5
+                        avoid.append((px_ - half * 1.2, py_ - half * 1.3, px_ + half * 1.2, py_ + half * 1.1))
+                        marks.append((emblem, px_, py_, VILLAGE_K, False))
+                    elif kind == "village":
                         half = emblems.SIZE["village"] * SS * VILLAGE_K * 0.5
                         avoid.append((px_ - half * 1.2, py_ - half * 1.3, px_ + half * 1.2, py_ + half * 1.1))
                         marks.append(("village", px_, py_, VILLAGE_K, False))

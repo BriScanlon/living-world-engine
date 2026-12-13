@@ -7,6 +7,7 @@ import re
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -28,6 +29,8 @@ from ingestion import audio, documents
 from ingestion.pipeline import JOBS, Source, start_job
 from simulation.engine import resume_forecast, start_forecast
 from simulation.models import ForecastRequest
+
+log = logging.getLogger(__name__)
 from simulation.runs import RunBusy, registry
 
 router = APIRouter(prefix="/api")
@@ -352,9 +355,21 @@ def add_doc(body: AddBody) -> dict[str, Any]:
         if prov:
             fields["province"] = prov["id"]
     try:
-        return add(_store(), body.type, fields, body.branch, body.day, locals_know=body.locals_know)
+        out = add(_store(), body.type, fields, body.branch, body.day, locals_know=body.locals_know)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    if body.type == "Location" and body.branch == MAIN:
+        _sync_added()
+    return out
+
+
+def _sync_added() -> None:
+    """The DM's own towns, villages and castles onto the parchment map (atlas.added)."""
+    from atlas import added
+    try:
+        added.sync(_store())
+    except Exception:  # noqa: BLE001 - the place is saved; only the drawing waits
+        log.warning("Couldn't update the added places' drawing", exc_info=True)
 
 
 @router.post("/world/edit/{doc_id:path}")
@@ -370,6 +385,9 @@ def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
     if {"name", "controller"} & set(out["changed"]):  # the players' map letters names and colours realms
         refresh_if_shown(_store(), body.branch, out["day"])
+    if doc_id.startswith("Location/") and body.branch == MAIN \
+            and {"name", "lon", "lat", "location_type", "parent", "tags"} & set(out["changed"]):
+        _sync_added()
     return out
 
 

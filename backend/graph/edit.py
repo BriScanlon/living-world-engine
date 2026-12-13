@@ -72,6 +72,10 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
     return value
 
 
+# a new settlement or stronghold without a population: about this many people (the town plan and its reach use it)
+POPULATION = {"hamlet": 60, "village": 300, "town": 3000, "city": 15000, "capital": 40000, "castle": 150, "keep": 80,
+              "fort": 120, "tower": 10}
+
 PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "tavern", "inn", "shop", "temple",
                "guildhall", "manor", "palace", "barracks", "docks", "warehouse", "hideout", "park", "landmark"]
 
@@ -89,11 +93,16 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     day = day if day is not None else WorldView(docs).max_day()
     w = WorldView(docs, day)
     kinds = EDITABLE[doc_type]
+    fields = dict(fields)
+    holder_ref = fields.pop("controller", None) if doc_type in HOLDABLE else None
     unknown = set(fields) - set(kinds)
     if unknown:
         raise ValueError(f"Can't set {', '.join(sorted(unknown))} on a {doc_type}")
+    holder = _value("controller", ("Faction", "Character"), holder_ref, w) if holder_ref else None
     with _catalogue(store, fields):
         values = {k: _value(k, kinds[k], v, w) for k, v in fields.items()}
+    if doc_type == "Location" and values.get("location_type") in POPULATION and not values.get("population"):
+        values["population"] = POPULATION[values["location_type"]]
     if doc_type == "Monster" and values.get("srd_ref") and not values.get("challenge"):
         from srd import catalogue
         with _catalogue(store, fields):
@@ -112,9 +121,13 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     uid = stable_uid(slugify(name), within)  # the same name in another town is another place
     if f"{doc_type}/{uid}" in w.all:
         raise ValueError(f"There's already a {doc_type.lower()} called {name} there")
-    doc = b.entity(doc_type, name, uid=uid, start=day, **values)
+    doc = b.entity(doc_type, name, uid=uid, start=day, session=f"dm/{branch}", **values)
     knowers = _locals(w, parent["@id"]) if parent and locals_know else []
+    if holder and locals_know and holder not in knowers:
+        knowers.append(holder)  # whoever holds a new town or castle knows of it
     edges = [b.knows(a, doc["@id"], start=day, note="A local: knows the places of their own town.") for a in knowers]
+    if holder:
+        edges.append(b.control(holder, "CONTROLS", doc["@id"], start=day, note="Set by the DM."))
     where = f" in {parent['name']}" if parent else ""
     store.upsert([doc, *edges], branch, f"[dm] Added {name}{where}")
     return {"id": doc["@id"], "day": day, "known_by": len(knowers)}
