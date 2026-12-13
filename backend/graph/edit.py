@@ -86,12 +86,26 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province;
     given ``lon``/``lat`` it stands at its own spot. ``locals_know``: the people and factions of the place it is
     inside know of it from that day (agents reason only over what they know, so otherwise no forecast would use it)."""
-    from graph.schema import slugify, stable_uid
     if doc_type not in EDITABLE:
         raise ValueError(f"Can't add a {doc_type} here")
     docs = store.all_documents(branch)
     day = day if day is not None else WorldView(docs).max_day()
     w = WorldView(docs, day)
+    doc, edges, knowers = build(store, w, doc_type, fields, branch, locals_know)
+    parent = w.get(doc.get("parent"))
+    where = f" in {parent['name']}" if parent else ""
+    store.upsert([doc, *edges], branch, f"[dm] Added {doc['name']}{where}")
+    return {"id": doc["@id"], "day": w.day, "known_by": len(knowers)}
+
+
+def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any], branch: str = "main",
+          locals_know: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """What :func:`add` saves, unsaved: the new doc, its edges (who knows of it, who holds it) and who knows of it.
+    ``w`` is the world on the day it starts (it may hold docs not saved yet, as :mod:`graph.found` builds a town)."""
+    from graph.schema import slugify, stable_uid
+    if doc_type not in EDITABLE:
+        raise ValueError(f"Can't add a {doc_type} here")
+    day = w.day
     kinds = EDITABLE[doc_type]
     fields = dict(fields)
     holder_ref = fields.pop("controller", None) if doc_type in HOLDABLE else None
@@ -128,9 +142,7 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     edges = [b.knows(a, doc["@id"], start=day, note="A local: knows the places of their own town.") for a in knowers]
     if holder:
         edges.append(b.control(holder, "CONTROLS", doc["@id"], start=day, note="Set by the DM."))
-    where = f" in {parent['name']}" if parent else ""
-    store.upsert([doc, *edges], branch, f"[dm] Added {name}{where}")
-    return {"id": doc["@id"], "day": day, "known_by": len(knowers)}
+    return doc, edges, knowers
 
 
 def _catalogue(store: GraphStore, fields: dict[str, Any]):

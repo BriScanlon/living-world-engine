@@ -480,7 +480,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   (ticked near the coast: its town plan gets a harbour) and *Whoever holds it knows about it*. It gets a town plan
   link like any settlement, a pin dropped in it later lands inside it, a castle, fort or tower is built on battle maps
   round it (`STRONGHOLD_TYPES`), and the parchment map draws it (`atlas/added.py` writes `added.geojson` from canon
-  and drops the cached tiles round it).
+  and drops the cached tiles round it). **More details…** opens a wizard to found it whole, in one save: the place;
+  who holds it and its ruler (someone new, with a title by kind, or someone already in the world); places inside it
+  (suggested by kind, with names); people (one to run each place, with the usual role) and creatures (from the
+  bestiary); anyone already in the world to move there; and who knows of it (the locals and holder, and whether the
+  players have heard of it or been there). `POST /api/world/found` (`graph/found.py`).
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

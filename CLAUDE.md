@@ -421,7 +421,9 @@ main for Locations) writes `<atlas>/added.geojson`: settlements and strongholds 
 in `burgs` (by uid, or within `SAME_DEG` of a burg) and `parchment.forget_tiles` round what changed; `parchment._region`
 (keyed by land + added mtimes) draws towns/cities/capitals with the burgs and villages, castles and towers
 (`STRONGHOLD_EMBLEM`) with the village dots. `local.STRONGHOLD_TYPES` makes a castle/fort/tower a battle-map
-stronghold by its kind.
+stronghold by its kind. *More details…* (`FoundWizard`, 5 steps, portalled to the body) posts `/api/world/found`:
+`graph/found.py` `found` builds every doc with `edit.build` (what `add` saves, unsaved) against a WorldView it `_put`s
+each new doc into, so later docs can sit in earlier ones; `at` indexes the named places; one `[dm] Founded ...` commit.
 
 People, creatures and things (step B): `AtPlace` lists on a DM Location card (`place_detail` `people`/`monsters`/`items`,
 each with `here`: at the place itself, not a place inside it; only one level down) with `LinkOrCreate`: `/world/names`
