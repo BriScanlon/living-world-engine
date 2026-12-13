@@ -188,4 +188,3 @@ def test_a_tie_set_through_the_route_is_undone_like_any_edit(store, monkeypatch)
     assert c.post("/api/world/undo-edit", json={"commit": card["last_edit"]["commit"]}).status_code == 200
     assert wenna not in {x["id"] for x in place_detail(store, callum, "main")["relationships"] if x["way"] == "out"} \
         or all(x["trust"] != 55 for x in place_detail(store, callum, "main")["relationships"] if x["id"] == wenna)
-
