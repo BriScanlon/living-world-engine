@@ -373,6 +373,47 @@ def edit_doc(doc_id: str, body: EditBody) -> dict[str, Any]:
     return out
 
 
+class TieBody(BaseModel):
+    a: str  # who feels
+    b: str  # about whom
+    trust: int = Field(default=0, ge=-100, le=100)
+    label: str = ""
+    both: bool = False  # and the other way round
+    end: bool = False   # no tie any more
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/tie")
+def world_tie(body: TieBody) -> dict[str, Any]:
+    """How one person or faction feels about another from ``day`` (a RelationshipEdge), or the tie ended."""
+    from graph.ties import end_tie, set_tie
+    try:
+        if body.end:
+            return end_tie(_store(), body.a, body.b, body.branch, body.day, both=body.both)
+        return set_tie(_store(), body.a, body.b, body.trust, body.label, body.branch, body.day, both=body.both)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+class KnowsBody(BaseModel):
+    agent: str
+    fact: str
+    kind: str | None = Field(default="KNOWS", pattern="^(KNOWS|BELIEVES)$")  # None: forgets it
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/knows")
+def world_knows(body: KnowsBody) -> dict[str, Any]:
+    """A person or faction knows (or believes in) something from ``day``, or forgets it: what agents reason over."""
+    from graph.ties import set_knows
+    try:
+        return set_knows(_store(), body.agent, body.fact, body.kind, body.branch, body.day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}

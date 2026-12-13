@@ -473,6 +473,8 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
         out["goals"] = [{"id": g["@id"], "name": g["name"], "progress": g.get("clock_progress"),
                          "segments": g.get("clock_segments"), "target": ref(g.get("target"))} for g in w.goals_of(me)]
     out["links"] = links
+    from graph.ties import knowledge
+    out.update(knowledge(w, d))  # what a person or faction is told of; who knows of it
     return out
 
 

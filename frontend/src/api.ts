@@ -435,6 +435,11 @@ export interface PlaceDetail {
   goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
   /** a person's or realm's ties: how it feels about others ("out") and others about it ("in"), strongest first */
   relationships?: { id: string; name: string; way: "out" | "in"; label: string | null; trust: number | null }[];
+  /** DM: what a person or faction is told of, and who knows of this (the DM's KNOWS / BELIEVES marks) */
+  knows?: { id: string; name: string; type: string; kind: "KNOWS" | "BELIEVES" }[];
+  knows_total?: number;
+  known_by?: { id: string; name: string; type: string | null; kind: "KNOWS" | "BELIEVES" }[];
+  known_by_total?: number;
   /** what a person or realm wants, needs and fears, most pressing first */
   desires?: { kind: "WANTS" | "NEEDS" | "FEARS"; priority: number | null; target: Ref | null; text: string | null }[];
   /** the DM's newest edit to it (Undo takes just that edit back) */
@@ -671,6 +676,10 @@ export const api = {
   searchSrd: (q: string, kind?: string) =>
     req<{ id: string; name: string; kind: HomebrewKind; detail: string }[]>(
       `/srd/search?q=${enc(q)}${kind ? `&kind=${kind}` : ""}`),
+  tie: (body: { a: string; b: string; trust: number; label: string; both: boolean; end: boolean; branch: string; day: number | null }) =>
+    req<{ changed: boolean; day: number }>("/world/tie", json(body)),
+  knows: (body: { agent: string; fact: string; kind: "KNOWS" | "BELIEVES" | null; branch: string; day: number | null }) =>
+    req<{ changed: boolean; day: number }>("/world/knows", json(body)),
   catalogue: (q: string, kind: "monster" | "species" | "item") =>
     req<CatalogueHit[]>(`/catalogue/search?q=${enc(q)}&kind=${kind}`),
   localBrief: (lon: number, lat: number, branch: string, day: number | null) =>

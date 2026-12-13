@@ -480,6 +480,14 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   a creature gets its challenge rating from it, and *How many*), or makes someone new (a person's role and species, a
   thing's kind and rarity). The edit sheet's choices (where someone is, their faction, a place's *Inside*) are
   searchable boxes, and a person, creature or item can be given a stat block (`srd_ref`) from the catalogue.
+* **Ties and knowledge** — a person's or faction's card has a **Ties** tab: how they feel about others and how others
+  feel about them, each with ✎ (a label such as friend, rival, liege, and a trust slider from −100 to +100), **＋ A
+  tie** (and *they feel the same*), and **End the tie** (`POST /api/world/tie`); **What … knows of**, with ＋ (knows, or
+  only believes) and ✕ to forget (`POST /api/world/knows`). Every other card has **Who knows**. Forecasts only use
+  what an agent knows, so this is how a new place or person enters their plans. Changes end the old fact on the day
+  shown and start the new one (the past keeps its feelings), and the card's Undo takes them back.
+* **Drag to move** — on a desktop, drag someone from a place's *Who's here* (or a creature or thing) onto another
+  place's marker on the map to move them there.
 * **Where a change lands** — every atlas card (and the Local map panel) says where its changes save: *canon* or a
   forecast, from which day. With the day slider in the past the line turns amber with **Jump to today**, and every
   change (an edit, an added place, a party mark, a map linked or painted, a plan saved) asks first, since it rewrites
@@ -887,6 +895,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
+| POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
+| POST | `/api/world/knows` | an agent knows / believes something from a day, or forgets it (`kind: null`): `{agent, fact, kind, branch, day}` |
 | GET | `/api/catalogue/search?q=&kind=monster\|species\|item` | SRD and this campaign's homebrew entries by name, homebrew first (with `cr`, `rarity`) |
 | GET | `/api/atlas/spot?lon=&lat=&branch=&day=` | where a new place there would be: province, town, district, the building under it, what it could be inside |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
