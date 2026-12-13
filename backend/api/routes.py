@@ -305,7 +305,10 @@ def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[
     docs = _store().all_documents(branch)
     w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
     return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
-                    "kind": d.get("location_type") or d.get("role")} for d in w.of_type(*types.split(","))),
+                    "kind": d.get("location_type") or d.get("role") or d.get("challenge") and f"CR {d['challenge']}"
+                    or d.get("item_type"),
+                    "at": w.name(d["location"]) if d.get("location") else None}  # where someone or something is
+                   for d in w.of_type(*types.split(","))),
                   key=lambda d: d["name"].lower())
 
 
@@ -1319,6 +1322,17 @@ def srd_entry(entry_id: str) -> dict[str, Any]:
     if not e:
         raise HTTPException(404, "Not in the SRD catalogue or the homebrew")
     return e
+
+
+@router.get("/catalogue/search")
+def catalogue_search(q: str = "", kind: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    """SRD entries and this campaign's homebrew (its copies, then the library's), homebrew first: the choices when
+    the DM puts a creature, a person's people or an item somewhere."""
+    from srd import catalogue, homebrew
+    if kind and kind not in catalogue.KIND_KEYS:
+        raise HTTPException(400, f"kind must be one of {', '.join(catalogue.KIND_KEYS)}")
+    with catalogue.homebrew(homebrew.overlay_entries(_store())):
+        return catalogue.search(q, kind, limit=max(1, min(limit, 50)))
 
 
 @router.get("/srd/search")

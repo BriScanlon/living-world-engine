@@ -414,8 +414,10 @@ export interface PlaceDetail {
   population: number | null;
   controller: Ref | null;
   province: Ref | null;
-  people: { id: string; name: string; role: string | null; species?: string | null; char_class?: string | null; srd_ref?: string | null }[];
-  monsters?: { id: string; name: string; challenge: string | null; srd_ref: string | null }[];
+  /** ``here``: at this place itself (not somewhere inside it) */
+  people: { id: string; name: string; role: string | null; species?: string | null; char_class?: string | null; srd_ref?: string | null; here?: boolean }[];
+  monsters?: { id: string; name: string; challenge: string | null; srd_ref: string | null; count?: number | null; here?: boolean }[];
+  items?: { id: string; name: string; item_type: string | null; rarity: string | null; srd_ref: string | null; here: boolean }[];
   events: { id: string; title: string; day: number; summary: string }[];
   rumors: { dialogue: string; accuracy: string; speaker: string | null }[];
   places: { id: string; name: string; kind: string | null }[];
@@ -452,7 +454,13 @@ export interface OwnPlanJob {
   spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[]; streets?: string } | null;
 }
 
-export interface NamedDoc { id: string; name: string; type: string; kind: string | null }
+export interface NamedDoc { id: string; name: string; type: string; kind: string | null; at?: string | null }
+
+/** An SRD or homebrew entry (GET /catalogue/search): homebrew first. */
+export interface CatalogueHit {
+  id: string; name: string; kind: "monster" | "species" | "item"; detail: string; cr: string | null;
+  rarity: string | null; homebrew: boolean;
+}
 
 /** How far a place is from where the party is, by the quickest route (roads where they help). */
 export interface Travel {
@@ -663,6 +671,8 @@ export const api = {
   searchSrd: (q: string, kind?: string) =>
     req<{ id: string; name: string; kind: HomebrewKind; detail: string }[]>(
       `/srd/search?q=${enc(q)}${kind ? `&kind=${kind}` : ""}`),
+  catalogue: (q: string, kind: "monster" | "species" | "item") =>
+    req<CatalogueHit[]>(`/catalogue/search?q=${enc(q)}&kind=${kind}`),
   localBrief: (lon: number, lat: number, branch: string, day: number | null) =>
     req<LocalBrief>(`/atlas/local-brief?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   /** A battle map of a spot: rendered from the town's plan (`renderer` "plan", or "auto" where one is on the globe)

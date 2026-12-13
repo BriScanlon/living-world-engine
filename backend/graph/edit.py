@@ -13,19 +13,22 @@ from graph.store import GraphStore
 from graph.world import WorldView
 
 TEXT, INT, FLOAT, BOOL, LIST = "text", "int", "float", "bool", "list"
+CATALOGUE = "catalogue"  # an SRD or homebrew entry id (``srd:goblin``, ``home:...``)
 COMMON = {"name": TEXT, "description": TEXT, "aliases": LIST, "tags": LIST}
 # field -> kind, or the doc type(s) a reference must point at
 EDITABLE: dict[str, dict[str, Any]] = {
     "Character": {**COMMON, "role": TEXT, "kind": TEXT, "species": TEXT, "char_class": TEXT, "background": TEXT,
                   "level": INT, "personality": TEXT, "is_major": BOOL, "location": ("Location",),
-                  "faction": ("Faction",)},
+                  "faction": ("Faction",), "srd_ref": CATALOGUE},
     "Faction": {**COMMON, "resources": INT, "influence": INT, "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "parent": ("Location",),
                  "province": ("Province",), "lon": FLOAT, "lat": FLOAT},  # lon/lat: its own spot on the globe
     "Province": {**COMMON, "population": INT},
-    "Monster": {**COMMON, "challenge": TEXT, "count": INT, "threat": INT, "location": ("Location",)},
-    "Item": {**COMMON, "item_type": TEXT, "rarity": TEXT, "value": INT, "location": ("Location",)},
+    "Monster": {**COMMON, "challenge": TEXT, "count": INT, "threat": INT, "location": ("Location",),
+                "srd_ref": CATALOGUE},
+    "Item": {**COMMON, "item_type": TEXT, "rarity": TEXT, "value": INT, "location": ("Location",),
+             "srd_ref": CATALOGUE},
     "Event": {**COMMON, "summary": TEXT, "consequences": TEXT, "location": ("Location",)},
 }
 HOLDABLE = ("Province", "Location")  # who holds it: a ControlEdge, set with the ``controller`` change
@@ -55,6 +58,11 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
         return round(v, 6)
     if kind == BOOL:
         return bool(value)
+    if kind == CATALOGUE:
+        from srd import catalogue
+        if not catalogue.by_id(str(value)):  # inside catalogue.homebrew(...): see _catalogue
+            raise ValueError(f"{value} isn't in the SRD or your homebrew")
+        return str(value)
     if kind == LIST:
         items = value if isinstance(value, list) else str(value).split(",")
         return sorted({str(v).strip() for v in items if str(v).strip()})
@@ -84,7 +92,12 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     unknown = set(fields) - set(kinds)
     if unknown:
         raise ValueError(f"Can't set {', '.join(sorted(unknown))} on a {doc_type}")
-    values = {k: _value(k, kinds[k], v, w) for k, v in fields.items()}
+    with _catalogue(store, fields):
+        values = {k: _value(k, kinds[k], v, w) for k, v in fields.items()}
+    if doc_type == "Monster" and values.get("srd_ref") and not values.get("challenge"):
+        from srd import catalogue
+        with _catalogue(store, fields):
+            values["challenge"] = (catalogue.by_id(values["srd_ref"]) or {}).get("cr")
     name = values.pop("name", None)
     if not name:
         raise ValueError("A name can't be empty")
@@ -105,6 +118,16 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     where = f" in {parent['name']}" if parent else ""
     store.upsert([doc, *edges], branch, f"[dm] Added {name}{where}")
     return {"id": doc["@id"], "day": day, "known_by": len(knowers)}
+
+
+def _catalogue(store: GraphStore, fields: dict[str, Any]):
+    """The campaign's homebrew over the SRD, while a catalogue reference is checked (only read when one is set)."""
+    from contextlib import nullcontext
+
+    from srd import catalogue, homebrew
+    if not fields.get("srd_ref"):
+        return nullcontext()
+    return catalogue.homebrew(homebrew.overlay_entries(store))
 
 
 def _locals(w: WorldView, place: str) -> list[str]:
@@ -139,13 +162,14 @@ def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = 
     if doc_id in (changes.get("parent"), changes.get("location")):
         raise ValueError("A place can't be inside itself")
     new = dict(doc)
-    for field, kind in fields.items():
-        if field in changes:
-            v = _value(field, kind, changes[field], w)
-            if v is None:
-                new.pop(field, None)
-            else:
-                new[field] = v
+    with _catalogue(store, changes):
+        for field, kind in fields.items():
+            if field in changes:
+                v = _value(field, kind, changes[field], w)
+                if v is None:
+                    new.pop(field, None)
+                else:
+                    new[field] = v
     out = [new] if new != doc else []
     changed = sorted(k for k in set(new) | set(doc) if new.get(k) != doc.get(k))
     if "controller" in changes:

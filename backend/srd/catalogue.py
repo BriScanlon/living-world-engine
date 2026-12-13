@@ -114,6 +114,24 @@ def by_id(entry_id: str) -> dict[str, Any] | None:
     return None
 
 
+def search(q: str = "", kind: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    """Catalogue entries whose name contains ``q`` (names starting with it first), as lookups see them: the active
+    homebrew first (``homebrew``: True), then the SRD less what it replaces. ``kind``: monster | species | item."""
+    q = q.strip().lower()
+    out = []
+    for k, key in KIND_KEYS.items():
+        if kind and kind != k:
+            continue
+        for e in data().get(key, []):
+            if q in e["name"].lower():
+                detail = (f"CR {e.get('cr')} {e.get('size', '')} {e.get('type', '')}" if k == "monster"
+                          else e.get("rarity") or e.get("size") or "")
+                out.append({"id": e["id"], "name": e["name"], "kind": k, "detail": " ".join(detail.split()),
+                            "cr": e.get("cr") if k == "monster" else None, "rarity": e.get("rarity"),
+                            "homebrew": e["id"].startswith("home:")})
+    return sorted(out, key=lambda e: (not e["name"].lower().startswith(q), not e["homebrew"], e["name"]))[:limit]
+
+
 def monster(name: str) -> dict[str, Any] | None:
     n = name.lower()
     return next((m for m in data()["monsters"] if m["name"].lower() == n), None)
