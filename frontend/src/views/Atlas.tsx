@@ -321,6 +321,7 @@ export default function Atlas({ branches, route }: {
   // right-click or long-press on the globe: a small menu there; "Add a place here" and moving a place's pin
   const [menu, setMenu] = useState<{ lon: number; lat: number; x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<{ lon: number; lat: number } | null>(null);
+  const [localAt, setLocalAt] = useState<{ lon: number; lat: number; n: number } | null>(null);  // "Local map here"
   const [moving, setMoving] = useState<{ id: string; name: string; lon: number; lat: number } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -753,7 +754,6 @@ export default function Atlas({ branches, route }: {
           const el = popup.getElement()?.querySelector(".lwe-village-plan");
           if (el) el.outerHTML = `<a href="${escape(plan.link)}" target="_blank" rel="noreferrer" style="color:#b86d12">Village plan ↗</a>`;
         }).catch(() => undefined);
-        if (map.getZoom() >= LOCAL_ZOOM) map.easeTo({ center: [vlon, vlat] });  // under the crosshair: map it from there
         return;
       }
       if (layer === "province-fill" && map.getLayer("villages")
@@ -765,9 +765,6 @@ export default function Atlas({ branches, route }: {
       const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}`
         : layer === "footprint-hit" ? f.properties?.place : f.properties?.id;
       if (id && layer !== "events") openRef.current(id);
-      if (layer === "places" && map.getZoom() >= LOCAL_ZOOM && f.geometry.type === "Point") {
-        map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number] });
-      }
       if (layer === "events") {
         new maplibregl.Popup({ closeButton: false, maxWidth: "280px" })
           .setLngLat(e.lngLat)
@@ -1128,8 +1125,9 @@ export default function Atlas({ branches, route }: {
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
-              onBattleMap={() => {
-                setMenu(null);
+              onLocalMap={() => {
+                setMenu(null); setAdding(null); setMoving(null);
+                setLocalAt({ lon: menu.lon, lat: menu.lat, n: (localAt?.n ?? 0) + 1 });
                 mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
               }} />
           )}
@@ -1143,9 +1141,9 @@ export default function Atlas({ branches, route }: {
               onClose={() => setMoving(null)}
               onMoved={() => { const id = moving.id; setMoving(null); load(); openDetail(id); }} />
           )}
-          {view === "dm" && zoom >= LOCAL_ZOOM && (
-            <LocalPaint mapRef={mapRef} branch={branch} day={day} today={today} onToday={toToday}
-              onLinked={(place) => { load(); openDetail(place); }} />
+          {view === "dm" && localAt && (
+            <LocalPaint key={localAt.n} at={localAt} mapRef={mapRef} branch={branch} day={day} today={today} onToday={toToday}
+              onClose={() => setLocalAt(null)} onLinked={(place) => { load(); openDetail(place); }} />
           )}
           {state?.atlas && view === "dm" && (
             <MapSearch branch={branch} day={day}
@@ -1779,9 +1777,11 @@ function AreaMaps({ lon, lat, branch, day, town, cond, onStarted }: {
   );
 }
 
-function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
-  mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null; today: number | null;
-  onToday: () => void; onLinked: (place: string) => void;
+/** A local map of the spot chosen from the map's menu (right-click or long-press: "Local map here"): a town's plan,
+ * a battle map built from the plan or the atlas, or a painting from the words. */
+function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, onLinked }: {
+  at: { lon: number; lat: number }; mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null;
+  today: number | null; onToday: () => void; onClose: () => void; onLinked: (place: string) => void;
 }) {
   const [brief, setBrief] = useState<LocalBrief | null>(null);
   const [name, setName] = useState("");
@@ -1793,16 +1793,26 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const look = async () => {
-    const c = mapRef.current?.getCenter();
-    if (!c) return;
+  useEffect(() => {
+    let live = true;
     setErr(null); setStatus(null); setBusy(true);
-    try {
-      const b = await api.localBrief(+c.lng.toFixed(6), +c.lat.toFixed(6), branch, day);
-      setBrief(b); setName(b.name); setText(b.description);
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
+    api.localBrief(+at.lon.toFixed(6), +at.lat.toFixed(6), branch, day)
+      .then((b) => { if (live) { setBrief(b); setName(b.name); setText(b.description); } })
+      .catch((e) => live && setErr((e as Error).message))
+      .finally(() => live && setBusy(false));
+    return () => { live = false; };
+  }, [at, branch, day]);
+  useEffect(() => {  // where the map will be: a pin on the spot
+    const map = mapRef.current;
+    if (!map) return;
+    const pin = new maplibregl.Marker({ color: "#e0913a" }).setLngLat([at.lon, at.lat]).addTo(map);
+    return () => { pin.remove(); };
+  }, [at, mapRef]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose, busy]);
 
   // A town or village under the crosshair: its Watabou plan is the local map (saved to the tabletop library, linked
   // to the place, and with `push` put on the table), polled like a painting.
@@ -1873,18 +1883,12 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
 
   return (
     <>
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2">
-        <div className="absolute left-1/2 top-0 h-full w-px bg-ember-300/80" />
-        <div className="absolute left-0 top-1/2 h-px w-full bg-ember-300/80" />
-      </div>
       <div className="absolute bottom-10 left-1/2 w-[min(28rem,90%)] -translate-x-1/2 rounded-lg bg-ink-950/90 p-2.5 text-sm shadow-lg ring-1 ring-ink-700">
         {!brief ? (
           <div className="flex items-center gap-2">
-            <Button variant="primary" disabled={busy} onClick={look}
-              title="A town or village under the crosshair: its plan. Anywhere else: a painted battle map of the spot">
-              {busy ? <Spinner /> : "✦"} Local map here
-            </Button>
-            {status && <span className="text-xs text-ink-300">{status}</span>}
+            {busy && <Spinner />}
+            <span className="flex-1 text-xs text-ink-300">{status ?? (busy ? "Looking at the spot…" : "")}</span>
+            <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}>✕</button>
           </div>
         ) : null}
         {brief && <WriteBar branch={branch} day={day} today={today} onToday={onToday} compact />}
@@ -1905,7 +1909,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
                 {busy ? <Spinner /> : "▶"} Show on the tabletop
               </Button>
               <Button variant="secondary" disabled={busy} onClick={() => savePlan(false)}>Save to library</Button>
-              <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
+              <Button variant="ghost" onClick={onClose}>Cancel</Button>
             </div>
             {brief.look.settlement.on_globe && (
               <div className="mt-1 space-y-1 border-t border-ink-800 pt-1.5">
@@ -1949,7 +1953,7 @@ function LocalPaint({ mapRef, branch, day, today, onToday, onLinked }: {
                 onClick={() => paint()} title="Painted from the description above">
                 {brief.existing ? "Repaint" : "Paint"} on day {brief.day}
               </Button>
-              <Button variant="ghost" onClick={() => setBrief(null)}>Cancel</Button>
+              <Button variant="ghost" onClick={onClose}>Cancel</Button>
               {!brief.look.on_land && <span className="text-xs text-amber-300">That's open water.</span>}
             </div>
           </div>
@@ -2018,8 +2022,8 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
 }
 
 /** Right-click or long-press on the globe: what to do at that spot. */
-function SpotMenu({ at, onAdd, onBattleMap, onClose }: {
-  at: { x: number; y: number }; onAdd: () => void; onBattleMap: () => void; onClose: () => void;
+function SpotMenu({ at, onAdd, onLocalMap, onClose }: {
+  at: { x: number; y: number }; onAdd: () => void; onLocalMap: () => void; onClose: () => void;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -2033,7 +2037,8 @@ function SpotMenu({ at, onAdd, onBattleMap, onClose }: {
       <div role="menu" className="absolute z-30 w-48 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-xl shadow-black/60"
         style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 7rem))` }}>
         <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
-        <button role="menuitem" className={item} onClick={onBattleMap} title="Centre here, close in: the battle-map button maps the spot under the crosshair">✦ Battle map here</button>
+        <button role="menuitem" className={item} onClick={onLocalMap}
+          title="A town or village here: its plan, or a battle map from its streets. Anywhere else: a battle map of the spot">✦ Local map here</button>
         <button role="menuitem" className={cx(item, "text-ink-400")} onClick={onClose}>Cancel</button>
       </div>
     </>
@@ -3414,7 +3419,7 @@ function ZoomHint({ mapRef, zoom, towns, dm }: {
       .sort((a, z) => Math.hypot(a.lon! - c.lng, a.lat! - c.lat) - Math.hypot(z.lon! - c.lng, z.lat! - c.lat));
     if (near.length && zoom >= 7 && zoom < TOWN_FROM) hint = `Zoom in to see the streets of ${near[0].name}`;
     else if (near.length && zoom >= TOWN_FROM && zoom < 14.5) hint = "Zoom in further for the street names";
-    else if (dm && zoom >= 6.5 && zoom < LOCAL_ZOOM) hint = "Zoom in further to make a local map of any spot";
+    else if (dm && zoom >= LOCAL_ZOOM && zoom < TOWN_FROM) hint = "Right-click or long-press a spot for a local map of it";
   }
   if (!hint) return null;
   return (
