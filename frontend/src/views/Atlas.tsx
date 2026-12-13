@@ -321,7 +321,7 @@ export default function Atlas({ branches, route }: {
   // right-click or long-press on the globe: a small menu there; "Add a place here" and moving a place's pin
   const [menu, setMenu] = useState<{ lon: number; lat: number; x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<{ lon: number; lat: number } | null>(null);
-  const [localAt, setLocalAt] = useState<{ lon: number; lat: number; n: number } | null>(null);  // "Local map here"
+  const [localAt, setLocalAt] = useState<{ lon: number; lat: number; n: number; battle: boolean } | null>(null);  // "Local map here"
   const [moving, setMoving] = useState<{ id: string; name: string; lon: number; lat: number } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -1125,9 +1125,9 @@ export default function Atlas({ branches, route }: {
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
-              onLocalMap={() => {
+              onLocalMap={(battle) => {
                 setMenu(null); setAdding(null); setMoving(null);
-                setLocalAt({ lon: menu.lon, lat: menu.lat, n: (localAt?.n ?? 0) + 1 });
+                setLocalAt({ lon: menu.lon, lat: menu.lat, n: (localAt?.n ?? 0) + 1, battle });
                 mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
               }} />
           )}
@@ -1780,7 +1780,7 @@ function AreaMaps({ lon, lat, branch, day, town, cond, onStarted }: {
 /** A local map of the spot chosen from the map's menu (right-click or long-press: "Local map here"): a town's plan,
  * a battle map built from the plan or the atlas, or a painting from the words. */
 function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, onLinked }: {
-  at: { lon: number; lat: number }; mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null;
+  at: { lon: number; lat: number; battle?: boolean }; mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null;
   today: number | null; onToday: () => void; onClose: () => void; onLinked: (place: string) => void;
 }) {
   const [brief, setBrief] = useState<LocalBrief | null>(null);
@@ -1797,7 +1797,21 @@ function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, onLinked
     let live = true;
     setErr(null); setStatus(null); setBusy(true);
     api.localBrief(+at.lon.toFixed(6), +at.lat.toFixed(6), branch, day)
-      .then((b) => { if (live) { setBrief(b); setName(b.name); setText(b.description); } })
+      .then((b) => {
+        if (!live) return;
+        setBrief(b); setName(b.name); setText(b.description);
+        if (!at.battle) return;
+        // "Battle map here": built from the town's plan or the atlas straight away, if it can be
+        if (b.look.settlement?.plan ? b.look.settlement.on_globe : b.look.renderable) {
+          setBusy(false);
+          paint(true, b);
+        } else {
+          setErr(b.look.settlement?.plan
+            ? `${b.look.settlement.name}'s plan isn't on the globe yet, so no battle map can be built from it: save its plan first, or paint one.`
+            : b.look.on_land ? "No battle map can be built from the atlas here (it needs a road or river through it, in country with trees): paint one from the words instead."
+            : "That's open water: no battle map here.");
+        }
+      })
       .catch((e) => live && setErr((e as Error).message))
       .finally(() => live && setBusy(false));
     return () => { live = false; };
@@ -1842,7 +1856,8 @@ function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, onLinked
   };
 
   // `fromPlan`: rendered from the town's own streets (Blender + the painter) rather than painted from the words
-  const paint = async (fromPlan = false) => {
+  const paint = async (fromPlan = false, from: LocalBrief | null = brief) => {
+    const brief = from;
     if (!brief || !confirmWrite("Painting the map")) return;
     setErr(null); setBusy(true);
     try {
@@ -2023,7 +2038,7 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
 
 /** Right-click or long-press on the globe: what to do at that spot. */
 function SpotMenu({ at, onAdd, onLocalMap, onClose }: {
-  at: { x: number; y: number }; onAdd: () => void; onLocalMap: () => void; onClose: () => void;
+  at: { x: number; y: number }; onAdd: () => void; onLocalMap: (battle: boolean) => void; onClose: () => void;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -2035,10 +2050,12 @@ function SpotMenu({ at, onAdd, onLocalMap, onClose }: {
     <>
       <div className="absolute inset-0 z-20" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <div role="menu" className="absolute z-30 w-48 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-xl shadow-black/60"
-        style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 7rem))` }}>
+        style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 9.5rem))` }}>
         <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
-        <button role="menuitem" className={item} onClick={onLocalMap}
-          title="A town or village here: its plan, or a battle map from its streets. Anywhere else: a battle map of the spot">✦ Local map here</button>
+        <button role="menuitem" className={item} onClick={() => onLocalMap(true)}
+          title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)">⚔️ Battle map here</button>
+        <button role="menuitem" className={item} onClick={() => onLocalMap(false)}
+          title="Everything that can be made here: a town's plan, battle maps (one or a whole area), a painting from the words">✦ Local map here…</button>
         <button role="menuitem" className={cx(item, "text-ink-400")} onClick={onClose}>Cancel</button>
       </div>
     </>

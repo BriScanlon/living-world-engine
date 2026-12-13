@@ -467,8 +467,9 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   it (`POST /api/world/add`, `graph.edit.add`), from the day shown; it has no position of its own (it is where its
   town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
   quarters name the districts of the town's own plan and appear in a saved plan's key.
-* **Add a place here** — right-click the globe (long-press on a phone) for a small menu: **＋ Add a place here** or
-  **✦ Local map here** (see *Zoom-in maps*). Adding drops a pin you can drag and asks for a name and a kind (buttons with icons: tavern,
+* **Add a place here** — right-click the globe (long-press on a phone) for a small menu: **＋ Add a place here**,
+  **⚔️ Battle map here** (starts one straight away where one can be built: from a town's plan on the globe, or from
+  the atlas out in the country) or **✦ Local map here…** (everything that can be made there, see *Zoom-in maps*). Adding drops a pin you can drag and asks for a name and a kind (buttons with icons: tavern,
   inn, temple, shrine, smithy… or any other); `GET /api/atlas/spot` says which town and district the pin is in and
   what building is under it (the kind its town plan gave it), so *Inside* and *Kind* are filled in for you. The place
   stands at its own spot (`lon`/`lat`), and **The locals know about it** (on by default) gives the town's people and
