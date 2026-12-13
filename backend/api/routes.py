@@ -700,8 +700,10 @@ def vtt_media(path: str):
 
 
 @router.get("/atlas/footprint/{vtt_map_id}")
-def atlas_footprint(vtt_map_id: str):
-    """A linked map as the globe shows it: soft, ragged edges so it melts into the atlas round it (WebP, alpha)."""
+def atlas_footprint(vtt_map_id: str, px: int | None = None):
+    """A linked map as the globe shows it: soft, ragged edges so it melts into the atlas round it (WebP, alpha).
+    ``px``: a smaller copy, at most that many pixels across (one of ``FOOTPRINT_SIZES``): a phone runs out of
+    memory holding many full-size pictures."""
     from fastapi.responses import Response
 
     import auth
@@ -744,7 +746,26 @@ def atlas_footprint(vtt_map_id: str):
         tmp = path.with_suffix(".part")
         tmp.write_bytes(data)
         os.replace(tmp, path)
+    if px is not None:
+        if px not in FOOTPRINT_SIZES:
+            raise HTTPException(400, f"px must be one of {FOOTPRINT_SIZES}")
+        small = path.with_name(f"{path.stem}-{px}px.webp")
+        if not small.exists():
+            import io
+
+            from PIL import Image
+            im = Image.open(io.BytesIO(path.read_bytes()))
+            im.thumbnail((px, px), Image.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, "WEBP", quality=82)
+            tmp = small.with_suffix(".part")
+            tmp.write_bytes(buf.getvalue())
+            os.replace(tmp, small)
+        path = small
     return Response(path.read_bytes(), media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+FOOTPRINT_SIZES = (512,)
 
 
 def _tile_cover(vtt_map_id: str) -> tuple[dict[str, Any] | None, list[list[float]]]:

@@ -400,7 +400,7 @@ needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` 
 `clean` copy (before `furnish`), the VTT stores it as the asset's still (so the thumbnail too), and the globe draws
 `/api/atlas/footprint/{id}` (`atlas/footprint.py`: alpha feathered with seeded noise, cached per user under
 `<atlas_dir>/../footprints/`, bump `VERSION` when the look changes). Footprint layers are moved back under
-`footprint-line` on every redraw: a town plan redrawn after a save is inserted there too and hid them.
+`footprint-line` on every redraw: a town plan redrawn after a save is inserted there too and hid them. Pictures load only from `FOOTPRINTS_FROM` (12) for maps on or near the view, at most `FOOTPRINTS_AT_ONCE` (`syncFootprints`, on `moveend`): all of a world's at once crashed an iPhone's tab. Phones (`pointer: coarse`) load at most 30, at `?px=512` (`routes.FOOTPRINT_SIZES`, cached beside the full one).
 
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
