@@ -785,7 +785,8 @@ export default function Atlas({ branches, route }: {
       map.addSource(sid, { type: "image", url, coordinates: corners });
       map.addLayer({ id: sid, type: "raster", source: sid, minzoom: 11, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
     }
-  }, [state, showSecret]);
+  }, [ready, state, showSecret]);  // ready too: the world can arrive before the globe has loaded, and the layers
+  // effect above adds the sources only once it has; without it the places, events and battle maps stayed empty
 
   const openDetail = useCallback(
     (id: string) => {
