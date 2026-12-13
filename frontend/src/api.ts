@@ -459,6 +459,18 @@ export interface OwnPlanJob {
   spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[]; streets?: string } | null;
 }
 
+/** A settlement or stronghold founded whole (POST /world/found; backend graph/found.py). `at`: index into places. */
+export interface FoundSpec {
+  place: Record<string, unknown>;
+  ruler?: { id?: string; name?: string; role?: string; description?: string } | null;
+  places: { name: string; location_type: string; description?: string }[];
+  people: { name: string; role?: string; description?: string; at?: number | null; faction?: string }[];
+  creatures: { name: string; srd_ref?: string; count?: number; at?: number | null }[];
+  move: string[];
+  locals_know: boolean;
+  party: "visited" | "heard" | null;
+}
+
 export interface NamedDoc { id: string; name: string; type: string; kind: string | null; at?: string | null }
 
 /** An SRD or homebrew entry (GET /catalogue/search): homebrew first. */
@@ -604,6 +616,9 @@ export const api = {
   ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
   addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null; locals_know?: boolean }) =>
     req<{ id: string; day: number; known_by: number }>("/world/add", json(body)),
+  found: (body: FoundSpec & { branch: string; day: number | null }) =>
+    req<{ id: string; day: number; places: string[]; known_by: number; moved: number; ruler: string | null; holder: string | null }>(
+      "/world/found", json(body)),
   spot: (lon: number, lat: number, branch: string, day: number | null) =>
     req<Spot>(`/atlas/spot?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
@@ -751,6 +766,8 @@ export interface Spot {
   day: number;
   on_land: boolean;
   province: { id: string; name: string } | null;
+  holder: { id: string; name: string } | null;  // who holds the province
+  coast_km: number | null;
   settlement: { id: string | null; name: string; kind: string } | null;
   district: { id: string | null; name: string | null } | null;
   building: { kind: string; name: string | null } | null;

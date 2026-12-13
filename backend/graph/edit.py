@@ -72,6 +72,10 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
     return value
 
 
+# a new settlement or stronghold without a population: about this many people (the town plan and its reach use it)
+POPULATION = {"hamlet": 60, "village": 300, "town": 3000, "city": 15000, "capital": 40000, "castle": 150, "keep": 80,
+              "fort": 120, "tower": 10}
+
 PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "tavern", "inn", "shop", "temple",
                "guildhall", "manor", "palace", "barracks", "docks", "warehouse", "hideout", "park", "landmark"]
 
@@ -82,18 +86,37 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province;
     given ``lon``/``lat`` it stands at its own spot. ``locals_know``: the people and factions of the place it is
     inside know of it from that day (agents reason only over what they know, so otherwise no forecast would use it)."""
-    from graph.schema import slugify, stable_uid
     if doc_type not in EDITABLE:
         raise ValueError(f"Can't add a {doc_type} here")
     docs = store.all_documents(branch)
     day = day if day is not None else WorldView(docs).max_day()
     w = WorldView(docs, day)
+    doc, edges, knowers = build(store, w, doc_type, fields, branch, locals_know)
+    parent = w.get(doc.get("parent"))
+    where = f" in {parent['name']}" if parent else ""
+    store.upsert([doc, *edges], branch, f"[dm] Added {doc['name']}{where}")
+    return {"id": doc["@id"], "day": w.day, "known_by": len(knowers)}
+
+
+def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any], branch: str = "main",
+          locals_know: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """What :func:`add` saves, unsaved: the new doc, its edges (who knows of it, who holds it) and who knows of it.
+    ``w`` is the world on the day it starts (it may hold docs not saved yet, as :mod:`graph.found` builds a town)."""
+    from graph.schema import slugify, stable_uid
+    if doc_type not in EDITABLE:
+        raise ValueError(f"Can't add a {doc_type} here")
+    day = w.day
     kinds = EDITABLE[doc_type]
+    fields = dict(fields)
+    holder_ref = fields.pop("controller", None) if doc_type in HOLDABLE else None
     unknown = set(fields) - set(kinds)
     if unknown:
         raise ValueError(f"Can't set {', '.join(sorted(unknown))} on a {doc_type}")
+    holder = _value("controller", ("Faction", "Character"), holder_ref, w) if holder_ref else None
     with _catalogue(store, fields):
         values = {k: _value(k, kinds[k], v, w) for k, v in fields.items()}
+    if doc_type == "Location" and values.get("location_type") in POPULATION and not values.get("population"):
+        values["population"] = POPULATION[values["location_type"]]
     if doc_type == "Monster" and values.get("srd_ref") and not values.get("challenge"):
         from srd import catalogue
         with _catalogue(store, fields):
@@ -112,12 +135,14 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     uid = stable_uid(slugify(name), within)  # the same name in another town is another place
     if f"{doc_type}/{uid}" in w.all:
         raise ValueError(f"There's already a {doc_type.lower()} called {name} there")
-    doc = b.entity(doc_type, name, uid=uid, start=day, **values)
+    doc = b.entity(doc_type, name, uid=uid, start=day, session=f"dm/{branch}", **values)
     knowers = _locals(w, parent["@id"]) if parent and locals_know else []
+    if holder and locals_know and holder not in knowers:
+        knowers.append(holder)  # whoever holds a new town or castle knows of it
     edges = [b.knows(a, doc["@id"], start=day, note="A local: knows the places of their own town.") for a in knowers]
-    where = f" in {parent['name']}" if parent else ""
-    store.upsert([doc, *edges], branch, f"[dm] Added {name}{where}")
-    return {"id": doc["@id"], "day": day, "known_by": len(knowers)}
+    if holder:
+        edges.append(b.control(holder, "CONTROLS", doc["@id"], start=day, note="Set by the DM."))
+    return doc, edges, knowers
 
 
 def _catalogue(store: GraphStore, fields: dict[str, Any]):

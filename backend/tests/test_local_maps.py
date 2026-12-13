@@ -274,3 +274,94 @@ def test_a_spot_says_which_town_district_and_building_a_new_place_would_be_in(wo
     assert spot(world, lon + 0.002, lat + 0.002)["building"] is None   # in the ward, between buildings
     far = spot(world, lon + 3, lat + 3)
     assert far["settlement"] is None and far["inside"] == []
+
+
+def test_a_new_town_and_castle_are_held_drawn_and_built_on_battle_maps(world):
+    import json as _json
+
+    from atlas import added, parchment
+    from atlas.local import _atlas_dir, spot, strongholds_near
+    from atlas.service import plan_slug, place_detail
+    from graph.edit import add
+    from graph.world import WorldView
+    w0 = WorldView(world.all_documents("main"), 10)
+    town = w0.get("Location/greywater")
+    lon, lat = town["lon"] + 0.6, town["lat"] + 0.4               # open country, away from Greywater
+    here = spot(world, lon, lat)
+    assert here["settlement"] is None and "coast_km" in here
+    holder = here["holder"]["id"] if here["holder"] else "Faction/house-vane"
+    out = add(world, "Location", {"name": "Thornwick", "location_type": "village", "lon": lon, "lat": lat,
+                                  "controller": holder, "tags": ["port"]}, "main", 10, locals_know=True)
+    w = WorldView(world.all_documents("main"), 10)
+    doc = w.get(out["id"])
+    assert doc["population"] == 300 and w.controller_of(out["id"]) == holder   # a village's people; who holds it
+    assert out["known_by"] == 1 and out["id"] in w.known_ids(holder)
+    assert place_detail(world, out["id"], "main", 10)["town_plan"]            # a village gets its plan link
+    assert spot(world, lon + 0.0005, lat)["settlement"]["id"] == out["id"]    # and a pin there is now in it
+
+    keep = add(world, "Location", {"name": "Old Grey", "location_type": "castle", "lon": lon + 0.05, "lat": lat},
+               "main", 10)
+    marks = strongholds_near(WorldView(world.all_documents("main"), 10), lon + 0.05, lat)
+    assert [m["properties"]["kind"] for m in marks] == ["keep"]               # a castle by its kind, not its name
+
+    folder = _atlas_dir(w)
+    assert added.sync(world) >= 2
+    drawn = {f["properties"]["name"]: f["properties"] for f in
+             _json.loads((folder / "added.geojson").read_text(encoding="utf-8"))["features"]}
+    assert drawn["Thornwick"]["kind"] == "village" and drawn["Thornwick"]["port"] and drawn["Old Grey"]["kind"] == "castle"
+    slug = plan_slug(w)
+    stamp = (folder / "land.geojson").stat().st_mtime + (folder / "added.geojson").stat().st_mtime
+    reg = parchment._region(slug, stamp)
+    near = lambda c, x: abs(c[0] - x) < 1e-4 and abs(c[1] - lat) < 1e-4  # noqa: E731
+    kinds = [k for c, k in reg["villages"] if near(c, lon) or near(c, lon + 0.05)]
+    assert sorted(kinds) == ["castle", "village"]
+    assert keep["id"]
+
+
+def test_a_town_founded_whole_in_one_save(world, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.routes as routes
+    import graph.store as gs
+    from graph.world import WorldView
+    from main import app
+    monkeypatch.setattr(gs, "get_store", lambda: world)
+    monkeypatch.setattr(routes, "get_store", lambda: world)
+    w0 = WorldView(world.all_documents("main"), 10)
+    town = w0.get("Location/greywater")
+    party = w0.party["@id"]
+    wenna = next(c["@id"] for c in w0.of_type("Character") if c["name"] == "Wenna Tull")
+    before = len(world.log("main", 5))
+    r = TestClient(app).post("/api/world/found", json={
+        "place": {"name": "Kestrel Ford", "location_type": "town", "lon": town["lon"] + 0.7, "lat": town["lat"] - 0.3,
+                  "controller": "Faction/house-vane", "description": "A ford town."},
+        "ruler": {"name": "Mayor Odo Penk", "role": "mayor"},
+        "places": [{"name": "The Merry Goose", "location_type": "tavern"}, {"name": "", "location_type": "temple"},
+                   {"name": "Ford Shrine", "location_type": "shrine"}],
+        "people": [{"name": "Hild", "role": "innkeeper", "at": 0}, {"name": "Brother Amis", "role": "priest", "at": 1},
+                   {"name": "", "role": "smith"}],
+        "creatures": [{"name": "Wolves", "srd_ref": "srd:wolf", "count": 3}],
+        "move": [wenna], "locals_know": True, "party": "heard", "day": 10})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    w = WorldView(world.all_documents("main"), 10)
+    town_id = out["id"]
+    from atlas.local import spot
+    doc = w.get(town_id)
+    prov = spot(world, doc["lon"], doc["lat"])["province"]
+    assert doc["population"] == 3000 and doc.get("province") == (prov and prov["id"])  # a town's people; its province
+    assert w.controller_of(town_id) == "Faction/house-vane"
+    goose, shrine = out["places"]                                                       # the nameless temple left out
+    assert w.get(goose)["parent"] == town_id and w.get(shrine)["name"] == "Ford Shrine"
+    by = {c["name"]: c for c in w.of_type("Character")}
+    assert by["Hild"]["location"] == goose and by["Brother Amis"]["location"] == shrine  # "at" counts named places
+    assert by["Mayor Odo Penk"]["faction"] == "Faction/house-vane" and out["ruler"] == by["Mayor Odo Penk"]["@id"]
+    assert by["Wenna Tull"]["location"] == town_id and out["moved"] == 1
+    wolves = next(m for m in w.of_type("Monster") if m["name"] == "Wolves")
+    assert wolves["location"] == town_id and wolves["count"] == 3 and wolves.get("challenge")
+    for agent in ("Faction/house-vane", by["Hild"]["@id"], by["Wenna Tull"]["@id"]):
+        assert {town_id, goose, shrine} <= w.known_ids(agent)                          # locals and the holder know
+    assert town_id in w.known_ids(party)
+    log = world.log("main", 5)
+    assert log[0]["message"].startswith("[dm] Founded Kestrel Ford (2 places, 4 people and creatures, 1 moved in)")
+    assert len(log) >= before
