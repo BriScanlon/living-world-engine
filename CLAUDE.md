@@ -415,6 +415,14 @@ spot carry `spot: true` in `atlas_state` and get a kind icon (`place-icons`, fro
 a canvas by `addPlaceIcons`, since the bundled glyphs have none). `MovePin` edits `lon`/`lat`; the Edit sheet hides them;
 settlements (`NOT_MOVED`) have no Move. Not done yet: a place's pin on the VTT town plan isn't worked out from its spot.
 
+People, creatures and things (step B): `AtPlace` lists on a DM Location card (`place_detail` `people`/`monsters`/`items`,
+each with `here`: at the place itself, not a place inside it; only one level down) with `LinkOrCreate`: `/world/names`
+(now with `at`, where it is) to move someone here (`editDoc` `location`), `/catalogue/search` (`catalogue.search`
+inside `catalogue.homebrew(overlay_entries)`) for a bestiary/catalogue entry, or `NewAtPlace` -> `/world/add`.
+`graph.edit` `CATALOGUE` fields (`srd_ref` on Character, Monster, Item) are checked with `catalogue.by_id` under the
+campaign's homebrew (`_catalogue`); a Monster's `challenge` defaults to the entry's `cr`. The edit sheet uses
+`RefPicker` (searchable) for refs and `CataloguePicker` for `srd_ref`. The same name twice in one place is refused.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of

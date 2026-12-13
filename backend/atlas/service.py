@@ -401,10 +401,15 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
         "controller": {"id": ctl, "name": w.name(ctl)} if ctl else None,
         "province": {"id": d["province"], "name": w.name(d["province"])} if d.get("province") else None,
         "people": [{"id": c["@id"], "name": c["name"], "role": c.get("role"), "species": c.get("species"),
-                    "char_class": c.get("char_class"), "srd_ref": c.get("srd_ref")} for c in w.of_type("Character")
+                    "char_class": c.get("char_class"), "srd_ref": c.get("srd_ref"),
+                    "here": c.get("location") == doc_id} for c in w.of_type("Character")
                    if c.get("location") in inside],
-        "monsters": [{"id": m["@id"], "name": m["name"], "challenge": m.get("challenge"), "srd_ref": m.get("srd_ref")}
+        "monsters": [{"id": m["@id"], "name": m["name"], "challenge": m.get("challenge"), "srd_ref": m.get("srd_ref"),
+                      "count": m.get("count"), "here": m.get("location") == doc_id}
                      for m in w.of_type("Monster") if m.get("location") in inside],
+        "items": [{"id": i["@id"], "name": i["name"], "item_type": i.get("item_type"), "rarity": i.get("rarity"),
+                   "srd_ref": i.get("srd_ref"), "here": i.get("location") == doc_id}
+                  for i in w.of_type("Item") if i.get("location") in inside],
         "events": sorted(({"id": e["@id"], "title": e["name"], "day": e.get("in_world_start"), "summary": e.get("summary")}
                           for e in w.of_type("Event") if e.get("location") in inside or set(e.get("targets", [])) & inside),
                          key=lambda e: -(e["day"] or 0))[:12],

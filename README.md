@@ -474,6 +474,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   stands at its own spot (`lon`/`lat`), and **The locals know about it** (on by default) gives the town's people and
   factions a KNOWS of it, so forecasts can use it. Places with a spot show their kind's icon from zoom 13; **Move**
   on a place's card drags its pin again (not for towns and villages: their plans and maps are laid where they stand).
+* **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
+  each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
+  now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;
+  a creature gets its challenge rating from it, and *How many*), or makes someone new (a person's role and species, a
+  thing's kind and rarity). The edit sheet's choices (where someone is, their faction, a place's *Inside*) are
+  searchable boxes, and a person, creature or item can be given a stat block (`srd_ref`) from the catalogue.
 * **Where a change lands** — every atlas card (and the Local map panel) says where its changes save: *canon* or a
   forecast, from which day. With the day slider in the past the line turns amber with **Jump to today**, and every
   change (an edit, an added place, a party mark, a map linked or painted, a plan saved) asks first, since it rewrites
@@ -881,6 +887,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
+| GET | `/api/catalogue/search?q=&kind=monster\|species\|item` | SRD and this campaign's homebrew entries by name, homebrew first (with `cr`, `rarity`) |
 | GET | `/api/atlas/spot?lon=&lat=&branch=&day=` | where a new place there would be: province, town, district, the building under it, what it could be inside |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
 | POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |

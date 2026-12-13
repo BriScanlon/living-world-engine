@@ -108,3 +108,28 @@ def test_a_place_at_its_own_spot_that_the_locals_know_of(store):
     assert a["id"] != b_["id"] and a["known_by"] == 0
     edit(store, a["id"], {"lon": 1.5, "lat": 2.5}, "main")         # moved on the map
     assert store.get(a["id"])["lon"] == 1.5
+
+
+def test_people_creatures_and_things_are_put_in_a_place(store):
+    from graph.edit import add
+    from srd import catalogue
+    lantern = "Location/the-drowned-lantern"
+    gob = add(store, "Monster", {"name": "Goblin Warrior", "srd_ref": "srd:goblin-warrior", "count": 4,
+                                 "location": lantern}, "main")
+    assert store.get(gob["id"])["challenge"] == "1/4"           # the challenge rating comes from the catalogue
+    with pytest.raises(ValueError):
+        add(store, "Monster", {"name": "Snark", "srd_ref": "srd:no-such-thing", "location": lantern}, "main")
+    bag = add(store, "Item", {"name": "Bag of Beans", "srd_ref": "srd:bag-of-beans", "location": lantern}, "main")
+    mara = add(store, "Character", {"name": "Mara Quill", "role": "barmaid", "species": "Halfling",
+                                    "location": lantern}, "main")
+    card = place_detail(store, lantern, "main")
+    assert {"id": gob["id"], "count": 4, "here": True}.items() <= next(m for m in card["monsters"] if m["id"] == gob["id"]).items()
+    assert [i["id"] for i in card["items"]] == [bag["id"]] and card["items"][0]["here"]
+    assert mara["id"] in [p["id"] for p in card["people"]]
+    # someone already in the world is moved here: their card's place changes, the town's card still counts them
+    edit(store, "Character/wenna-tull", {"location": lantern}, "main")
+    assert "Character/wenna-tull" in [p["id"] for p in place_detail(store, lantern, "main")["people"]]
+    around = place_detail(store, store.get(lantern).get("parent") or TOWN, "main")  # the place the tavern is in
+    assert not next(p for p in around["people"] if p["id"] == mara["id"])["here"]  # inside it, not at it
+    hits = catalogue.search("goblin", "monster")
+    assert hits[0]["name"].lower().startswith("goblin") and hits[0]["cr"] and not hits[0]["homebrew"]
