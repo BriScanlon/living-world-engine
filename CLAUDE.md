@@ -390,8 +390,10 @@ gets `window["world"]` (`prep.world_at`: metres from the corner of its 0.25 deg 
 `scatter`/graves and build.py's `CX, CY` seed from it (open country's plan is anchored at its own spot, so the plan's
 frame differs per tile); `build.world_textures` adds object location + `world` to every `TexCoord.Object` before the
 render (shader noise read round the map's middle gave each tile its own grass, and the painter followed). The painter
-holds the neighbours' paint while painting (`paint_all(hold=)`: `SetLatentNoiseMask`, black where held; a patch all
-held is skipped). The globe's footprint URLs carry `?maps=<hash of map ids>` so a tile's margin is refetched.
+paints from the render alone, then `paint.join_neighbours` joins the neighbours' paint (`keep` over `RAMP` 210 px,
+`by_house`) with `blend`, a Laplacian pyramid: fine levels switch along a wavy line (`WOBBLE`), the coarsest follows the
+fade. Tried and dropped: laying their paint into the render first (drawn as a path), a plain fade (hazy strip),
+holding their paint with `SetLatentNoiseMask` and repainting the band (kept the haze, or lined it with stones). The globe's footprint URLs carry `?maps=<hash of map ids>` so a tile's margin is refetched.
 Strongholds: `local.strongholds_near` (places named by `STRONGHOLD_WORDS` within `STRONGHOLD_KM`, seeded by place id) adds `landmarks` points of kind watchtower/keep/fort; `prep.strongholds` sites them (`STRONGHOLDS` sizes), build.py `build_strongholds`. `local._spot_plan`: the town's globe plan + `atlas_ways` (atlas roads by `group` -> `ROAD_WIDTH_M`, rivers
 `RIVER_WIDTH_M`, sea routes skipped, clipped to `REACH_DEG` and off `_built_up`), else `wild_plan` (open country:
 needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` tells the panel. The worker keeps a

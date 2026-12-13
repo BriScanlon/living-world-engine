@@ -356,37 +356,33 @@ def test_a_tile_is_painted_to_match_the_maps_next_door(tmp_path, monkeypatch):
     assert a[14 * px, 20 * px][1] > 120 > a[14 * px, 20 * px][0]  # in the middle: this map's own paint
 
 
-def test_the_painter_paints_round_the_neighbours_paint(tmp_path, monkeypatch):
-    """Where a tile of the painter's work holds some of the neighbours' paint, it is painted round it (a noise mask:
-    black where theirs is held), so the new paint grows out of theirs; a tile all theirs isn't painted at all."""
+def test_the_neighbours_paint_joins_ours_without_a_hazy_strip():
+    """Their paint is kept inside where they have it and ours outside; across the band between, fine detail switches
+    along a wavy line instead of fading, so the band keeps the detail of both (fading two paintings into each other
+    left a hazy strip at every join) while colour still fades gently."""
     import argparse
 
     import numpy as np
-    from PIL import Image
 
     from battlemap import paint
-    g = paint.graph("t.png", 1, 0.8, 0.5, 0.5, 64, 64, mask_name="m.png")
-    assert g["13"]["class_type"] == "LoadImageMask" and g["14"]["class_type"] == "SetLatentNoiseMask"
-    assert g["10"]["inputs"]["latent_image"] == ["14", 0] and g["14"]["inputs"]["samples"] == ["7", 0]
-    assert "13" not in paint.graph("t.png", 1, 0.8, 0.5, 0.5, 64, 64)
-
-    calls = []
-
-    def fake_tile(cli, tile, seed, a, free=None):
-        calls.append(None if free is None else (float(free.min()), float(free.max())))
-        return Image.new("RGB", tile.size, (0, 200, 0))
-
-    monkeypatch.setattr(paint, "paint_tile", fake_tile)
-    im = Image.new("RGB", (300, 100), (100, 100, 100))
-    hold = np.zeros((100, 300))
-    hold[:, 200:] = 1.0                    # the third tile is all the neighbours'
-    hold[:, 150:200] = np.linspace(0, 1, 50)  # fading into the second
-    a = argparse.Namespace(seed=1, denoise=0.8, cn=0.5)
-    out = paint.paint_all(im, [0, 100, 200], [0], 100, 0, a, 0.8, 0.5, hold)
-    assert calls[0] is None                # nothing of theirs: painted freely
-    assert calls[1][0] < 0.05 and calls[1][1] == 1.0  # part theirs: painted round it
-    assert len(calls) == 2                 # all theirs: left as it is
-    assert (out[:, 250] == 100).all() and (out[:, 50] == [0, 200, 0]).all()
+    rng = np.random.default_rng(3)
+    H, W = 400, 1000
+    ours = 90 + rng.normal(0, 30, (H, W, 3))       # two textures as busy as each other, different in tone
+    theirs = 160 + rng.normal(0, 30, (H, W, 3))
+    M = np.zeros((H, W))
+    M[:, 500:] = 1                                  # they painted the right half
+    a = argparse.Namespace(window=None, seed=1, ramp=210)
+    out = paint.join_neighbours(ours, (theirs, M), a)
+    assert abs(out[:, :250].mean() - 90) < 2 and abs(out[:, 800:].mean() - 160) < 2  # ours, then theirs
+    band = out[:, 560:660]                          # the middle of the band
+    assert 100 < band.mean() < 150                  # colour fades through it
+    fine = band - paint._blur(paint._blur(band))    # the detail left once the tone is taken away
+    assert fine.std() > 0.8 * (ours - paint._blur(paint._blur(ours))).std()  # as sharp as either painting
+    # the line wanders: the switch from ours to theirs isn't at one column in every row
+    hold = paint.keep(M, 210)
+    line = (hold + (paint._noise(H, W, paint.WOBBLE_PX, 1) - 0.5) * paint.WOBBLE) > 0.5
+    starts = [int(np.argmax(r)) for r in line]
+    assert max(starts) - min(starts) > 40
 
 
 def test_keep_fades_into_the_new_paint():

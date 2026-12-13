@@ -687,10 +687,11 @@ the corner of the spot's quarter-degree band, the window's `world`; `build.world
 coordinates there), not the plan's: open country's plan is anchored at its own spot, and the ground's textures were
 read round each map's middle, so the same meadow rendered differently on each map and the paint followed. Each tile is rendered with a margin of six squares and painted to match
 the tiles already made next door: their pictures (the padded one each tile keeps) are laid into the new map's frame
-by their offsets, the painter starts from them and paints round them (a ComfyUI noise mask holds their paint while
-it paints, so its own grows out of theirs; a patch all theirs isn't painted), and their paint is kept in the overlap,
-fading over a square or so into the new, house by house (a roof they painted whole is kept whole, so it is never half thatch and half shingle), so
-there is no seam. On the globe a tile is drawn with its painted margin round it (`Map.margin_px`; `atlas.footprint.
+by their offsets; the new tile is painted from its own render, then their paint is kept in the overlap and joined to
+the new over three squares band by band: colour and tone fade across the whole band, fine detail switches along one
+wavy line through it, so palettes meet gently and the grass stays sharp (a plain fade left a hazy strip at every join,
+and starting the painter from their paint left an edge it drew as a path). The join goes house by house (a roof they
+painted whole is kept whole, so it is never half thatch and half shingle), so there is no seam. On the globe a tile is drawn with its painted margin round it (`Map.margin_px`; `atlas.footprint.
 with_margin`), the margin fading out at its outer edge and stepping aside wherever another map's own picture lies, so
 it fills the gaps between maps (a corner, a row that doesn't quite line up) without lying over them; the globe asks
 for each picture again whenever the maps change (`?maps=`), so an older tile's margin steps aside for a newer one. `renderer: "auto"` on `POST /api/atlas/local-map` uses the plan whenever one is on the
