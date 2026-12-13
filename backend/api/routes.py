@@ -330,14 +330,26 @@ class AddBody(BaseModel):
     fields: dict[str, Any]
     branch: str = MAIN
     day: int | None = None
+    locals_know: bool = False  # the people and factions of the place it's inside know of it
 
 
 @router.post("/world/add")
 def add_doc(body: AddBody) -> dict[str, Any]:
-    """The DM adds something to the world from ``day``: a district, a tavern, a hideout inside a town (``parent``)."""
+    """The DM adds something to the world from ``day``: a district, a tavern, a hideout inside a town (``parent``),
+    or a place at its own spot (``lon``/``lat``: its province is found from the map when not given)."""
     from graph.edit import add
+    fields = dict(body.fields)
+    if body.type == "Location" and fields.get("lon") is not None and fields.get("lat") is not None \
+            and not fields.get("parent") and not fields.get("province"):
+        from atlas.local import spot
+        try:
+            prov = spot(_store(), float(fields["lon"]), float(fields["lat"]), body.branch, body.day)["province"]
+        except (ValueError, TypeError):
+            prov = None
+        if prov:
+            fields["province"] = prov["id"]
     try:
-        return add(_store(), body.type, body.fields, body.branch, body.day)
+        return add(_store(), body.type, fields, body.branch, body.day, locals_know=body.locals_know)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -395,6 +407,17 @@ def travel_between(a: str, b: str, branch: str = MAIN, day: int | None = None) -
     if not r:
         raise HTTPException(404, "One of those has no position on the map")
     return {"from": w.name(a), "to": w.name(b), **r.summary()}
+
+
+@router.get("/atlas/spot")
+def atlas_spot(lon: float, lat: float, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """Where a place dropped at this spot would be: province, town, district, the building under it (from the town's
+    plan on the globe) and the places it could be inside, innermost first."""
+    from atlas.local import spot
+    try:
+        return spot(_store(), lon, lat, branch, day)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.get("/atlas/local-brief")

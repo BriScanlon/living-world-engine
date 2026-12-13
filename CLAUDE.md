@@ -402,6 +402,19 @@ needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` 
 `<atlas_dir>/../footprints/`, bump `VERSION` when the look changes). Footprint layers are moved back under
 `footprint-line` on every redraw: a town plan redrawn after a save is inserted there too and hid them. Pictures load only from `FOOTPRINTS_FROM` (12) for maps on or near the view, at most `FOOTPRINTS_AT_ONCE` 60 (`syncFootprints`, on `moveend`; on screen first, then ones already loaded, so a pan doesn't swap pictures out): all of a world's at once crashed an iPhone's tab. Phones (`pointer: coarse`) load them at `?px=512` (`routes.FOOTPRINT_SIZES`, cached beside the full one).
 
+## Adding places on the map
+
+Right-click (`contextmenu`, ignored after a right-drag) or a 550 ms one-finger long-press on the globe opens `SpotMenu`
+(DM view only; `quietUntil` swallows the click the lifted finger makes). `AddHere` drops a draggable `maplibregl.Marker`
+(`useDragPin`), asks `GET /api/atlas/spot` (`atlas.local.spot`: province, `settlement_at`, the district and the building
+within `BUILDING_SNAP_M` from the town's globe plan, `inside` innermost first: a district Location of the same name,
+then the town) and posts `/api/world/add` with `lon`/`lat` (`graph.edit` `FLOAT` fields on Location; the uid is seeded
+by the spot when there is no parent; the route fills `province` from the map) and `locals_know` (`edit._locals`:
+characters in the place or anything inside it, factions based there or holding it, get a KNOWS). Places with their own
+spot carry `spot: true` in `atlas_state` and get a kind icon (`place-icons`, from `PLACE_ICONS_FROM` 13; emoji drawn on
+a canvas by `addPlaceIcons`, since the bundled glyphs have none). `MovePin` edits `lon`/`lat`; the Edit sheet hides them;
+settlements (`NOT_MOVED`) have no Move. Not done yet: a place's pin on the VTT town plan isn't worked out from its spot.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of

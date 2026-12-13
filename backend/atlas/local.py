@@ -284,6 +284,61 @@ def strongholds_near(w: WorldView, lon: float, lat: float, name: str | None = No
     return out
 
 
+DISTRICT_KINDS = ("district", "ward", "quarter")
+BUILDING_SNAP_M = 4.0  # a tap this near a building's wall counts as on it (a finger is wider than an alley)
+
+
+def spot(store: GraphStore, lon: float, lat: float, branch: str = "main", day: int | None = None) -> dict[str, Any]:
+    """Where a new place dropped at this spot would be: its province, the settlement and district it falls in, the
+    building under it (its kind from the town's plan on the globe), and the places it could be ``inside``, innermost
+    first. Cheap: no descriptions, creatures or events (see :func:`brief` for those)."""
+    from shapely.geometry import Point, shape
+    docs = store.all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    folder = _atlas_dir(w)
+    pt = Point(lon, lat)
+    pid = next((p.get("pid") for p, _, pg in _features(folder, "provinces") if pg.contains(pt)), None)
+    prov = w.get(f"Province/{pid}") if pid else None
+    out: dict[str, Any] = {"lon": round(lon, 6), "lat": round(lat, 6), "day": w.day,
+                           "on_land": any(pg.contains(pt) for _, _, pg in _features(folder, "land")),
+                           "province": {"id": prov["@id"], "name": prov["name"]} if prov else None,
+                           "settlement": None, "district": None, "building": None, "inside": []}
+    s = settlement_at(w, folder, lon, lat)
+    if not s:
+        return out
+    out["settlement"] = {k: s[k] for k in ("id", "name", "kind")}
+    plan = globe_plan(folder, s)
+    if plan:
+        fc = json.loads(plan.read_text(encoding="utf-8"))
+        snap = BUILDING_SNAP_M / 111_320.0
+        best = None
+        for f in fc.get("features", []):
+            props = f.get("properties") or {}
+            if props.get("layer") not in ("buildings", "districts", "landmarks") or not f.get("geometry"):
+                continue
+            g = shape(f["geometry"])
+            if props["layer"] == "districts":
+                if g.contains(pt):
+                    out["district"] = {"name": props.get("name"), "id": None}
+                continue
+            d = g.distance(pt)
+            if d <= snap and (best is None or d < best[0]):
+                best = (d, props.get("kind") or ("landmark" if props["layer"] == "landmarks" else "building"),
+                        props.get("name"))
+        if best:
+            out["building"] = {"kind": best[1], "name": best[2]}
+    if s.get("id"):
+        if out["district"]:
+            name = (out["district"]["name"] or "").strip().lower()
+            d = next((l for l in w.of_type("Location") if l.get("parent") == s["id"]
+                      and l.get("location_type") in DISTRICT_KINDS and l["name"].strip().lower() == name), None)
+            if d:
+                out["district"]["id"] = d["@id"]
+                out["inside"].append({"id": d["@id"], "name": d["name"], "kind": d.get("location_type")})
+        out["inside"].append({"id": s["id"], "name": s["name"], "kind": s["kind"]})
+    return out
+
+
 def _existing_spot(w: WorldView, lon: float, lat: float, km: float = NEAR_KM["same_spot"]) -> dict[str, Any] | None:
     for l in w.of_type("Location"):
         if "local-map" in (l.get("tags") or []) and l.get("lon") is not None \

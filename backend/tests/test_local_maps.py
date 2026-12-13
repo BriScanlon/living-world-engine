@@ -246,3 +246,31 @@ def test_a_whole_town_is_mapped_in_waves_that_paint_up_to_each_other(world, vtt,
     assert batch.made(world, day=None) >= set(p["tiles"])  # all linked, each at its tile
     again = batch.plan(world, c[0], c[1], area="town")
     assert again["tiles"] == [] and again["existing"] == len(p["tiles"])  # made: left alone next time
+
+
+def test_a_spot_says_which_town_district_and_building_a_new_place_would_be_in(world):
+    from atlas.local import _atlas_dir, spot
+    from atlas.townmap import town_dir
+    from graph.edit import add
+    from graph.world import WorldView
+    _, lon, lat = _greywater(world)
+    folder = _atlas_dir(WorldView(world.all_documents("main")))
+    sq = lambda x, y, d: [[[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]]]  # noqa: E731
+    plan = {"type": "FeatureCollection", "properties": {"anchor": [lon, lat], "building_kinds": 3}, "features": [
+        {"type": "Feature", "properties": {"layer": "districts", "name": "Lantern Ward"},
+         "geometry": {"type": "Polygon", "coordinates": sq(lon - 0.01, lat - 0.01, 0.02)}},
+        {"type": "Feature", "properties": {"layer": "buildings", "kind": "tavern"},
+         "geometry": {"type": "MultiPolygon", "coordinates": [sq(lon, lat, 1e-4)]}}]}
+    town_dir(folder).mkdir(parents=True, exist_ok=True)
+    (town_dir(folder) / "greywater.geojson").write_text(json.dumps(plan), encoding="utf-8")
+    ward = add(world, "Location", {"name": "Lantern Ward", "location_type": "ward", "parent": "Location/greywater"},
+               "main")["id"]
+
+    on = spot(world, lon + 5e-5, lat + 5e-5)
+    assert on["settlement"]["id"] == "Location/greywater" and on["building"]["kind"] == "tavern"
+    assert on["district"] == {"name": "Lantern Ward", "id": ward}
+    assert [p["id"] for p in on["inside"]] == [ward, "Location/greywater"]  # innermost first
+    assert on["province"] and on["on_land"] is not None
+    assert spot(world, lon + 0.002, lat + 0.002)["building"] is None   # in the ward, between buildings
+    far = spot(world, lon + 3, lat + 3)
+    assert far["settlement"] is None and far["inside"] == []

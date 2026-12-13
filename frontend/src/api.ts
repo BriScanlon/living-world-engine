@@ -589,8 +589,10 @@ export const api = {
   ownPlan: (placeId: string, body: { branch: string; day: number | null; layout: string; push: boolean }) =>
     req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
   ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
-  addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null }) =>
-    req<{ id: string; day: number }>("/world/add", json(body)),
+  addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null; locals_know?: boolean }) =>
+    req<{ id: string; day: number; known_by: number }>("/world/add", json(body)),
+  spot: (lon: number, lat: number, branch: string, day: number | null) =>
+    req<Spot>(`/atlas/spot?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),
@@ -723,6 +725,19 @@ export interface LocalMaps { name: string | null; tiles: number; waves: number[]
 export type Condition = "pristine" | "kept" | "worn" | "overgrown";
 
 /** A spot on the globe, described from the world around it (for a zoom-in battle map). */
+/** Where a place dropped at a spot would be (GET /atlas/spot): its town, district, the building under it. */
+export interface Spot {
+  lon: number;
+  lat: number;
+  day: number;
+  on_land: boolean;
+  province: { id: string; name: string } | null;
+  settlement: { id: string | null; name: string; kind: string } | null;
+  district: { id: string | null; name: string | null } | null;
+  building: { kind: string; name: string | null } | null;
+  inside: { id: string; name: string; kind: string | null }[];  // innermost first
+}
+
 export interface LocalBrief {
   name: string;
   description: string;

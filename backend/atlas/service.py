@@ -295,6 +295,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                                       "here": bool(pv) and pv.where == loc["@id"],
                                       "campaign": not loc.get("source_session", "").startswith("import/"),
                                       "port": "port" in loc.get("tags", []),
+                                      # stands at its own spot (not drawn on its town's point): it gets a kind icon
+                                      "spot": loc.get("lon") is not None,
                                       # where play begins: the wizard's start town, or the hand-built demo's town
                                       "start": "campaign-start" in loc.get("tags", [])
                                       or (loc.get("location_type") == "town"

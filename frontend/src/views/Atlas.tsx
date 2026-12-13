@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, AtlasView, Branch, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
@@ -97,6 +97,50 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
     map.addLayer({ id: sid, type: "raster", source: sid, minzoom: FOOTPRINTS_FROM,
       paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
   }
+}
+
+/** A place's kind as a small picture on the globe, close in (from PLACE_ICONS_FROM): what the DM adds with "Add a
+ * place here", and the kinds a town plan gives its buildings (atlas/buildings.py). Drawn from emoji on a disc, so no
+ * sprite sheet: the label fonts are bundled glyphs, which have no emoji. */
+const PLACE_ICONS: Record<string, string> = {
+  tavern: "🍺", inn: "🛏️", temple: "🏛️", chapel: "⛪", shrine: "🕯️", shop: "🧺", market: "⚖️", smithy: "⚒️",
+  guildhall: "📜", manor: "🏡", palace: "👑", castle: "🏰", keep: "🏰", tower: "🗼", barracks: "⚔️", docks: "⚓",
+  warehouse: "📦", hideout: "🗝️", park: "🌳", landmark: "🗿", ruin: "🏚️", camp: "⛺", cave: "🕳️", mine: "⛏️",
+  mill: "🌾", watermill: "🌾", windmill: "🌾", granary: "🌾", stables: "🐎", bathhouse: "♨️", brewery: "🍺",
+  playhouse: "🎭", theatre: "🎭", fightpit: "🥊", arena: "🥊", graveyard: "🪦", library: "📚", school: "📚",
+  workshop: "🔨", tannery: "🔨", pottery: "🔨", house: "🏠", building: "🏠", farm: "🐄", bridge: "🌉", lair: "🐉",
+};
+/** The kinds offered as buttons when adding a place (any other can be typed). */
+const KIND_CHIPS = ["tavern", "inn", "temple", "shrine", "shop", "smithy", "guildhall", "manor", "house", "barracks",
+  "docks", "hideout", "landmark", "ruin", "camp", "cave", "tower", "lair"];
+const PLACE_ICONS_FROM = 13;
+/** Settlements aren't moved by hand: their plans, villages and battle maps are laid where they stand. */
+const NOT_MOVED = ["continent", "capital", "city", "town", "village", "hamlet"];
+
+function addPlaceIcons(map: MlMap) {
+  for (const [kind, emoji] of Object.entries(PLACE_ICONS)) {
+    if (map.hasImage(`kind-${kind}`)) continue;
+    const c = document.createElement("canvas");
+    c.width = c.height = 56;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.beginPath(); g.arc(28, 28, 25, 0, Math.PI * 2);
+    g.fillStyle = "rgba(244,236,214,0.95)"; g.fill();
+    g.lineWidth = 3; g.strokeStyle = "#2a2018"; g.stroke();
+    g.font = "30px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(emoji, 28, 30);
+    map.addImage(`kind-${kind}`, g.getImageData(0, 0, 56, 56), { pixelRatio: 2 });
+  }
+}
+
+/** The kind a place dropped on this spot most likely is: the building's under it, else a building in a town, else a
+ * landmark out in the country. */
+function kindAt(s: Spot): string {
+  const b = s.building?.kind;
+  if (b) return ({ watermill: "mill", windmill: "mill", playhouse: "theatre", fightpit: "arena", tannery: "workshop",
+    pottery: "workshop", barn: "farm" } as Record<string, string>)[b] ?? b;
+  return s.settlement ? "building" : "landmark";
 }
 
 /** Villages and hamlets (#72): map only, between the towns, from regional-close zoom. */
@@ -265,6 +309,13 @@ export default function Atlas({ branches, route }: {
   const [trail, setTrail] = useState<string[]>([]); // what was open before, for Back
   const [editing, setEditing] = useState(false);
   const [cardTab, setCardTab] = useState<CardTab>("about");
+  // right-click or long-press on the globe: a small menu there; "Add a place here" and moving a place's pin
+  const [menu, setMenu] = useState<{ lon: number; lat: number; x: number; y: number } | null>(null);
+  const [adding, setAdding] = useState<{ lon: number; lat: number } | null>(null);
+  const [moving, setMoving] = useState<{ id: string; name: string; lon: number; lat: number } | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const quietUntil = useRef(0);  // a long-press's finger lifting is not a click on what's under it
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const compareTo = branch !== "main" && compare ? "main" : null;
@@ -327,6 +378,29 @@ export default function Atlas({ branches, route }: {
     map.on("load", () => setReady(true));
     map.on("zoomend", () => setZoom(map.getZoom()));
     map.on("moveend", () => { if (map.getLayer("footprint-line")) syncFootprints(map, footprintsRef.current, footprintIds, false); });
+    const openMenu = (ll: maplibregl.LngLat, pt: maplibregl.Point) => {
+      if (viewRef.current !== "dm") return;  // the party view is the players' map: nothing is added from it
+      setMenu({ lon: +ll.lng.toFixed(6), lat: +ll.lat.toFixed(6), x: pt.x, y: pt.y });
+    };
+    let rightAt: [number, number] | null = null;
+    map.getCanvas().addEventListener("mousedown", (e) => { if (e.button === 2) rightAt = [e.clientX, e.clientY]; });
+    map.on("contextmenu", (e) => {
+      e.preventDefault();
+      const o = e.originalEvent as MouseEvent;
+      if (rightAt && Math.hypot(o.clientX - rightAt[0], o.clientY - rightAt[1]) > 6) return;  // a right-drag turned the globe
+      openMenu(e.lngLat, e.point);
+    });
+    let press: ReturnType<typeof setTimeout> | null = null;
+    const unpress = () => { if (press) { clearTimeout(press); press = null; } };
+    map.on("touchstart", (e) => {
+      unpress();
+      if (e.originalEvent.touches.length !== 1) return;  // two fingers: a pinch
+      const { lngLat, point } = e;
+      press = setTimeout(() => { press = null; quietUntil.current = Date.now() + 700; openMenu(lngLat, point); }, 550);
+    });
+    map.on("touchend", unpress);
+    map.on("touchcancel", unpress);
+    map.on("movestart", () => { unpress(); setMenu(null); });
     mapRef.current = map;
     if (import.meta.env.DEV) (window as unknown as { __atlasMap: MlMap }).__atlasMap = map; // for debugging
     return () => {
@@ -582,6 +656,12 @@ export default function Atlas({ branches, route }: {
       id: "rumors", type: "circle", source: "rumors",
       paint: { "circle-radius": 3, "circle-color": "#a78bfa", "circle-stroke-color": "#0d0f12", "circle-stroke-width": 1, "circle-translate": [8, -8] },
     });
+    addPlaceIcons(map);
+    map.addLayer({
+      id: "place-icons", type: "symbol", source: "places", minzoom: PLACE_ICONS_FROM,
+      filter: ["all", ["==", ["get", "spot"], true], ["in", ["get", "kind"], ["literal", Object.keys(PLACE_ICONS)]]],
+      layout: { "icon-image": ["concat", "kind-", ["get", "kind"]], "icon-size": 0.9, "icon-allow-overlap": true },
+    });
     // Place names as real map labels (glyphs bundled in /fonts): they collide instead of piling up, the start town and
     // capitals win, smaller places appear as you zoom in, and nothing on the far side of the globe is drawn.
     const placeLabel = (id: string, filter: any, minzoom: number, size: number, font = "Noto Sans Regular") =>
@@ -619,13 +699,16 @@ export default function Atlas({ branches, route }: {
     }
     const notStart = ["!=", ["get", "start"], true];  // the start town has its own (capital) label
     placeLabel("label-local", ["all", notStart, ["!", ["in", ["get", "kind"], ["literal", ["continent", "capital", "city", "town"]]]]], 9, 11);
+    map.setLayoutProperty("label-local", "text-offset", ["step", ["zoom"], ["literal", [0, -0.6]], PLACE_ICONS_FROM, ["literal", [0, -1.4]]]);
     placeLabel("label-town", ["all", notStart, ["==", ["get", "kind"], "town"]], 6.5, 11);
     placeLabel("label-city", ["all", notStart, ["==", ["get", "kind"], "city"]], 5, 12);
     placeLabel("label-capital", ["any", ["==", ["get", "kind"], "capital"], ["==", ["get", "start"], true]], 0, 12.5,
       "Noto Sans Medium");
     const pick = (layer: string) => (e: maplibregl.MapLayerMouseEvent) => {
       const f = e.features?.[0];
-      if (!f) return;
+      if (!f || Date.now() < quietUntil.current) return;
+      if (layer === "province-fill" && map.getLayer("place-icons")
+        && map.queryRenderedFeatures(e.point, { layers: ["place-icons"] }).length) return;  // the place's card instead
       if (layer === "villages") {
         const p = f.properties ?? {};
         const popup = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" })
@@ -660,7 +743,7 @@ export default function Atlas({ branches, route }: {
           .addTo(map);
       }
     };
-    for (const l of ["province-fill", "places", "events", "villages", "footprint-hit"]) {
+    for (const l of ["province-fill", "places", "place-icons", "events", "villages", "footprint-hit"]) {
       map.on("click", l, pick(l));
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
@@ -1007,6 +1090,24 @@ export default function Atlas({ branches, route }: {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(300px,1fr)]">
         <div className="relative overflow-hidden rounded-xl border border-ink-700/70">
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
+          {menu && (
+            <SpotMenu at={menu} onClose={() => setMenu(null)}
+              onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
+              onBattleMap={() => {
+                setMenu(null);
+                mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
+              }} />
+          )}
+          {adding && (
+            <AddHere key={`${adding.lon},${adding.lat}`} at={adding} mapRef={mapRef} branch={branch} day={day}
+              onClose={() => setAdding(null)}
+              onAdded={(id) => { setAdding(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />
+          )}
+          {moving && (
+            <MovePin key={moving.id} place={moving} mapRef={mapRef} branch={branch} day={day}
+              onClose={() => setMoving(null)}
+              onMoved={() => { const id = moving.id; setMoving(null); load(); openDetail(id); }} />
+          )}
           {view === "dm" && zoom >= LOCAL_ZOOM && (
             <LocalPaint mapRef={mapRef} branch={branch} day={day} today={today} onToday={toToday}
               onLinked={(place) => { load(); openDetail(place); }} />
@@ -1052,6 +1153,17 @@ export default function Atlas({ branches, route }: {
                 {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
                 {detail.view !== "party" && !!Object.keys(detail.editable ?? {}).length && (
                   <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
+                )}
+                {detail.view !== "party" && detail.editable?.lon && !NOT_MOVED.includes(detail.kind ?? "") && (
+                  <Button variant="ghost" title="Drag its pin to where it stands on the map"
+                    onClick={() => {
+                      const c = mapRef.current?.getCenter();
+                      const lon = typeof detail.fields?.lon === "number" ? detail.fields.lon : c?.lng ?? 0;
+                      const lat = typeof detail.fields?.lat === "number" ? detail.fields.lat : c?.lat ?? 0;
+                      setAdding(null);
+                      setMoving({ id: detail.id, name: detail.name, lon, lat });
+                      mapRef.current?.easeTo({ center: [lon, lat], zoom: Math.max(mapRef.current.getZoom(), PLACE_ICONS_FROM) });
+                    }}>Move</Button>
                 )}
                 <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
@@ -1848,6 +1960,188 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
   );
 }
 
+/** Right-click or long-press on the globe: what to do at that spot. */
+function SpotMenu({ at, onAdd, onBattleMap, onClose }: {
+  at: { x: number; y: number }; onAdd: () => void; onBattleMap: () => void; onClose: () => void;
+}) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  const item = "block w-full px-3 py-2 text-left text-sm text-ink-100 hover:bg-ink-700";
+  return (
+    <>
+      <div className="absolute inset-0 z-20" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+      <div role="menu" className="absolute z-30 w-48 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-xl shadow-black/60"
+        style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 7rem))` }}>
+        <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
+        <button role="menuitem" className={item} onClick={onBattleMap} title="Centre here, close in: the battle-map button maps the spot under the crosshair">✦ Battle map here</button>
+        <button role="menuitem" className={cx(item, "text-ink-400")} onClick={onClose}>Cancel</button>
+      </div>
+    </>
+  );
+}
+
+/** A pin the DM can drag on the globe while a panel is open (adding or moving a place). */
+function useDragPin(mapRef: React.MutableRefObject<MlMap | null>, start: { lon: number; lat: number },
+  onDrop: (p: { lon: number; lat: number }) => void) {
+  const drop = useRef(onDrop);
+  drop.current = onDrop;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const m = new maplibregl.Marker({ draggable: true, color: "#f0ad4e" }).setLngLat([start.lon, start.lat]).addTo(map);
+    m.on("dragend", () => { const p = m.getLngLat(); drop.current({ lon: +p.lng.toFixed(6), lat: +p.lat.toFixed(6) }); });
+    return () => { m.remove(); };
+  }, [mapRef, start.lon, start.lat]);
+}
+
+const panelCls = "absolute inset-x-2 bottom-2 z-20 max-h-[70%] overflow-y-auto rounded-xl border border-ink-600 bg-ink-900/95 p-3 shadow-2xl shadow-black/60 sm:inset-x-auto sm:left-3 sm:w-80";
+
+/** "Add a place here": a name and a kind, inside the town (and district) under the pin, at the pin's own spot. */
+function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
+  at: { lon: number; lat: number }; mapRef: React.MutableRefObject<MlMap | null>; branch: string; day: number | null;
+  onClose: () => void; onAdded: (id: string) => void;
+}) {
+  const [pos, setPos] = useState(at);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("");
+  const [inside, setInside] = useState("");
+  const [description, setDescription] = useState("");
+  const [locals, setLocals] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const chose = useRef({ kind: false, inside: false });  // what the DM picked stays when the pin moves
+  useDragPin(mapRef, at, setPos);
+  useEffect(() => {
+    let live = true;
+    api.spot(pos.lon, pos.lat, branch, day).then((s) => {
+      if (!live) return;
+      setSpot(s);
+      if (!chose.current.inside || !s.inside.some((p) => p.id === inside)) setInside(s.inside[0]?.id ?? "");
+      if (!chose.current.kind) setKind(kindAt(s));
+    }).catch((e) => live && setErr((e as Error).message));
+    return () => { live = false; };
+  }, [pos, branch, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  const save = async () => {
+    if (!confirmWrite("Adding the place")) return;
+    setBusy(true); setErr(null);
+    try {
+      const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim() || "place", lon: pos.lon, lat: pos.lat };
+      if (inside) fields.parent = inside;
+      if (description.trim()) fields.description = description.trim();
+      const r = await api.addDoc({ type: "Location", fields, branch, day, locals_know: !!inside && locals });
+      onAdded(r.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const where = !spot ? null
+    : spot.settlement
+      ? [`In ${spot.settlement.name}`, spot.district?.name, spot.building ? `on a ${spot.building.kind}` : null].filter(Boolean).join(" · ")
+      : spot.province ? `Out in ${spot.province.name}, in no town` : spot.on_land ? "Open country" : "At sea";
+  return (
+    <div className={panelCls} role="dialog" aria-label="Add a place here">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-display text-base text-ink-100">A new place</h3>
+        <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}>✕</button>
+      </div>
+      <p className="mb-2 text-xs text-ink-400">{where ?? <Spinner />} <span className="text-ink-500">· drag the pin to move it</span></p>
+      <div className="space-y-2">
+        <Field label="Name">
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus
+            placeholder="The Gilded Gull" onKeyDown={(e) => { if (e.key === "Enter" && name.trim() && !busy) save(); }} />
+        </Field>
+        <Field label="Kind">
+          <div className="mb-1.5 flex flex-wrap gap-1">
+            {KIND_CHIPS.map((k) => (
+              <button key={k} type="button" onClick={() => { chose.current.kind = true; setKind(k); }}
+                className={cx("rounded-full px-2 py-0.5 text-xs ring-1", kind === k
+                  ? "bg-amber-500 text-ink-950 ring-amber-400" : "bg-ink-800 text-ink-200 ring-ink-700 hover:ring-ink-500")}>
+                {PLACE_ICONS[k]} {k}
+              </button>
+            ))}
+          </div>
+          <input className={inputCls} list="place-kinds" value={kind} placeholder="or any other kind"
+            onChange={(e) => { chose.current.kind = true; setKind(e.target.value); }} />
+          <datalist id="place-kinds">{PLACE_KINDS.map((k) => <option key={k} value={k} />)}</datalist>
+        </Field>
+        <Field label="Inside">
+          <select className={inputCls} value={inside} onChange={(e) => { chose.current.inside = true; setInside(e.target.value); }}>
+            {(spot?.inside ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind ? ` (${p.kind})` : ""}</option>)}
+            <option value="">Nowhere: a place of its own</option>
+          </select>
+          {spot?.settlement && !spot.settlement.id && (
+            <p className="mt-1 text-[11px] text-ink-500">{spot.settlement.name} is a village on the map but not yet in the world.</p>
+          )}
+        </Field>
+        <Field label="Description">
+          <textarea className={cx(inputCls, "min-h-[3.5rem]")} value={description} onChange={(e) => setDescription(e.target.value)}
+            placeholder="What it's like, who runs it, who drinks there…" />
+        </Field>
+        {inside && (
+          <label className="flex items-start gap-2 text-xs text-ink-300"
+            title="Forecasts only use what someone knows: the people and factions of the town learn of it">
+            <input type="checkbox" className="mt-0.5 accent-amber-500" checked={locals} onChange={(e) => setLocals(e.target.checked)} />
+            The locals know about it
+          </label>
+        )}
+        <ErrorBox error={err} />
+        <div className="flex items-center gap-2">
+          <Button variant="primary" onClick={save} disabled={busy || !name.trim() || !spot}>Add</Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          {busy && <Spinner />}
+        </div>
+        <p className="text-[11px] text-ink-500">It exists from day {day ?? "now"}.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Move a place: drag its pin, then save its new spot. */
+function MovePin({ place, mapRef, branch, day, onClose, onMoved }: {
+  place: { id: string; name: string; lon: number; lat: number }; mapRef: React.MutableRefObject<MlMap | null>;
+  branch: string; day: number | null; onClose: () => void; onMoved: () => void;
+}) {
+  const [pos, setPos] = useState({ lon: place.lon, lat: place.lat });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useDragPin(mapRef, place, setPos);
+  const moved = pos.lon !== place.lon || pos.lat !== place.lat;
+  const save = async () => {
+    if (!confirmWrite("Moving the place")) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.editDoc(place.id, { changes: { lon: pos.lon, lat: pos.lat }, branch, day });
+      onMoved();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={panelCls} role="dialog" aria-label={`Move ${place.name}`}>
+      <p className="text-sm text-ink-100">Drag the pin to where <b>{place.name}</b> stands.</p>
+      <ErrorBox error={err} />
+      <div className="mt-2 flex items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={busy || !moved}>Save</Button>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        {busy && <Spinner />}
+      </div>
+    </div>
+  );
+}
+
 /** A name in a detail card that opens its own card. */
 function Follow({ id, name, go }: { id: string; name: string; go: (id: string) => void }) {
   return <button className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
@@ -1857,8 +2151,8 @@ const FIELD_LABELS: Record<string, string> = {
   char_class: "Class", location_type: "Kind", is_major: "Major figure", controller: "Held by", kind: "Kind (npc, pc)",
   headquarters: "Seat", parent: "Inside (the place it's part of)", challenge: "Challenge rating", count: "How many", item_type: "Item type",
 };
-const PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "tavern", "inn", "shop", "temple",
-  "guildhall", "manor", "palace", "barracks", "docks", "warehouse", "hideout", "park", "landmark"];
+const PLACE_KINDS = [...new Set(["district", "ward", "quarter", "street", "market", "building",
+  ...KIND_CHIPS, ...Object.keys(PLACE_ICONS)])];
 
 /** Add a place inside this one: a district of a city, a tavern in a district, a hideout under a warehouse. */
 function AddPlace({ parent, branch, day, onAdded }: {
@@ -1933,7 +2227,8 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [onCancel]);
-  const kinds = useMemo(() => detail.editable ?? {}, [detail]);
+  // a place's spot is set by dragging its pin (Move), not typed
+  const kinds = useMemo(() => Object.fromEntries(Object.entries(detail.editable ?? {}).filter(([f]) => f !== "lon" && f !== "lat")), [detail]);
   const start = useMemo(() => Object.fromEntries(Object.keys(kinds).map((f) => [f, shown(detail.fields?.[f])])), [kinds, detail]);
   const [vals, setVals] = useState<Record<string, string>>(start);
   const [choices, setChoices] = useState<Record<string, NamedDoc[]>>({});
