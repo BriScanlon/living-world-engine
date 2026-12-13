@@ -354,3 +354,27 @@ def test_a_plan_with_a_shape_crossing_itself_still_has_a_built_up_area():
     # both halves of the bow tie (left and right of where it crosses) are built up
     assert area is not None and area.is_valid and area.contains(Point(_at(10, 50))) and area.contains(Point(_at(90, 50)))
     assert _built_up({"features": []}) is None
+
+
+def test_a_phone_gets_a_smaller_picture_of_a_map(tmp_path, monkeypatch):
+    """``px=512`` gives a copy at most 512 px across (a phone runs out of memory holding many full-size ones), cached
+    beside the full one; other sizes are refused."""
+    from fastapi import HTTPException
+
+    from api import routes
+    from vtt_link import client
+    src = io.BytesIO()
+    Image.new("RGB", (2800, 1960), (90, 120, 60)).save(src, "JPEG")
+
+    class Media:
+        content = src.getvalue()
+    monkeypatch.setattr(routes, "get_settings", lambda: type("S", (), {"atlas_dir": str(tmp_path / "atlas")})())
+    monkeypatch.setattr(routes, "_tile_cover", lambda mid: (None, []))
+    monkeypatch.setattr(client, "get_map", lambda mid: {"still_path": "maps/m1.jpg", "media_type": "image"})
+    monkeypatch.setattr(client, "media", lambda path: Media())
+    full = Image.open(io.BytesIO(routes.atlas_footprint("m1").body))
+    small = Image.open(io.BytesIO(routes.atlas_footprint("m1", px=512).body))
+    assert max(full.size) == 1280 and max(small.size) == 512 and small.mode == "RGBA"
+    assert len(list((tmp_path / "footprints").rglob("m1-*512px.webp"))) == 1
+    with pytest.raises(HTTPException):
+        routes.atlas_footprint("m1", px=4000)

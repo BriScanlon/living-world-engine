@@ -42,7 +42,11 @@ function footprintVersion(ids: string[]): string {
 /** Battle maps' pictures are loaded only from this zoom, and only for maps on or near the screen (at most
  * FOOTPRINTS_AT_ONCE, nearest first): each is a texture of up to 1280 px, and all of a world's at once (85 in one
  * world, 49 of them over a whole town plan) ran a laptop's graphics memory out, so the tab crashed and reloaded. */
-const FOOTPRINTS_FROM = 12, FOOTPRINTS_AT_ONCE = 60;
+const FOOTPRINTS_FROM = 12;
+/** A phone (iOS closes a tab that holds too much, and every iPhone browser is Safari underneath) gets fewer, smaller
+ * pictures: 512 px is still ~12 cm a pixel on a 61 m map, finer than its screen shows. */
+const PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+const FOOTPRINTS_AT_ONCE = PHONE ? 30 : 60, FOOTPRINT_PX = PHONE ? "&px=512" : "";
 
 type Footprint = NonNullable<AtlasState["maps"]>[number];
 
@@ -73,7 +77,7 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
     const sid = `fp-${f.id}`;
     // a tile's picture steps aside where the maps made next to it since lie (atlas/footprint.py: with_margin), so it
     // is asked for again whenever the maps change; the same address was the browser's cached picture for a day
-    const url = `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id as string)}?maps=${mapsNow}`;
+    const url = `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id as string)}?maps=${mapsNow}${FOOTPRINT_PX}`;
     const corners = f.corners as [[number, number], [number, number], [number, number], [number, number]];
     const had = map.getSource(sid) as ImageSource | undefined;
     if (had) {
