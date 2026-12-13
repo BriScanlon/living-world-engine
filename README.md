@@ -245,8 +245,8 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   job kind `plan`: the full plan with names, compass and scale bar at 2880 x 1620, the generator's Menu button painted
   over; only `https://watabou.github.io/` links), saves it to the DM's map library (tag `lwe-plan`, shown whole on the
   table, no battle grid), and links it to the place as its `town` map. A town map sits beside the place's battle
-  map (a new link only ends a map of the same kind) and has no footprint on the globe. Zoomed in, **Local map here**
-  uses the plan too when the crosshair is on a settlement (a town within its reach, which grows with its size, or a
+  map (a new link only ends a map of the same kind) and has no footprint on the globe. **Local map here** (the map's
+  right-click menu) uses the plan too when the spot is on a settlement (a town within its reach, which grows with its size, or a
   village dot): `POST /api/atlas/local-plan`. A village dot is added to the world as a `village`/`hamlet` Location
   first (`townplan.village_doc`, so its pop-up link, `GET /api/atlas/village-plan`, and the saved plan are the same).
   Anywhere else it is still painted from the world around it.
@@ -468,7 +468,7 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
   quarters name the districts of the town's own plan and appear in a saved plan's key.
 * **Add a place here** — right-click the globe (long-press on a phone) for a small menu: **＋ Add a place here** or
-  **✦ Battle map here**. Adding drops a pin you can drag and asks for a name and a kind (buttons with icons: tavern,
+  **✦ Local map here** (see *Zoom-in maps*). Adding drops a pin you can drag and asks for a name and a kind (buttons with icons: tavern,
   inn, temple, shrine, smithy… or any other); `GET /api/atlas/spot` says which town and district the pin is in and
   what building is under it (the kind its town plan gave it), so *Inside* and *Kind* are filled in for you. The place
   stands at its own spot (`lon`/`lat`), and **The locals know about it** (on by default) gives the town's people and
@@ -670,8 +670,8 @@ Distance now matters in the world:
 
 ### 10. Zoom-in maps (`backend/atlas/local.py`)
 
-Zoom close on the globe (zoom 9 or more) and a crosshair offers **✦ Paint a local map here** for any spot, not just
-existing places. The engine describes the spot from the world around it: the biome underfoot, the province and who
+Right-click the globe (long-press on a phone) and choose **✦ Local map here** for any spot, not just existing places:
+the map closes in on it, a pin marks it and a panel at the bottom offers what can be made there. The engine describes the spot from the world around it: the biome underfoot, the province and who
 holds it, the nearest settlement (how far, which way), a road, river or coast close by, creatures known in that
 province's wilds (or the SRD's fauna for the biome) and recent public events nearby. You can edit the name and brief;
 the spot becomes a `wilderness` place (painting the same spot again repaints it), the VTT paints it, and the map is
@@ -681,7 +681,7 @@ footprint to open it.
 
 **Battle maps from a town's own plan.** Inside a town whose plan is on the globe, the same panel offers **✦ Battle
 map here**: the VTT's battle-map worker ([battlemap/](battlemap/README.md)) cuts a 40 x 28 square window of the plan
-round the crosshair, builds it as a 3D scene in Blender (houses, roofs, walls with towers and gates, market stalls,
+round the spot, builds it as a 3D scene in Blender (houses, roofs, walls with towers and gates, market stalls,
 piers and boats, trees, hedges and clutter, all where the plan has them), renders it straight down and has ComfyUI
 repaint it in an illustrated style, then adds a title, compass and scale. No grid is drawn: the map is linked at
 true scale (70 px a square) so the table's own grid lines up. How well kept the place looks (**pristine**, **kept**,

@@ -361,7 +361,8 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
 
 ## Battle maps from town plans (`battlemap/`)
 
-Atlas *✦ Battle map here* (inside a town whose plan is on the globe: `atlas.local.globe_plan` finds
+Atlas right-click/long-press menu *✦ Local map here* (`SpotMenu` -> `LocalPaint` with the spot as `at`, a pin there;
+no crosshair or bottom button any more), then *✦ Battle map here* (inside a town whose plan is on the globe: `atlas.local.globe_plan` finds
 `<atlas>/towns/<uid>.geojson`) -> `POST /api/atlas/local-map` with `renderer` auto|plan|paint (`plan_renderable`:
 a plan there and `client.battlemap_health()["ok"]`) -> `local.render_here` (the spot's place via `_spot_place`,
 `map_brief` tags/words, land clipped to ~2 km round the spot) -> `client.render_battlemap` -> VTT
