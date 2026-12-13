@@ -43,10 +43,11 @@ function footprintVersion(ids: string[]): string {
  * FOOTPRINTS_AT_ONCE, nearest first): each is a texture of up to 1280 px, and all of a world's at once (85 in one
  * world, 49 of them over a whole town plan) ran a laptop's graphics memory out, so the tab crashed and reloaded. */
 const FOOTPRINTS_FROM = 12;
-/** A phone (iOS closes a tab that holds too much, and every iPhone browser is Safari underneath) gets fewer, smaller
- * pictures: 512 px is still ~12 cm a pixel on a 61 m map, finer than its screen shows. */
+/** A phone (iOS closes a tab that holds too much, and every iPhone browser is Safari underneath) gets smaller
+ * pictures: 512 px is still ~12 cm a pixel on a 61 m map, finer than its screen shows, and ~1 MB of graphics memory
+ * each (a 1280 px one is ~6.5 MB), so it can hold as many as a desktop: 30 left half of a town blank. */
 const PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
-const FOOTPRINTS_AT_ONCE = PHONE ? 30 : 60, FOOTPRINT_PX = PHONE ? "&px=512" : "";
+const FOOTPRINTS_AT_ONCE = 60, FOOTPRINT_PX = PHONE ? "&px=512" : "";
 
 type Footprint = NonNullable<AtlasState["maps"]>[number];
 
@@ -58,12 +59,18 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
   if (map.getZoom() >= FOOTPRINTS_FROM) {
     const b = map.getBounds();
     const padX = (b.getEast() - b.getWest()) / 2, padY = (b.getNorth() - b.getSouth()) / 2;
-    const [w, e, so, n] = [b.getWest() - padX, b.getEast() + padX, b.getSouth() - padY, b.getNorth() + padY];
+    const within = (f: Footprint, pad: number) => f.corners.some(([x, y]) =>
+      x >= b.getWest() - pad * padX && x <= b.getEast() + pad * padX
+      && y >= b.getSouth() - pad * padY && y <= b.getNorth() + pad * padY);
     const c = map.getCenter();
+    const away = (f: Footprint) => Math.hypot(f.corners[0][0] - c.lng, f.corners[0][1] - c.lat);
+    const had = new Set(shown.current);
+    // on screen first, then the ones already loaded round it, then the nearest others: ranking only by distance from
+    // the middle swapped pictures in and out on every pan (each swap a blank tile until it loaded again)
+    const rank = (f: Footprint) => (within(f, 0) ? 0 : had.has(`fp-${f.id}`) ? 1 : 2);
     want = fps
-      .filter((f) => f.vtt_map_id && f.corners.some(([x, y]) => x >= w && x <= e && y >= so && y <= n))
-      .sort((p, q) => Math.hypot(p.corners[0][0] - c.lng, p.corners[0][1] - c.lat)
-        - Math.hypot(q.corners[0][0] - c.lng, q.corners[0][1] - c.lat))
+      .filter((f) => f.vtt_map_id && within(f, 1))
+      .sort((p, q) => rank(p) - rank(q) || away(p) - away(q))
       .slice(0, FOOTPRINTS_AT_ONCE);
   }
   const ids = new Set(want.map((f) => `fp-${f.id}`));
