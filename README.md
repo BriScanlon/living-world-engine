@@ -467,6 +467,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   it (`POST /api/world/add`, `graph.edit.add`), from the day shown; it has no position of its own (it is where its
   town is) and takes its town's province. Edit a place's *Inside* to move it into a district. Districts, wards and
   quarters name the districts of the town's own plan and appear in a saved plan's key.
+* **Add a place here** — right-click the globe (long-press on a phone) for a small menu: **＋ Add a place here** or
+  **✦ Battle map here**. Adding drops a pin you can drag and asks for a name and a kind (buttons with icons: tavern,
+  inn, temple, shrine, smithy… or any other); `GET /api/atlas/spot` says which town and district the pin is in and
+  what building is under it (the kind its town plan gave it), so *Inside* and *Kind* are filled in for you. The place
+  stands at its own spot (`lon`/`lat`), and **The locals know about it** (on by default) gives the town's people and
+  factions a KNOWS of it, so forecasts can use it. Places with a spot show their kind's icon from zoom 13; **Move**
+  on a place's card drags its pin again (not for towns and villages: their plans and maps are laid where they stand).
 * **Where a change lands** — every atlas card (and the Local map panel) says where its changes save: *canon* or a
   forecast, from which day. With the day slider in the past the line turns amber with **Jump to today**, and every
   change (an edit, an added place, a party mark, a map linked or painted, a plan saved) asks first, since it rewrites
@@ -873,7 +880,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/snapshot?branch=&day=&commit=` | time travel |
 | GET | `/api/world/agent/{id}?branch=&day=` | an agent's epistemic context |
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
-| POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day}` (a place inside a town: `fields.parent`) |
+| POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
+| GET | `/api/atlas/spot?lon=&lat=&branch=&day=` | where a new place there would be: province, town, district, the building under it, what it could be inside |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
 | POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |
 | GET | `/api/own-plans/{job}` | that drawing's progress, its spec, and how it lay on the globe |

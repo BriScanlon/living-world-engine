@@ -12,7 +12,7 @@ from graph import builders as b
 from graph.store import GraphStore
 from graph.world import WorldView
 
-TEXT, INT, BOOL, LIST = "text", "int", "bool", "list"
+TEXT, INT, FLOAT, BOOL, LIST = "text", "int", "float", "bool", "list"
 COMMON = {"name": TEXT, "description": TEXT, "aliases": LIST, "tags": LIST}
 # field -> kind, or the doc type(s) a reference must point at
 EDITABLE: dict[str, dict[str, Any]] = {
@@ -22,7 +22,7 @@ EDITABLE: dict[str, dict[str, Any]] = {
     "Faction": {**COMMON, "resources": INT, "influence": INT, "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "parent": ("Location",),
-                 "province": ("Province",)},
+                 "province": ("Province",), "lon": FLOAT, "lat": FLOAT},  # lon/lat: its own spot on the globe
     "Province": {**COMMON, "population": INT},
     "Monster": {**COMMON, "challenge": TEXT, "count": INT, "threat": INT, "location": ("Location",)},
     "Item": {**COMMON, "item_type": TEXT, "rarity": TEXT, "value": INT, "location": ("Location",)},
@@ -48,6 +48,11 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
         return str(value).strip()
     if kind == INT:
         return int(value)
+    if kind == FLOAT:
+        v = float(value)
+        if not -(90 if field == "lat" else 180) <= v <= (90 if field == "lat" else 180):
+            raise ValueError(f"{field} {v} is off the globe")
+        return round(v, 6)
     if kind == BOOL:
         return bool(value)
     if kind == LIST:
@@ -64,9 +69,11 @@ PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "t
 
 
 def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = "main",
-        day: int | None = None) -> dict[str, Any]:
+        day: int | None = None, locals_know: bool = False) -> dict[str, Any]:
     """A new doc from the DM, existing from ``day`` (default: the branch's latest day). A place inside another
-    (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province."""
+    (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province;
+    given ``lon``/``lat`` it stands at its own spot. ``locals_know``: the people and factions of the place it is
+    inside know of it from that day (agents reason only over what they know, so otherwise no forecast would use it)."""
     from graph.schema import slugify, stable_uid
     if doc_type not in EDITABLE:
         raise ValueError(f"Can't add a {doc_type} here")
@@ -85,14 +92,33 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     parent = w.get(values.get("parent"))
     if doc_type == "Location" and parent and parent.get("province") and "province" not in values:
         values["province"] = parent["province"]
-    within = parent["@id"] if parent else values.get("location") or ""
+    if ("lon" in values) != ("lat" in values):
+        raise ValueError("A spot needs both lon and lat")
+    within = parent["@id"] if parent else values.get("location") or (
+        f"{values['lon']:.3f},{values['lat']:.3f}" if "lon" in values else "")
     uid = stable_uid(slugify(name), within)  # the same name in another town is another place
     if f"{doc_type}/{uid}" in w.all:
         raise ValueError(f"There's already a {doc_type.lower()} called {name} there")
     doc = b.entity(doc_type, name, uid=uid, start=day, **values)
+    knowers = _locals(w, parent["@id"]) if parent and locals_know else []
+    edges = [b.knows(a, doc["@id"], start=day, note="A local: knows the places of their own town.") for a in knowers]
     where = f" in {parent['name']}" if parent else ""
-    store.upsert([doc], branch, f"[dm] Added {name}{where}")
-    return {"id": doc["@id"], "day": day}
+    store.upsert([doc, *edges], branch, f"[dm] Added {name}{where}")
+    return {"id": doc["@id"], "day": day, "known_by": len(knowers)}
+
+
+def _locals(w: WorldView, place: str) -> list[str]:
+    """Who lives in or holds ``place``: characters there or in a place inside it (any depth), factions based there
+    or holding it."""
+    inside, grew = {place}, True
+    while grew:
+        more = {l["@id"] for l in w.of_type("Location") if l.get("parent") in inside} - inside
+        inside |= more
+        grew = bool(more)
+    out = {c["@id"] for c in w.of_type("Character") if c.get("location") in inside}
+    out |= {f["@id"] for f in w.of_type("Faction") if f.get("headquarters") in inside}
+    out |= {e["from_id"] for e in w.of_type("ControlEdge") if e["target_id"] in inside and e["kind"] == "CONTROLS"}
+    return sorted(i for i in out if w.get(i))
 
 
 def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = "main",

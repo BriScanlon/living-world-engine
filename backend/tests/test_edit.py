@@ -87,3 +87,24 @@ def test_a_district_is_added_and_a_tavern_moved_into_it(store):
     card = place_detail(store, out["id"], "main")
     assert [p["name"] for p in card["places"]] == ["The Drowned Lantern"]
     assert "Silk Row" in [p["name"] for p in place_detail(store, TOWN, "main")["places"]]
+
+
+def test_a_place_at_its_own_spot_that_the_locals_know_of(store):
+    from atlas.travel import coords
+    from graph.edit import add
+    out = add(store, "Location", {"name": "The Gilded Gull", "location_type": "tavern", "parent": TOWN,
+                                  "lon": "12.3456789", "lat": -4.5}, "main", locals_know=True)
+    w = WorldView(store.all_documents("main"))
+    assert coords(w, out["id"]) == (12.345679, -4.5)                # its own spot, not its town's
+    knowers = {e["agent_id"] for e in w.of_type("EpistemicEdge") if e["fact_or_event_id"] == out["id"]}
+    assert BARON in knowers and VANE in knowers and out["known_by"] == len(knowers)  # at the docks, holds the town
+    with pytest.raises(ValueError):
+        add(store, "Location", {"name": "Half a spot", "lon": 1.0}, "main")
+    with pytest.raises(ValueError):
+        add(store, "Location", {"name": "Off the globe", "lon": 1.0, "lat": 95}, "main")
+    # the same name at another spot is another place; with no parent nobody knows of it
+    a = add(store, "Location", {"name": "Lone Shrine", "lon": 1.0, "lat": 2.0}, "main", locals_know=True)
+    b_ = add(store, "Location", {"name": "Lone Shrine", "lon": 3.0, "lat": 2.0}, "main")
+    assert a["id"] != b_["id"] and a["known_by"] == 0
+    edit(store, a["id"], {"lon": 1.5, "lat": 2.5}, "main")         # moved on the map
+    assert store.get(a["id"])["lon"] == 1.5
