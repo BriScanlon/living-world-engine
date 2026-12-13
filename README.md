@@ -703,8 +703,8 @@ rivers round the spot go into the plan, up to where the town's own streets take 
 globe draws them. Open country can be rendered too (**✦ Battle map from the atlas**) wherever a road or river runs
 through: its roads, rivers and trees as thick as the biome's (deserts, tundra and snow are still painted from words).
 On the globe a map melts into what's round it: it is drawn from its clean copy (no title or compass) with soft,
-ragged edges (`GET /api/atlas/footprint/{vtt_map_id}`, `atlas/footprint.py`), above any town plan, and its dashed
-outline fades away as you zoom in.
+ragged edges (`GET /api/atlas/footprint/{vtt_map_id}`, `atlas/footprint.py`), above any town plan, with no outline
+round it (a whole area of maps would be a grid of lines).
 
 ### 11. Virtual tabletop (`vtt/`)
 

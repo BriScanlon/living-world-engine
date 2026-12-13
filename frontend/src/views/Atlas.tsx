@@ -480,9 +480,9 @@ export default function Atlas({ branches, route }: {
     });
     map.addLayer({
       id: "footprint-line", type: "line", source: "footprints", minzoom: 11,
-      // marks where a map is from afar; gone close in, where the map itself melts into the globe
-      paint: { "line-color": "#f5c77e", "line-width": 1.5, "line-dasharray": [2, 1],
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.9, 16.5, 0] },
+      // drawn as nothing: the maps themselves show where they are (an outline round each made a yellow grid over
+      // an area of maps); kept as the layer the maps' pictures and town plans are stacked under
+      paint: { "line-opacity": 0 },
     });
     // the whole of a battle map, to click: opens the place it's of (a map's spot has no dot on the globe)
     map.addLayer({ id: "footprint-hit", type: "fill", source: "footprints", minzoom: 11, paint: { "fill-opacity": 0 } });
