@@ -39,6 +39,55 @@ function footprintVersion(ids: string[]): string {
   return h.toString(36);
 }
 
+/** Battle maps' pictures are loaded only from this zoom, and only for maps on or near the screen (at most
+ * FOOTPRINTS_AT_ONCE, nearest first): each is a texture of up to 1280 px, and all of a world's at once (85 in one
+ * world, 49 of them over a whole town plan) ran a laptop's graphics memory out, so the tab crashed and reloaded. */
+const FOOTPRINTS_FROM = 12, FOOTPRINTS_AT_ONCE = 60;
+
+type Footprint = NonNullable<AtlasState["maps"]>[number];
+
+/** Show the pictures of the battle maps near the view and drop the rest. ``lift``: move the shown ones back over the
+ * town plans (a plan drawn or redrawn since goes in just under the outline layer too, and would cover them). */
+function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[] }, lift: boolean) {
+  const mapsNow = footprintVersion(fps.map((f) => f.id));
+  let want: Footprint[] = [];
+  if (map.getZoom() >= FOOTPRINTS_FROM) {
+    const b = map.getBounds();
+    const padX = (b.getEast() - b.getWest()) / 2, padY = (b.getNorth() - b.getSouth()) / 2;
+    const [w, e, so, n] = [b.getWest() - padX, b.getEast() + padX, b.getSouth() - padY, b.getNorth() + padY];
+    const c = map.getCenter();
+    want = fps
+      .filter((f) => f.vtt_map_id && f.corners.some(([x, y]) => x >= w && x <= e && y >= so && y <= n))
+      .sort((p, q) => Math.hypot(p.corners[0][0] - c.lng, p.corners[0][1] - c.lat)
+        - Math.hypot(q.corners[0][0] - c.lng, q.corners[0][1] - c.lat))
+      .slice(0, FOOTPRINTS_AT_ONCE);
+  }
+  const ids = new Set(want.map((f) => `fp-${f.id}`));
+  for (const old of shown.current) {
+    if (ids.has(old)) continue;
+    if (map.getLayer(old)) map.removeLayer(old);
+    if (map.getSource(old)) map.removeSource(old);
+  }
+  shown.current = [...ids];
+  for (const f of want) {
+    const sid = `fp-${f.id}`;
+    // a tile's picture steps aside where the maps made next to it since lie (atlas/footprint.py: with_margin), so it
+    // is asked for again whenever the maps change; the same address was the browser's cached picture for a day
+    const url = `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id as string)}?maps=${mapsNow}`;
+    const corners = f.corners as [[number, number], [number, number], [number, number], [number, number]];
+    const had = map.getSource(sid) as ImageSource | undefined;
+    if (had) {
+      if (had.url !== url) had.updateImage({ url, coordinates: corners });
+      if (lift && map.getLayer(sid)) map.moveLayer(sid, "footprint-line");
+      continue;
+    }
+    // the map with soft, ragged edges (atlas/footprint.py), so it melts into the globe round it
+    map.addSource(sid, { type: "image", url, coordinates: corners });
+    map.addLayer({ id: sid, type: "raster", source: sid, minzoom: FOOTPRINTS_FROM,
+      paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
+  }
+}
+
 /** Villages and hamlets (#72): map only, between the towns, from regional-close zoom. */
 const VILLAGE_DOTS_FROM = 8.5, VILLAGE_NAMES_FROM = 9.5, HAMLET_NAMES_FROM = 10.5;
 
@@ -171,6 +220,7 @@ export default function Atlas({ branches, route }: {
   const wanted = useRef<string | null>(null); // the card being opened (until it arrives)
   const pending = useRef<string | null>(route.place ?? null); // a linked place, opened once its forecast has loaded
   const footprintIds = useRef<string[]>([]);
+  const footprintsRef = useRef<Footprint[]>([]);  // the world's battle maps, for loading their pictures as you move
   const townIds = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
   const [branch, setBranch] = useState(route.forecast ?? "main");
@@ -265,6 +315,7 @@ export default function Atlas({ branches, route }: {
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.on("load", () => setReady(true));
     map.on("zoomend", () => setZoom(map.getZoom()));
+    map.on("moveend", () => { if (map.getLayer("footprint-line")) syncFootprints(map, footprintsRef.current, footprintIds, false); });
     mapRef.current = map;
     if (import.meta.env.DEV) (window as unknown as { __atlasMap: MlMap }).__atlasMap = map; // for debugging
     return () => {
@@ -750,12 +801,6 @@ export default function Atlas({ branches, route }: {
       features: fps.map((f) => ({ type: "Feature", properties: { id: f.id, name: f.name, place: f.place },
         geometry: { type: "Polygon", coordinates: [[...f.corners, f.corners[0]]] } })),
     });
-    for (const old of footprintIds.current) {
-      if (!fps.some((f) => `fp-${f.id}` === old)) {
-        if (map.getLayer(old)) map.removeLayer(old);
-        if (map.getSource(old)) map.removeSource(old);
-      }
-    }
     // Town plans at true scale (atlas/townmap.py): districts first, buildings and streets as you zoom in
     const towns = state.towns ?? [];
     for (const old of townIds.current) {
@@ -763,28 +808,8 @@ export default function Atlas({ branches, route }: {
     }
     townIds.current = towns.map((t) => townSource(t.url));
     for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
-    footprintIds.current = [];
-    // a tile's picture steps aside where the maps made next to it since lie (atlas/footprint.py: with_margin), so it is
-    // asked for again whenever the maps change; the same address was the browser's cached picture for a day
-    const mapsNow = footprintVersion(fps.map((f) => f.id));
-    for (const f of fps) {
-      if (!f.vtt_map_id) continue;
-      const sid = `fp-${f.id}`;
-      footprintIds.current.push(sid);
-      const url = `${location.origin}/api/atlas/footprint/${encodeURIComponent(f.vtt_map_id)}?maps=${mapsNow}`;
-      const corners = f.corners as [[number, number], [number, number], [number, number], [number, number]];
-      // a town drawn (or redrawn, after its plan is saved again) since goes in just under the outlines too, so it
-      // would cover the maps already there: lift them back over it
-      const had = map.getSource(sid) as ImageSource | undefined;
-      if (had) {
-        if (had.url !== url) had.updateImage({ url, coordinates: corners });
-        if (map.getLayer(sid)) map.moveLayer(sid, "footprint-line");
-        continue;
-      }
-      // the map with soft, ragged edges (atlas/footprint.py), so it melts into the globe round it
-      map.addSource(sid, { type: "image", url, coordinates: corners });
-      map.addLayer({ id: sid, type: "raster", source: sid, minzoom: 11, paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, "footprint-line");
-    }
+    footprintsRef.current = fps;
+    syncFootprints(map, fps, footprintIds, true);
   }, [ready, state, showSecret]);  // ready too: the world can arrive before the globe has loaded, and the layers
   // effect above adds the sources only once it has; without it the places, events and battle maps stayed empty
 
