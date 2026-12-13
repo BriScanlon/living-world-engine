@@ -133,3 +133,58 @@ def test_people_creatures_and_things_are_put_in_a_place(store):
     assert not next(p for p in around["people"] if p["id"] == mara["id"])["here"]  # inside it, not at it
     hits = catalogue.search("goblin", "monster")
     assert hits[0]["name"].lower().startswith("goblin") and hits[0]["cr"] and not hits[0]["homebrew"]
+
+
+def test_ties_and_knowledge_change_from_a_day_and_keep_the_past(store):
+    from graph.ties import end_tie, set_knows, set_tie
+    sela, brand = "Character/sela-marrow", "Character/captain-hollis-brand"
+    day = WorldView(store.all_documents("main")).max_day()
+    before = [e for e in WorldView(store.all_documents("main"), day).of_type("RelationshipEdge")
+              if e["from_id"] == sela and e["to_id"] == brand]
+    set_tie(store, sela, brand, -70, "Enemy", "main", day, both=True)
+    w = WorldView(store.all_documents("main"), day)
+    now = {(e["from_id"], e["to_id"]): e for e in w.of_type("RelationshipEdge") if {e["from_id"], e["to_id"]} == {sela, brand}}
+    assert now[(sela, brand)]["trust_score"] == -70 and now[(sela, brand)]["label"] == "enemy"
+    assert now[(brand, sela)]["trust_score"] == -70 and len(now) == 2
+    if before and (before[0].get("in_world_start") or 0) < day:   # the day before keeps the old feeling
+        old = WorldView(store.all_documents("main"), day - 1)
+        assert any(e["trust_score"] == before[0]["trust_score"] for e in old.of_type("RelationshipEdge")
+                   if e["from_id"] == sela and e["to_id"] == brand)
+    assert not set_tie(store, sela, brand, -70, "enemy", "main", day)["changed"]   # already so: no save
+    with pytest.raises(ValueError):
+        set_tie(store, sela, TOWN, 10, "friend", "main", day)                     # a town has no feelings
+    end_tie(store, sela, brand, "main", day)
+    w = WorldView(store.all_documents("main"), day)
+    assert not [e for e in w.of_type("RelationshipEdge") if e["from_id"] == sela and e["to_id"] == brand]
+
+    set_knows(store, sela, "Location/vane-manor", "BELIEVES", "main", day)
+    card = place_detail(store, sela, "main", day)
+    assert {"id": "Location/vane-manor", "name": "Vane Manor", "type": "Location", "kind": "BELIEVES"} in card["knows"]
+    assert sela in [k["id"] for k in place_detail(store, "Location/vane-manor", "main", day)["known_by"]]
+    set_knows(store, sela, "Location/vane-manor", None, "main", day)
+    assert "Location/vane-manor" not in [k["id"] for k in place_detail(store, sela, "main", day)["knows"]]
+    with pytest.raises(ValueError):
+        set_knows(store, TOWN, sela, "KNOWS", "main", day)                        # a town knows nothing
+
+
+def test_a_tie_set_through_the_route_is_undone_like_any_edit(store, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.routes as routes
+    import graph.store as gs
+    from main import app
+    monkeypatch.setattr(gs, "get_store", lambda: store)
+    monkeypatch.setattr(routes, "get_store", lambda: store)
+    c = TestClient(app)
+    callum, wenna = "Character/brother-callum-ashby", "Character/wenna-tull"
+    r = c.post("/api/world/tie", json={"a": callum, "b": wenna, "trust": 55, "label": "friend"})
+    assert r.status_code == 200 and r.json()["changed"]
+    assert c.post("/api/world/tie", json={"a": callum, "b": TOWN, "trust": 5}).status_code == 400
+    assert c.post("/api/world/knows", json={"agent": callum, "fact": DOCKS, "kind": "MAYBE"}).status_code == 422
+    assert c.post("/api/world/knows", json={"agent": callum, "fact": DOCKS, "kind": None}).status_code == 200
+    card = place_detail(store, callum, "main")
+    assert ("out", wenna, 55) in {(x["way"], x["id"], x["trust"]) for x in card["relationships"]}
+    assert card["last_edit"]["fields"] == "feelings for Wenna Tull"
+    assert c.post("/api/world/undo-edit", json={"commit": card["last_edit"]["commit"]}).status_code == 200
+    assert wenna not in {x["id"] for x in place_detail(store, callum, "main")["relationships"] if x["way"] == "out"} \
+        or all(x["trust"] != 55 for x in place_detail(store, callum, "main")["relationships"] if x["id"] == wenna)

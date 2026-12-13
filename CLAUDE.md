@@ -423,6 +423,14 @@ inside `catalogue.homebrew(overlay_entries)`) for a bestiary/catalogue entry, or
 campaign's homebrew (`_catalogue`); a Monster's `challenge` defaults to the entry's `cr`. The edit sheet uses
 `RefPicker` (searchable) for refs and `CataloguePicker` for `srd_ref`. The same name twice in one place is refused.
 
+Ties and knowledge (step C, `graph/ties.py`): `set_tie`/`end_tie` end the active `RelationshipEdge`s a->b (and b->a
+with `both`) on the day and add the new one; `set_knows` the same for `EpistemicEdge` (KNOWS 1.0, BELIEVES 0.6, None
+forgets). Commits are `[dm] Edited <name>: ...` so `last_edit`/undo-edit work. `ties.knowledge` adds `knows` (an
+agent's marks of things, not events; capped `KNOWN_SHOWN`) and `known_by` to every DM card (`_about`); the card's
+`ties` tab (Ties for agents, Who knows for the rest) shows `TiesEditor`/`KnowsEditor`, and About shows relationships
+only in the party view. `AtPlace` rows are `draggable` (`DRAG_DOC`); the map's wrapper `dropOnMap` finds the place
+marker under the drop (`places`/`place-icons`) and edits `location`.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of
