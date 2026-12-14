@@ -114,3 +114,21 @@ def test_a_new_person_is_known_locally_and_starts_with_a_motive(store):
     assert store.log("main", 1)[0]["message"] == "[dm] Added Odo Brask in Greywater Docks"
     with pytest.raises(ValueError):
         add(store, "Item", {"name": "A cursed anvil", "location": DOCKS}, "main", motive={"text": "blood"})
+
+
+def test_a_new_faction_with_members_a_motive_and_known_round_its_seat(store):
+    from graph.edit import add
+    out = add(store, "Faction", {"name": "The Salt Brothers", "description": "Smugglers.", "headquarters": DOCKS,
+                                 "is_major": True, "color": "#336699"},
+              "main", locals_know=True, members=[HOLLIS], motive={"kind": "NEEDS", "target": DOCKS})
+    w = world(store)
+    fid = out["id"]
+    assert w.get(fid)["headquarters"] == DOCKS and w.get(HOLLIS)["faction"] == fid
+    assert fid in w.known_ids(HOLLIS)                    # a member knows his faction
+    knowers = {e["agent_id"] for e in w.of_type("EpistemicEdge") if e["fact_or_event_id"] == fid}
+    assert knowers and out["known_by"] == len(knowers)
+    assert [(d["kind"], d["target_id"]) for d in w.desires_of(fid)] == [("NEEDS", DOCKS)]
+    with pytest.raises(ValueError):
+        add(store, "Faction", {"name": "the salt brothers"}, "main")   # the same name twice
+    with pytest.raises(ValueError):
+        add(store, "Faction", {"name": "The Tide Choir"}, "main", members=[DOCKS])  # a place can't join

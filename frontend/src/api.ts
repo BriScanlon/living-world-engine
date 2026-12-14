@@ -619,7 +619,7 @@ export const api = {
     req<{ job: string }>(`/places/${placeId}/own-plan`, json(body)),
   ownPlanJob: (job: string) => req<OwnPlanJob>(`/own-plans/${job}`),
   addDoc: (body: { type: string; fields: Record<string, unknown>; branch: string; day: number | null; locals_know?: boolean;
-    motive?: { kind: DesireKind; target: string | null; text: string | null; priority?: number } | null }) =>
+    motive?: { kind: DesireKind; target: string | null; text: string | null; priority?: number } | null; members?: string[] }) =>
     req<{ id: string; day: number; known_by: number }>("/world/add", json(body)),
   found: (body: FoundSpec & { branch: string; day: number | null }) =>
     req<{ id: string; day: number; places: string[]; known_by: number; moved: number; ruler: string | null; holder: string | null }>(

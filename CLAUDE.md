@@ -437,6 +437,12 @@ campaign's homebrew (`_catalogue`); a Monster's `challenge` defaults to the entr
 `/world/add` with `locals_know` for a Character/Monster/Item: `edit._locals` of its `location` plus a person's
 `faction` get a KNOWS; `motive` (`{kind, target, text, priority}`, `edit.first_motive`) adds its first DesireEdge in the
 same `[dm] Added <name> in <where>` commit (`NewAtPlace`: faction, *What drives them*, *Known in …*).
+Factions: `add(type="Faction", members=[...])` sets those people's `faction` in the same commit; `locals_know` =
+`_locals(headquarters)`; a name already used by a faction is refused. `views/NewFaction.tsx`: `NewFactionDialog`,
+`askNewFaction` (renders into its own root, resolves to the new `NamedDoc` or null) and `newFaction(branch, day)` for
+`RefPicker`'s `create` prop (*＋ New <label> “typed”*, picks what it made); used by the Realms panel, `NewAtPlace`,
+`AddHere`/`FoundWizard` holders and edit-sheet refs that take a Faction. `Motives.tsx` exports `MotiveLine`,
+`motiveOf`, `NO_MOTIVE` for first motives.
 
 Ties and knowledge (step C, `graph/ties.py`): `set_tie`/`end_tie` end the active `RelationshipEdge`s a->b (and b->a
 with `both`) on the day and add the new one; `set_knows` the same for `EpistemicEdge` (KNOWS 1.0, BELIEVES 0.6, None

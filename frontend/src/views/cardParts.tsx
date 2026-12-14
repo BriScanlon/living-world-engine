@@ -11,15 +11,25 @@ let ask: (what: string) => boolean = () => true;
 export const confirmWrite = (what: string) => ask(what);
 export function setConfirmWrite(fn: (what: string) => boolean) { ask = fn; }
 
-/** A searchable choice among the world's things (``choices`` from ``api.names``); "" is none. */
-export function RefPicker({ value, choices, onChange, placeholder = "—" }: {
+/** A searchable choice among the world's things (``choices`` from ``api.names``); "" is none. ``create``: offer
+ * "＋ New <label> “typed name”", which makes one (``make`` resolves to it, or null if cancelled) and picks it. */
+export function RefPicker({ value, choices, onChange, placeholder = "—", create }: {
   value: string; choices: NamedDoc[]; onChange: (id: string) => void; placeholder?: string;
+  create?: { label: string; make: (name: string) => Promise<NamedDoc | null> };
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const cur = choices.find((c) => c.id === value);
+  const [made, setMade] = useState<NamedDoc[]>([]);  // made here, before the caller's list catches up
+  const all = [...choices, ...made.filter((m) => !choices.some((c) => c.id === m.id))];
+  const cur = all.find((c) => c.id === value);
   const needle = q.trim().toLowerCase();
-  const list = choices.filter((c) => !needle || c.name.toLowerCase().includes(needle)).slice(0, 30);
+  const list = all.filter((c) => !needle || c.name.toLowerCase().includes(needle)).slice(0, 30);
+  const exact = all.some((c) => c.name.toLowerCase() === needle);
+  const makeOne = async () => {
+    setOpen(false);
+    const doc = await create!.make(q.trim());
+    if (doc) { setMade((m) => [...m, doc]); onChange(doc.id); }
+  };
   return (
     <div className="relative">
       <input className={inputCls} value={open ? q : cur?.name ?? value} placeholder={placeholder}
@@ -35,7 +45,13 @@ export function RefPicker({ value, choices, onChange, placeholder = "—" }: {
               {c.name}{c.kind ? <span className="text-ink-400"> ({c.kind})</span> : null}
             </button>
           ))}
-          {!list.length && <div className="px-2 py-1 text-sm text-ink-500">Nothing called that</div>}
+          {!list.length && !create && <div className="px-2 py-1 text-sm text-ink-500">Nothing called that</div>}
+          {create && !exact && (
+            <button type="button" className="block w-full border-t border-ink-800 px-2 py-1 text-left text-sm text-ember-300 hover:bg-ink-800"
+              onMouseDown={(e) => e.preventDefault()} onClick={makeOne}>
+              ＋ New {create.label}{q.trim() ? ` “${q.trim()}”` : "…"}
+            </button>
+          )}
         </div>
       )}
     </div>

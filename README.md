@@ -500,6 +500,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   only believes) and ✕ to forget (`POST /api/world/knows`). Every other card has **Who knows**. Forecasts only use
   what an agent knows, so this is how a new place or person enters their plans. Changes end the old fact on the day
   shown and start the new one (the past keeps its feelings), and the card's Undo takes them back.
+* **New factions** — **＋ New faction** on the Realms panel, or *＋ New faction “…”* in any faction box (a person's
+  faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
+  need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
+  know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
 * **Motives** — a person's or faction's card has a **Motives** tab: what they **want**, **need** and **fear** (someone
   or something in the world, or a few words, and how much), and their **goals**, each with a progress clock (segments,
   how many are done, how often it ticks off-screen) and what it is aimed at. ✎ changes one; *No longer* ends a motive,

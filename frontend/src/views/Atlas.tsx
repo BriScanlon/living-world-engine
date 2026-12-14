@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, DesireKind, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
-import MotivesEditor from "./Motives";
+import MotivesEditor, { MotiveDraft, MotiveLine, motiveOf, NO_MOTIVE } from "./Motives";
+import { askNewFaction, newFaction } from "./NewFaction";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
 let protocolAdded = false;
@@ -1303,7 +1304,12 @@ export default function Atlas({ branches, route }: {
             </Card>
             </div>
           ) : (
-            <Card title="Realms" subtitle="Click a realm to see its lands, or a province, town or event pin on the map.">
+            <Card title="Realms" subtitle="Click a realm to see its lands, or a province, town or event pin on the map."
+              actions={view !== "party" ? <Button variant="ghost" title="A guild, a cult, a noble house, a crew"
+                onClick={async () => {
+                  const f = await askNewFaction("", branch, day);
+                  if (f) { load(); openDetail(f.id); }
+                }}>＋ New faction</Button> : undefined}>
               <ul className="scroll-thin max-h-72 space-y-1.5 overflow-auto text-sm">
                 {state?.factions.filter((f) => f.provinces > 0).map((f) => (
                   <li key={f.id}>
@@ -2208,7 +2214,8 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
             )}
           </div>
           <Field label="Held by" hint={spot?.holder ? `${spot.holder.name} holds this province` : undefined}>
-            <RefPicker value={holder} choices={holders} onChange={(v) => { chose.current.holder = true; setHolder(v); }} />
+            <RefPicker value={holder} choices={holders} onChange={(v) => { chose.current.holder = true; setHolder(v); }}
+              create={newFaction(branch, day)} />
           </Field>
         </>}
         <Field label="Inside">
@@ -2414,7 +2421,7 @@ function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded }: {
           </>}
           {step === 1 && <>
             <Field label="Held by" hint={spot?.holder ? `${spot.holder.name} holds this province` : "A faction or a person; empty: its ruler holds it"}>
-              <RefPicker value={holder} choices={holders} onChange={setHolder} />
+              <RefPicker value={holder} choices={holders} onChange={setHolder} create={newFaction(branch, day)} />
             </Field>
             <Field label="Ruler">
               <div className="flex flex-wrap gap-1">
@@ -2728,7 +2735,7 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
   const [faction, setFaction] = useState("");
   const [factions, setFactions] = useState<NamedDoc[]>([]);
   const [others, setOthers] = useState<NamedDoc[]>([]);
-  const [motive, setMotive] = useState<{ kind: DesireKind; target: string; text: string }>({ kind: "WANTS", target: "", text: "" });
+  const [motive, setMotive] = useState<MotiveDraft>(NO_MOTIVE);
   const [known, setKnown] = useState(person);
   useEffect(() => {
     if (!person) return;
@@ -2747,9 +2754,7 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
       for (const k of keep) if ((v[k] ?? "").trim()) fields[k] = v[k].trim();
       if (srd) fields.srd_ref = srd.id;
       if (person && faction) fields.faction = faction;
-      const m = person && (motive.target || motive.text.trim())
-        ? { kind: motive.kind, target: motive.target || null, text: motive.text.trim() || null, priority: 0.75 } : null;
-      await api.addDoc({ type: kind, fields, branch, day, locals_know: known, motive: m });
+      await api.addDoc({ type: kind, fields, branch, day, locals_know: known, motive: person ? motiveOf(motive) : null });
       onDone();
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
@@ -2766,20 +2771,9 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
           <input className={inputCls} list="at-species" value={v.species ?? ""} onChange={set("species")} />
           <datalist id="at-species">{species.map((s) => <option key={s} value={s} />)}</datalist>
         </Field>
-        <Field label="Faction"><RefPicker value={faction} choices={factions} onChange={setFaction} placeholder="None" /></Field>
-        <Field label="What drives them" hint="One want, need or fear to start; more on their Motives tab">
-          <div className="flex gap-1.5">
-            <select className={cx(inputCls, "!w-24 shrink-0")} value={motive.kind}
-              onChange={(e) => setMotive((o) => ({ ...o, kind: e.target.value as DesireKind }))}>
-              <option value="WANTS">Wants</option><option value="NEEDS">Needs</option><option value="FEARS">Fears</option>
-            </select>
-            <div className="min-w-0 flex-1"><RefPicker value={motive.target} choices={others} placeholder="someone or something"
-              onChange={(t) => setMotive((o) => ({ ...o, target: t }))} /></div>
-          </div>
-          <input className={cx(inputCls, "mt-1.5")} value={motive.text} maxLength={200}
-            onChange={(e) => setMotive((o) => ({ ...o, text: e.target.value }))}
-            placeholder={motive.target ? "why: revenge for his brother" : "…or in words: a ship of her own"} />
-        </Field>
+        <Field label="Faction"><RefPicker value={faction} choices={factions} onChange={setFaction} placeholder="None"
+          create={newFaction(branch, day)} /></Field>
+        <MotiveLine value={motive} choices={others} onChange={setMotive} />
       </>}
       {kind === "Monster" && (
         <div className="grid grid-cols-2 gap-2">
@@ -3148,7 +3142,8 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
         <Field key={f} label={fieldLabel(f)}
           hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : undefined}>
           {k.startsWith("ref:") ? (
-            <RefPicker value={vals[f]} choices={choices[f] ?? []} onChange={(v) => set(f, v)} />
+            <RefPicker value={vals[f]} choices={choices[f] ?? []} onChange={(v) => set(f, v)}
+              create={k.includes("Faction") ? newFaction(branch, day) : undefined} />
           ) : k === "catalogue" ? (
             <CataloguePicker value={vals[f]} kind={detail.type === "Item" ? "item" : "monster"} onChange={(v) => set(f, v)} />
           ) : k === "bool" ? (

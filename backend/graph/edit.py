@@ -81,7 +81,8 @@ PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "t
 
 
 def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = "main",
-        day: int | None = None, locals_know: bool = False, motive: dict[str, Any] | None = None) -> dict[str, Any]:
+        day: int | None = None, locals_know: bool = False, motive: dict[str, Any] | None = None,
+        members: list[str] | None = None) -> dict[str, Any]:
     """A new doc from the DM, existing from ``day`` (default: the branch's latest day). A place inside another
     (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province;
     given ``lon``/``lat`` it stands at its own spot. ``locals_know``: the people and factions of the place it is
@@ -94,6 +95,13 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     doc, edges, knowers = build(store, w, doc_type, fields, branch, locals_know)
     if motive:
         edges.append(first_motive(w, doc, motive, branch))
+    joined = []
+    for m in members or []:  # people who join a new faction from its first day
+        person = w.get(m)
+        if doc_type != "Faction" or not person or person["@type"] != "Character":
+            raise ValueError(f"Only people can join a faction: {m} isn't someone in the world")
+        joined.append({**person, "faction": doc["@id"]})
+    edges += joined
     parent = w.get(doc.get("parent")) or w.get(doc.get("location"))
     where = f" in {parent['name']}" if parent else ""
     store.upsert([doc, *edges], branch, f"[dm] Added {doc['name']}{where}")
@@ -134,6 +142,8 @@ def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any]
         raise ValueError("A spot needs both lon and lat")
     within = parent["@id"] if parent else values.get("location") or (
         f"{values['lon']:.3f},{values['lat']:.3f}" if "lon" in values else "")
+    if doc_type == "Faction" and any(f["name"].lower() == name.lower() for f in w.of_type("Faction")):
+        raise ValueError(f"There's already a faction called {name}")
     uid = stable_uid(slugify(name), within)  # the same name in another town is another place
     if f"{doc_type}/{uid}" in w.all:
         raise ValueError(f"There's already a {doc_type.lower()} called {name} there")
@@ -141,13 +151,16 @@ def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any]
     knowers = _locals(w, parent["@id"]) if parent and locals_know else []
     if holder and locals_know and holder not in knowers:
         knowers.append(holder)  # whoever holds a new town or castle knows of it
+    if doc_type == "Faction" and locals_know and values.get("headquarters"):
+        knowers = _locals(w, values["headquarters"])  # known round its seat
     if doc_type in ("Character", "Monster", "Item") and locals_know:
         # someone new is known where they are (its people and the factions based there or holding it) and by their
         # own faction: agents reason only over what they know, so otherwise no forecast would notice them
         knowers = _locals(w, values["location"]) if values.get("location") else []
         if values.get("faction") and values["faction"] not in knowers:
             knowers.append(values["faction"])
-    note = "A local: knows the places of their own town." if doc_type == "Location" else "Known where they are."
+    note = {"Location": "A local: knows the places of their own town.",
+            "Faction": "Known round its seat."}.get(doc_type, "Known where they are.")
     edges = [b.knows(a, doc["@id"], start=day, note=note) for a in knowers]
     if holder:
         edges.append(b.control(holder, "CONTROLS", doc["@id"], start=day, note="Set by the DM."))
