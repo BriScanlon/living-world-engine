@@ -68,6 +68,9 @@ def test_the_card_shows_ties_and_editable_fields(store):
     baron = place_detail(store, BARON, "main")
     assert ("At", DOCKS) in {(l["label"], l["id"]) for l in baron["links"]}
     assert place_detail(store, TOWN, "main")["fields"]["controller"] == GUILD
+    from atlas.travel import coords
+    w = WorldView(store.all_documents("main"))
+    assert baron["at"] == (list(coords(w, BARON)) if coords(w, BARON) else None)  # where the map flies to
 
 
 def test_a_district_is_added_and_a_tavern_moved_into_it(store):

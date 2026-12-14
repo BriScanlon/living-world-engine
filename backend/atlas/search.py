@@ -1,4 +1,5 @@
-"""Find things in the world by name for the atlas's search box: places, provinces, realms and people."""
+"""Find things in the world by name for the atlas's search box: places, provinces, realms, people, creatures and
+things, each with where it is (to fly there). The party's view finds only places the party knows."""
 from __future__ import annotations
 
 import re
@@ -7,7 +8,8 @@ from typing import Any
 from atlas.travel import coords
 from graph.world import WorldView
 
-ORDER = {"Location": 0, "Province": 1, "Faction": 2, "Character": 3}  # places first on a tie
+ORDER = {"Location": 0, "Province": 1, "Faction": 2, "Character": 3, "Monster": 4, "Item": 5}  # places first on a tie
+PARTY_TYPES = ("Location",)
 
 
 def _score(q: str, names: list[str]) -> int | None:
@@ -22,20 +24,43 @@ def _score(q: str, names: list[str]) -> int | None:
     return best
 
 
-def search(w: WorldView, q: str, limit: int = 12) -> list[dict[str, Any]]:
+def _kind(d: dict[str, Any]) -> str | None:
+    t = d["@type"]
+    if t == "Location":
+        return d.get("location_type")
+    if t == "Monster":
+        return "creature"
+    if t == "Item":
+        return d.get("item_type") or "thing"
+    return {"Province": "province", "Faction": "realm"}.get(t) or d.get("role") or "person"
+
+
+def _where(w: WorldView, d: dict[str, Any]) -> str | None:
+    """What it's in, in words: a person's or thing's place, a place's parent or province, a realm's seat."""
+    for k in ("location", "parent", "headquarters", "province"):
+        if d.get(k) and w.get(d[k]):
+            return w.name(d[k])
+    return None
+
+
+def search(w: WorldView, q: str, limit: int = 12, view: str = "dm") -> list[dict[str, Any]]:
     q = q.strip().lower()
     if len(q) < 2:
         return []
+    pv = None
+    if view == "party":
+        from atlas import party
+        pv = party.view(w)
     hits = []
-    for d in w.of_type(*ORDER):
+    for d in w.of_type(*(PARTY_TYPES if pv else ORDER)):
+        if pv and not pv.place_state(d["@id"]):
+            continue  # fog: the players can't find what they don't know
         s = _score(q, [d.get("name") or ""] + list(d.get("aliases") or []))
         if s is None:
             continue
         xy = coords(w, d["@id"])
-        kind = d.get("location_type") if d["@type"] == "Location" else {"Province": "province", "Faction": "realm"}.get(
-            d["@type"]) or d.get("role") or "person"
         hits.append((s, ORDER[d["@type"]], (d.get("name") or "").lower(),
-                     {"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"], "kind": kind,
-                      "lon": xy[0] if xy else None, "lat": xy[1] if xy else None}))
+                     {"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"], "kind": _kind(d),
+                      "where": _where(w, d), "lon": xy[0] if xy else None, "lat": xy[1] if xy else None}))
     hits.sort(key=lambda h: h[:3])
     return [h[3] for h in hits[:limit]]

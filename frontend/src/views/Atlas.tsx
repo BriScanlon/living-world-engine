@@ -954,6 +954,14 @@ export default function Atlas({ branches, route }: {
   const [ended, setEnded] = useState<(Ended & { undoing?: boolean; error?: string }) | null>(null);
   useEffect(() => setEnding(false), [detail?.id]);
   openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
+  // a card opened from a link or a name in another card takes the map to it once it has loaded (a click on the map or
+  // a search hit has already moved it)
+  const travelNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detail || travelNext.current !== detail.id) return;
+    travelNext.current = null;
+    if (detail.at) travelTo(mapRef.current, detail.at[0], detail.at[1], zoomFor(detail.type, detail.kind));
+  }, [detail]);
   // The link and the atlas follow each other. A link opened (Back, Forward, a bookmark, the job tray's Open)
   // switches to its forecast and opens its place once that forecast has loaded; opening or closing a card here
   // adds a history entry (so Back returns to the card before), moving the day, forecast or look only updates it.
@@ -961,6 +969,7 @@ export default function Atlas({ branches, route }: {
     const want = route.forecast ?? "main";
     if (want !== branch) { setBranch(want); closeDetail(); }
     if (route.place && route.place !== detailRef.current?.id) {
+      travelNext.current = route.place;  // opened from a link: take the map there too
       if (want === branch && stateRef.current?.branch === branch) { setTrail([]); setEditing(false); openDetail(route.place); }
       else pending.current = route.place;  // opened once that forecast has loaded
     }
@@ -985,6 +994,7 @@ export default function Atlas({ branches, route }: {
   }, [detail?.id, day, branch, look, today]);
   // follow a name in the open card to its own card (Back returns)
   const follow = (id: string) => {
+    travelNext.current = id;
     if (detail) setTrail((t) => [...t, detail.id]);
     setEditing(false);
     openDetail(id);
@@ -1150,16 +1160,11 @@ export default function Atlas({ branches, route }: {
             <LocalPaint key={localAt.n} at={localAt} mapRef={mapRef} branch={branch} day={day} today={today} onToday={toToday}
               onClose={() => setLocalAt(null)} onLinked={(place) => { load(); openDetail(place); }} />
           )}
-          {state?.atlas && view === "dm" && (
-            <MapSearch branch={branch} day={day}
+          {state?.atlas && (
+            <MapSearch branch={branch} day={day} view={view}
               onPick={(h) => {
-                const map = mapRef.current;
                 if (h.type === "Faction") { showRealm(h.id); return; }
-                if (map && h.lon != null && h.lat != null) {
-                  const zoomTo = h.type === "Province" ? 7 : h.type === "Character" ? 12
-                    : ({ capital: 10.5, city: 10.5, town: 11.5, village: 12.5 } as Record<string, number>)[h.kind ?? ""] ?? 13;
-                  map.flyTo({ center: [h.lon, h.lat], zoom: Math.max(zoomTo, Math.min(map.getZoom(), 14)), speed: 1.4 });
-                }
+                if (h.lon != null && h.lat != null) travelTo(mapRef.current, h.lon, h.lat, zoomFor(h.type, h.kind));
                 setTrail([]); setEditing(false); openDetail(h.id);
               }} />
           )}
@@ -3295,11 +3300,27 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
 }
 
 
-type SearchHit = { id: string; name: string; type: string; kind: string | null; lon: number | null; lat: number | null };
-const HIT_KIND: Record<string, string> = { Location: "place", Province: "province", Faction: "realm", Character: "person" };
+type SearchHit = { id: string; name: string; type: string; kind: string | null; where: string | null; lon: number | null; lat: number | null };
+const HIT_KIND: Record<string, string> = { Location: "place", Province: "province", Faction: "realm", Character: "person", Monster: "creature", Item: "thing" };
 
-/** Find a place, province, realm or person by name: it flies there and opens its card. "/" focuses it. */
-function MapSearch({ branch, day, onPick }: { branch: string; day: number | null; onPick: (h: SearchHit) => void }) {
+/** How close to fly to something: a province shows its land, a city its walls, a person or thing the place they're in. */
+function zoomFor(type: string, kind?: string | null): number {
+  if (type === "Province") return 7;
+  if (type === "Faction") return 7;
+  if (type === "Character" || type === "Monster" || type === "Item") return 12;
+  return ({ capital: 10.5, city: 10.5, town: 11.5, village: 12.5 } as Record<string, number>)[kind ?? ""] ?? 13;
+}
+
+/** Fly to a spot unless it's already in view close enough (so a card opened beside it doesn't jolt the map). */
+function travelTo(map: MlMap | null, lon: number, lat: number, zoom: number) {
+  if (!map) return;
+  if (map.getBounds().contains([lon, lat]) && map.getZoom() >= zoom - 1.5) return;
+  map.flyTo({ center: [lon, lat], zoom: Math.max(zoom, Math.min(map.getZoom(), 14)), speed: 1.4 });
+}
+
+/** Find a place, province, realm, person, creature or thing by name: it flies there and opens its card. "/" focuses
+ * it. In the party's view it finds only places the party knows. */
+function MapSearch({ branch, day, view, onPick }: { branch: string; day: number | null; view: "dm" | "party"; onPick: (h: SearchHit) => void }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [at, setAt] = useState(0);
@@ -3318,10 +3339,10 @@ function MapSearch({ branch, day, onPick }: { branch: string; day: number | null
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
     const t = setTimeout(() => {
-      api.searchAtlas(q.trim(), branch, day).then((h) => { setHits(h); setAt(0); setOpen(true); }).catch(() => setHits([]));
+      api.searchAtlas(q.trim(), branch, day, view).then((h) => { setHits(h); setAt(0); setOpen(true); }).catch(() => setHits([]));
     }, 180);
     return () => clearTimeout(t);
-  }, [q, branch, day]);
+  }, [q, branch, day, view]);
   const pick = (h: SearchHit) => { onPick(h); setOpen(false); setQ(""); input.current?.blur(); };
   return (
     <div className="absolute left-1/2 top-2 z-10 w-[min(22rem,calc(100%-7rem))] -translate-x-1/2 sm:top-3">
@@ -3333,8 +3354,9 @@ function MapSearch({ branch, day, onPick }: { branch: string; day: number | null
           else if (e.key === "Enter" && hits[at]) pick(hits[at]);
           else if (e.key === "Escape") { setQ(""); setOpen(false); input.current?.blur(); }
         }}
-        role="combobox" aria-expanded={open && hits.length > 0} aria-controls="map-search-hits" aria-label="Find a place, realm or person"
-        placeholder="Find a place, realm or person…  ( / )"
+        role="combobox" aria-expanded={open && hits.length > 0} aria-controls="map-search-hits"
+        aria-label={view === "party" ? "Find a place the party knows" : "Find a place, realm, person or thing"}
+        placeholder={view === "party" ? "Find a place the party knows…  ( / )" : "Find a place, person or thing…  ( / )"}
         className="w-full rounded-lg border border-ink-600 bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100 shadow-lg placeholder:text-ink-400 focus:border-ember-500 focus:outline-none" />
       {open && hits.length > 0 && (
         <ul id="map-search-hits" role="listbox" className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-ink-700 bg-ink-900 p-1 shadow-2xl shadow-black/60">
@@ -3343,7 +3365,9 @@ function MapSearch({ branch, day, onPick }: { branch: string; day: number | null
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h)} onMouseEnter={() => setAt(i)}
                 className={cx("flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === at ? "bg-ink-800 text-ink-100" : "text-ink-200")}>
                 <span className="truncate">{h.name}</span>
-                <span className="ml-auto shrink-0 text-xs text-ink-400">{h.kind || HIT_KIND[h.type] || h.type}</span>
+                <span className="ml-auto shrink-0 truncate text-right text-xs text-ink-400">
+                  {h.kind || HIT_KIND[h.type] || h.type}{h.where && <span className="text-ink-500"> · {h.where}</span>}
+                </span>
               </button>
             </li>
           ))}

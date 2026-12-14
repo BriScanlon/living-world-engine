@@ -432,6 +432,8 @@ export interface PlaceDetail {
   type: string;
   name: string;
   description: string | null;
+  /** where it is on the map (its own spot, else its place's, seat's or province's), to fly there */
+  at?: [number, number] | null;
   kind: string | null;
   population: number | null;
   controller: Ref | null;
@@ -755,10 +757,11 @@ export const api = {
   /** Save the plan of the town or village under a spot to the VTT library (and the table); poll collectPaint */
   planHere: (body: { lon: number; lat: number; branch: string; day: number | null; push: boolean }) =>
     req<{ place: string; name: string; job: string; plan: TownPlan }>("/atlas/local-plan", json(body)),
-  /** Places, provinces, realms and people by name, best first, with where they are */
-  searchAtlas: (q: string, branch: string, day: number | null) =>
-    req<{ id: string; name: string; type: string; kind: string | null; lon: number | null; lat: number | null }[]>(
-      `/atlas/search?q=${enc(q)}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  /** Places, provinces, realms, people, creatures and things by name, best first, with where they are (the party's
+   * view: only places the party knows) */
+  searchAtlas: (q: string, branch: string, day: number | null, view: "dm" | "party" = "dm") =>
+    req<{ id: string; name: string; type: string; kind: string | null; where: string | null; lon: number | null; lat: number | null }[]>(
+      `/atlas/search?q=${enc(q)}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}&view=${view}`),
   jobs: () => req<{ jobs: TrayJob[] }>("/jobs"),
   /** Take a finished job off the tray ("finished": all of them) */
   dismissJob: (id: string) => req<{ ok: boolean }>(`/jobs/${enc(id)}`, { method: "DELETE" }),
