@@ -552,6 +552,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   who sent it, and its trust in that faction drops by 20. Make a ring on the Codex's Companies tab (nobody in the town
   is told of it) or march one in; its card says which town it watches and how late its news is.
   (`simulation/spies.py`.)
+* **Adventuring parties** — a company of kind *adventurers* with nothing to do picks a lair: somewhere monsters live
+  that it (its people, its faction, or the talk of the town it stands in) knows of, at most 12 days away on foot and
+  not much stronger than itself, sooner one somebody **fears** (a bounty on it). It marches there and fights on
+  arrival. Won: the monsters are slain and anything lying there is its leader's. Lost: it loses men, perhaps one of
+  its own, and falls back to its faction's seat. The chance follows the two sides' strengths; the roll is seeded.
+  (`simulation/quests.py`.)
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it
