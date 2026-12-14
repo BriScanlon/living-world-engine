@@ -180,7 +180,7 @@ const TYPE_WORD: Record<string, string> = { Character: "person", Faction: "facti
 
 /** The preview as a list to check before saving: untick what's wrong (what goes with it goes too), rename a new
  * thing, change what kind of thing it is, or say it's someone already in the world. Saves exactly this. */
-function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { written: number; branch: string }) => void }) {
+export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { written: number; branch: string }) => void }) {
   const rows = useMemo(() => job.results.flatMap((r) => r.preview ?? []), [job]);
   const [skip, setSkip] = useState<Set<string>>(new Set());
   const [rename, setRename] = useState<Record<string, string>>({});

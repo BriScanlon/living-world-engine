@@ -2,7 +2,7 @@
 // who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, Branch, CodexKind, CodexRow, NamedDoc } from "../api";
+import { api, Branch, CodexKind, CodexRow, NamedDoc, WROTE_EVENT } from "../api";
 import { CodexTab, navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite, RefPicker, setConfirmWrite } from "./cardParts";
@@ -79,6 +79,10 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
     api.codex(tab, branch).then((r) => { setRows(r.rows); setDay(r.day); }).catch((e) => setErr((e as Error).message));
   }, [tab, branch]);
   useEffect(() => { setRows(null); setFilters({}); load(); }, [load]);
+  useEffect(() => { // anything written elsewhere (quick notes, the ingest page) shows here at once
+    window.addEventListener(WROTE_EVENT, load);
+    return () => window.removeEventListener(WROTE_EVENT, load);
+  }, [load]);
   const cols = COLS[tab];
   const shown = useMemo(() => {
     if (!rows) return [];
