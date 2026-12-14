@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, Branch, Campaign, Health, Me } from "./api";
 import { JobTray, StatusMenu } from "./JobTray";
+import { QuickCapture } from "./views/QuickCapture";
 import { LibraryTab, navigate, parse, Route } from "./route";
 import { Button, cx } from "./ui";
 import History from "./views/History";
@@ -73,6 +74,17 @@ export default function App() {
     }
   };
 
+  // Ctrl/⌘+K: jot something down from anywhere (on a world you can change)
+  const [capturing, setCapturing] = useState(false);
+  const canWrite = !!active?.writable;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && canWrite) { e.preventDefault(); setCapturing(true); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [canWrite]);
+
   // Poll while any forecast is running so lists stay live.
   useEffect(() => {
     if (!branches.some((b) => b.live?.status === "running" || b.live?.status === "queued")) return;
@@ -103,6 +115,10 @@ export default function App() {
             ))}
           </nav>
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs lg:ml-0">
+            {canWrite && (
+              <button type="button" onClick={() => setCapturing(true)} title="Jot down a person, place or happening in a sentence (Ctrl+K)"
+                className="rounded-md bg-ember-500/15 px-2 py-1 text-ember-300 ring-1 ring-ember-500/40 hover:bg-ember-500/25">＋ New</button>
+            )}
             {campaigns.length > 0 && health && (
               <CampaignMenu campaigns={campaigns} health={health} me={me} active={active} copying={copying}
                 onSwitch={switchCampaign} onCopy={copyActive} onShare={() => setSharing(true)} />
@@ -131,6 +147,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {capturing && <QuickCapture onClose={() => setCapturing(false)} onChanged={refresh} />}
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">

@@ -508,6 +508,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
   need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
   know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
+* **Jot it down** — **＋ New** in the header (or **Ctrl/⌘+K** anywhere) takes a sentence or two ("Captain Brand hired a
+  sellsword named Garrick Thorne to watch the docks"), reads it like a note, and shows the ingest review's checklist:
+  untick, rename, change the kind, or pick who it already is, then **Save** to canon. *This just happened* dates it today
+  as session notes; otherwise it's lore. Ctrl+Enter reads it; the Codex updates as soon as it's saved.
 * **Codex** — the header's **Codex** lists the world without the map: **People** (role, where, faction, what drives
   them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
   population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs

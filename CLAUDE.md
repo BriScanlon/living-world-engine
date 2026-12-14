@@ -62,7 +62,7 @@ backend/
   agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
-frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library), route.ts (hash routes), api.ts (all types + calls),
+frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library, ＋ New quick capture), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
             NewWorld}.tsx  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
@@ -459,6 +459,10 @@ its planned docs on the in-memory `Job` (`plans`, `base` = branch head, `db`, `r
 `doc_id(type, uid)`, keeps the new class's fields, drops typed fields that no longer fit) and merges into existing
 nodes (refs moved, name added to `aliases`); refuses changes to non-new things. Saving checks `base` (409, `force`).
 Previews are lost on restart.
+
+Quick capture (`views/QuickCapture.tsx`, header **＋ New** / Ctrl+K in `App.tsx`, only on writable worlds): an ingest
+dry run of the text into `main` (`Quick note.md`, `is_session` = *This just happened*), then Ingest's exported `Review`.
+No backend of its own. The Codex reloads on `WROTE_EVENT`.
 
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
