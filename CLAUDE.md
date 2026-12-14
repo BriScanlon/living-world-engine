@@ -434,6 +434,9 @@ inside `catalogue.homebrew(overlay_entries)`) for a bestiary/catalogue entry, or
 `graph.edit` `CATALOGUE` fields (`srd_ref` on Character, Monster, Item) are checked with `catalogue.by_id` under the
 campaign's homebrew (`_catalogue`); a Monster's `challenge` defaults to the entry's `cr`. The edit sheet uses
 `RefPicker` (searchable) for refs and `CataloguePicker` for `srd_ref`. The same name twice in one place is refused.
+`/world/add` with `locals_know` for a Character/Monster/Item: `edit._locals` of its `location` plus a person's
+`faction` get a KNOWS; `motive` (`{kind, target, text, priority}`, `edit.first_motive`) adds its first DesireEdge in the
+same `[dm] Added <name> in <where>` commit (`NewAtPlace`: faction, *What drives them*, *Known in …*).
 
 Ties and knowledge (step C, `graph/ties.py`): `set_tie`/`end_tie` end the active `RelationshipEdge`s a->b (and b->a
 with `both`) on the day and add the new one; `set_knows` the same for `EpistemicEdge` (KNOWS 1.0, BELIEVES 0.6, None

@@ -489,8 +489,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;
-  a creature gets its challenge rating from it, and *How many*), or makes someone new (a person's role and species, a
-  thing's kind and rarity). The edit sheet's choices (where someone is, their faction, a place's *Inside*) are
+  a creature gets its challenge rating from it, and *How many*), or makes someone new (a person's role, species,
+  faction and *What drives them*: one want, need or fear to start; a thing's kind and rarity). *Known in …* (on by
+  default for people) has the place's people and factions, and the person's own faction, know of them, so forecasts
+  can use them at once. The edit sheet's choices (where someone is, their faction, a place's *Inside*) are
   searchable boxes, and a person, creature or item can be given a stat block (`srd_ref`) from the catalogue.
 * **Ties and knowledge** — a person's or faction's card has a **Ties** tab: how they feel about others and how others
   feel about them, each with ✎ (a label such as friend, rival, liege, and a trust slider from −100 to +100), **＋ A
