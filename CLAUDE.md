@@ -464,6 +464,11 @@ Quick capture (`views/QuickCapture.tsx`, header **＋ New** / Ctrl+K in `App.tsx
 dry run of the text into `main` (`Quick note.md`, `is_session` = *This just happened*), then Ingest's exported `Review`.
 No backend of its own. The Codex reloads on `WROTE_EVENT`.
 
+Search and travel: `atlas/search.search(w, q, view=)` covers Location, Province, Faction, Character, Monster, Item
+(`where` = location/parent/headquarters/province name; party view: Locations with `pv.place_state`); every card has
+`at` (`travel.coords`). `Atlas.tsx`: `MapSearch` in both views; `zoomFor(type, kind)`, `travelTo` (skips when already in
+view and close enough); `travelNext` makes cards opened by a route change or `follow` fly once loaded.
+
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
 targets, holdings, own faction/place/seat), from the edges at once. The page flags *unknown* (no knowers) and *idle*

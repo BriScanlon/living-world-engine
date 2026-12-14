@@ -329,13 +329,14 @@ def world_codex(kind: str = "people", branch: str = MAIN, day: int | None = None
 
 
 @router.get("/atlas/search")
-def atlas_search(q: str, branch: str = MAIN, day: int | None = None, limit: int = 12) -> list[dict[str, Any]]:
-    """Places, provinces, realms and people whose name (or another name) matches ``q``, best first, with where they
-    are, for the atlas's search box."""
+def atlas_search(q: str, branch: str = MAIN, day: int | None = None, limit: int = 12,
+                 view: str = "dm") -> list[dict[str, Any]]:
+    """Places, provinces, realms, people, creatures and things whose name (or another name) matches ``q``, best first,
+    with where they are, for the atlas's search box. ``view=party``: only places the party knows."""
     from atlas.search import search
     docs = _store().all_documents(branch)
     w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
-    return search(w, q, limit=max(1, min(limit, 40)))
+    return search(w, q, limit=max(1, min(limit, 40)), view="party" if view == "party" else "dm")
 
 
 class EditBody(BaseModel):

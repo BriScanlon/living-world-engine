@@ -389,14 +389,17 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     known_state = pv.place_state(doc_id) if pv else None
     if pv and not known_state:
         return {}
+    from atlas.travel import coords
+    xy = coords(w, doc_id)
+    at = [xy[0], xy[1]] if xy else None  # where it is on the map, to fly there
     if pv:  # the players get the plan of a place they have been to
-        return {**_party_place(w, d, pv, known_state), "travel": _travel(w, pv, doc_id),
+        return {**_party_place(w, d, pv, known_state), "at": at, "travel": _travel(w, pv, doc_id),
                 "town_plan": _town_plan(w, d) if known_state == party.VISITED else None}
     marks = party.view(w)
     inside = {doc_id} | {l["@id"] for l in w.of_type("Location") if l.get("parent") == doc_id or l.get("province") == doc_id}
     ctl = w.controller_of(doc_id) or (w.controller_of(d["province"]) if d.get("province") else None)
     return {**_about(w, d), "last_edit": last_edit(store, branch, d["name"]), **{
-        "id": doc_id, "type": d["@type"], "name": d["name"], "description": d.get("description"),
+        "id": doc_id, "type": d["@type"], "name": d["name"], "description": d.get("description"), "at": at,
         "kind": d.get("location_type"), "population": d.get("population"),
         "controller": {"id": ctl, "name": w.name(ctl)} if ctl else None,
         "province": {"id": d["province"], "name": w.name(d["province"])} if d.get("province") else None,
