@@ -258,6 +258,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
         cw = None  # the party can't compare timelines
 
     factions = {f["@id"]: f for f in w.of_type("Faction") if not pv or f["@id"] in pv.factions}
+    from simulation.economy import ledger
+    fortunes = {} if pv else ledger(w)["places"]  # the party doesn't see a realm's books
     provinces = {}
     for p in w.of_type("Province"):
         ctl = w.controller_of(p["@id"])
@@ -270,7 +272,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
             "controller": ctl, "controller_name": w.name(ctl) if ctl else None,
             "color": (factions.get(ctl) or {}).get("color") or (_colour(ctl) if ctl else "#9aa3ad"),
             "changed": bool(cw) and before != ctl, "previous": w.name(before) if cw and before != ctl else None,
-            "known": known,
+            "known": known, "fortunes": (fortunes.get(p["@id"]) or {}).get("band"),
         }
     held: dict[str, int] = {}
     for p in provinces.values():
@@ -299,6 +301,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                                       "here": bool(pv) and pv.where == loc["@id"],
                                       "campaign": not loc.get("source_session", "").startswith("import/"),
                                       "port": "port" in loc.get("tags", []),
+                                      "fortunes": (fortunes.get(loc["@id"]) or {}).get("band"),
                                       # stands at its own spot (not drawn on its town's point): it gets a kind icon
                                       "spot": loc.get("lon") is not None,
                                       # where play begins: the wizard's start town, or the hand-built demo's town
@@ -482,6 +485,10 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
         add("At", d.get("location"))
         add("Member of", d.get("faction"))
     if d["@type"] == "Faction":
+        from simulation.economy import ledger
+        purse = ledger(w)["factions"].get(me)
+        if purse:
+            out["purse"] = purse
         add("Seat", d.get("headquarters"))
         for e in w.controls_of(me):
             add("Holds", e["target_id"])
@@ -538,10 +545,26 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_RECENT: dict[tuple, list[dict[str, Any]]] = {}  # (database, branch, head commit) -> its last EDIT_LOG commits
+EDIT_LOG = 150
+
+
+def recent_log(store, branch: str) -> list[dict[str, Any]]:
+    """The branch's last ``EDIT_LOG`` commits, fetched again only when its head moves: TerminusDB's log costs ~13 ms a
+    commit (150 took 2 s, two thirds of opening a card), its head alone ~0.1 s."""
+    head = (store.log(branch, 1) or [{}])[0].get("commit")
+    key = (getattr(store, "db", None), branch, head)
+    if key not in _RECENT:
+        if len(_RECENT) > 64:
+            _RECENT.clear()
+        _RECENT[key] = store.log(branch, EDIT_LOG)
+    return _RECENT[key]
+
+
 def last_edit(store, branch: str, name: str) -> dict[str, Any] | None:
     """The newest of the DM's edits to something called ``name`` on ``branch``, if it is among the recent saves."""
     try:
-        log = store.log(branch, 150)
+        log = recent_log(store, branch)
     except Exception:  # noqa: BLE001 - only a hint on the card
         return None
     prefix = f"[dm] Edited {name}: "

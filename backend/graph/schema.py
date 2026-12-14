@@ -121,13 +121,17 @@ SCHEMA: list[dict[str, Any]] = [
         "srd_ref": _opt("xsd:string"),  # what the rank and file are (an SRD/homebrew stat block); default a guard
         "location": _opt("Location"),
         "trade_with": _opt("Location"),  # a caravan's other end (the first is its faction's seat): simulation.economy
+        "wage": _opt("xsd:double"),  # gp a trooper a day (missing: an untrained hireling's 0.2; a trained one is 2)
     },
     {
         "@type": "Class",
         "@id": "Faction",
         "@inherits": ["Entity"],
         "@key": _LEX_UID,
-        "resources": _opt("xsd:integer"),
+        "resources": _opt("xsd:integer"),  # its means, 0-100, for prompts and battles: from treasury (economy.means)
+        "treasury": _opt("xsd:integer"),  # gold pieces (missing: worked out from resources, economy.treasury_of)
+        "tax_burden": _opt("xsd:string"),  # light | normal | heavy | war (economy.BURDENS)
+        "other_income": _opt("xsd:integer"),  # gp a day besides taxes: mines, tribute, tolls
         "influence": _opt("xsd:integer"),
         "is_party": _opt("xsd:boolean"),
         "is_major": _opt("xsd:boolean"),
@@ -383,7 +387,7 @@ SCHEMA: list[dict[str, Any]] = [
 INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
-    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "width_px", "height_px",
+    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "treasury", "other_income", "width_px", "height_px",
     "margin_px",
 }
 # Set-valued fields that TerminusDB omits when empty.

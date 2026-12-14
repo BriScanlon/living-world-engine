@@ -191,10 +191,12 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
                       if not (cw.get(a) or {}).get("is_party")]
 
     resources = []
+    from simulation.economy import treasury_of
     for f in cw.of_type("Faction"):
         old = bw.all.get(f["@id"])
-        if old and old.get("resources") != f.get("resources"):
-            resources.append({"faction": f["name"], "before": old.get("resources"), "after": f.get("resources")})
+        if old and (old.get("resources") != f.get("resources") or old.get("treasury") != f.get("treasury")):
+            resources.append({"faction": f["name"], "before": old.get("resources"), "after": f.get("resources"),
+                              "gp_before": treasury_of(old), "gp_after": treasury_of(f)})
 
     # fortunes (simulation.economy): places whose prosperity moved, with their band before and after
     from simulation.economy import TRADE_NOTE, band, gp_between, prosperity_of

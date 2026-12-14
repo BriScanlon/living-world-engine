@@ -522,8 +522,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
 * **Economy, phase 1** (`docs/economy.md`) — every town, city and province has a **prosperity** (ruined, poor,
   steady, thriving). In a forecast, fighting at a place and a change of holder knock it down, it recovers a little
   each day, and caravans arriving lift it; a town changing fortunes is news (an event that spreads as a rumour).
-  Whoever holds a place takes its **taxes** every day (by its people and fortunes), and companies cost their faction
-  wages every day (unpaid, they desert), so a realm at war spends its savings and one at peace saves. A **caravan**
+  Whoever holds a place takes its **taxes** every day (by its people and fortunes, and the holder's **tax burden**:
+  light, normal, heavy or war footing, where heavier means more gold and poorer places), plus any **other income**
+  (mines, tribute, tolls) set on the faction; treasuries are real gold (a faction's means, 0-100 for battles and
+  prompts, follow on a log scale), and companies cost their faction
+  wages every day (each company's own wage: 0.2 gp a trooper untrained by default, 2 gp trained; unpaid, they
+  desert), so a realm at war spends its savings and one at peace saves. A **caravan**
   given a town to *trade with* (its card's edit sheet) shuttles between its faction's seat and that town, earning its
   faction gold each trip; a caravan caught on the road by enemies is plundered. The briefing's **Trade & fortunes**
   lists towns that changed fortunes and every caravan trip. A settlement's card has a **Shops** tab: how many taverns,
@@ -531,6 +535,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   building on its town plan), the first few with their keeper and this week's stock at SRD prices, dearer and barer
   in a poor town; **Make it real** adds one to the world (keeper, staff, stock). **The party sells loot here**
   records a sale, as much as the town can pay this month; it lifts the town, and its holder takes a cut.
+  **Seeing it:** the atlas's **Fortunes** switch (DM view) colours towns and provinces by their fortunes (the Key
+  explains the colours); a faction's card shows its **treasury**, taxes in and wages out a day, and how long it
+  lasts if it's losing money; the Codex adds **Treasury** and **gp a day** to Factions and **Fortunes** and
+  **Taxes** to Places (`simulation.economy.ledger`, the same rules as a forecast round).
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

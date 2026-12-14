@@ -5,9 +5,12 @@ Fights at a place and a change of holder knock it down; it drifts back towards t
 caravans arriving push it up. Crossing into another band (ruined / poor / steady / thriving) is an event: locals see
 it, it spreads as a rumour and the briefing lists it.
 
-Whoever holds a place takes its taxes every day (population x ``TAX_GP_PER_HEAD_DAY`` x the band's rate); companies
-cost ``SOLDIER_GP_DAY`` a trooper a day (:func:`simulation.warfare.upkeep`). Money is gold pieces here and points in
-``Faction.resources`` (``GP_PER_POINT`` gp a point), rounded by a seeded roll so a small realm still earns.
+Whoever holds a place takes its taxes every day (population x ``TAX_GP_PER_HEAD_DAY`` x the band's rate x its
+``tax_burden``'s rate), plus the faction's ``other_income`` (mines, tribute, tolls); companies cost their ``wage``
+(default ``SOLDIER_GP_DAY``) a trooper a day (:func:`simulation.warfare.upkeep`). A heavy burden makes its places
+settle below the baseline. Money is gold in ``Faction.treasury``; ``resources`` (0-100, what prompts and battles read)
+is its :func:`means`, on a log scale, so a realm of millions counts for more without swamping everything. A treasury
+never set is worked out from ``resources`` (:func:`treasury_of`).
 
 A caravan (``company_kind`` caravan) with ``trade_with`` shuttles between its faction's seat and that place. Each
 arrival pays its faction takings by the size of the two towns and lifts both; one caught on the road
@@ -29,7 +32,10 @@ BANDS = [(75, "thriving"), (45, "steady"), (20, "poor"), (0, "ruined")]  # lowes
 RATE = {"thriving": 1.4, "steady": 1.0, "poor": 0.6, "ruined": 0.2}    # share of a steady place's taxes
 PRICES = {"thriving": -0.10, "steady": 0.0, "poor": 0.20, "ruined": 0.50}  # shop prices, more or less
 SETTLEMENTS = ("capital", "city", "town", "village", "hamlet")
-GP_PER_POINT = 100           # one point of Faction.resources
+MEANS_DB = 20                # resources = 20 x log10(1 + gp / 100): 9,000 gp ~ 39, 100k ~ 60, 3M ~ 90
+START_DAYS = 180             # a faction with neither treasury nor resources starts with this many days' income
+# tax_burden: (share of the normal taxes, where its places' prosperity settles, from BASELINE)
+BURDENS = {"light": (0.5, 5), "normal": (1.0, 0), "heavy": (1.5, -10), "war": (2.0, -25)}
 TAX_GP_PER_HEAD_DAY = 0.003  # a steady place's yearly ~1 gp a head: one soldier (0.2 gp a day) per ~70 people
 SOLDIER_GP_DAY = 0.2         # an untrained hireling's 2 sp (SRD)
 RECOVER_PER_DAY = 1.0        # towards the baseline from below
@@ -56,10 +62,47 @@ def prosperity_of(doc: dict[str, Any] | None) -> int:
     return BASELINE if p is None else int(p)
 
 
-def to_points(gp: float, rng) -> int:
-    """Gold to points: whole points, and the remainder by a roll (so 40 gp a round is a point 2 rounds in 5)."""
-    whole = math.floor(gp / GP_PER_POINT)
-    return whole + (1 if rng.random() < gp / GP_PER_POINT - whole else 0)
+def means(gp: float) -> int:
+    """A treasury as ``Faction.resources`` (0-100), on a log scale."""
+    return max(0, min(100, round(MEANS_DB * math.log10(1 + max(0.0, gp) / 100))))
+
+
+def gp_of_means(r: float) -> int:
+    return max(0, round(100 * (10 ** (max(0.0, r) / MEANS_DB) - 1)))
+
+
+def treasury_of(f: dict[str, Any], income_day: float = 0.0) -> int:
+    """A faction's gold: its ``treasury``, else what its ``resources`` stand for, else ``START_DAYS`` of income."""
+    if f.get("treasury") is not None:
+        return int(f["treasury"])
+    if f.get("resources") is not None:
+        return gp_of_means(int(f["resources"]))
+    return round(START_DAYS * income_day)
+
+
+def purse(gp: float) -> dict[str, int]:
+    """The fields to write for a treasury of ``gp``."""
+    gp = max(0, round(gp))
+    return {"treasury": gp, "resources": means(gp)}
+
+
+def shift_means(f: dict[str, Any], delta: float) -> dict[str, int]:
+    """``resources`` moved by ``delta`` (a forecast's resource_changes, in its 0-100 terms) as a treasury: a point is
+    the same share of any purse (about 12%)."""
+    gp = treasury_of(f)
+    exact = MEANS_DB * math.log10(1 + gp / 100)
+    return purse(100 * (10 ** (max(0.0, exact + delta) / MEANS_DB) - 1))
+
+
+def wage_of(c: dict[str, Any]) -> float:
+    """What a company pays a trooper a day: its own ``wage``, else an untrained hireling's."""
+    w = c.get("wage")
+    return float(w) if w is not None else SOLDIER_GP_DAY
+
+
+def burden_of(f: dict[str, Any] | None) -> str:
+    b = (f or {}).get("tax_burden")
+    return b if b in BURDENS else "normal"
 
 
 def settlements(m, day: int) -> list[dict[str, Any]]:
@@ -168,11 +211,12 @@ def shocks(m, reports: list[dict[str, Any]]) -> dict[str, int]:
     return out
 
 
-def drift(p: int, days: int) -> int:
-    if p < BASELINE:
-        return min(BASELINE, p + math.floor(RECOVER_PER_DAY * days))
-    if p > BASELINE:
-        return max(BASELINE, p - math.floor(FADE_PER_DAY * days))
+def drift(p: int, days: int, target: int = BASELINE) -> int:
+    """Towards ``target`` (the baseline, moved by the holder's tax burden): up quickly, down slowly."""
+    if p < target:
+        return min(target, p + math.floor(RECOVER_PER_DAY * days))
+    if p > target:
+        return max(target, p - math.floor(FADE_PER_DAY * days))
     return p
 
 
@@ -180,12 +224,18 @@ def fortunes(m, world, lo: int, hi: int, delta: dict[str, int], apply, hosts: li
     """Move each place's prosperity (drift, then the round's shocks and trade); a change of band is an event."""
     places = {d["@id"]: d for d in settlements(m, hi)}
     places.update({p["@id"]: stored(m, p["@id"]) for p in _all(m, "Province") if p and stored(m, p["@id"])})
-    for pid in sorted(set(delta) | {i for i, d in places.items() if d.get("prosperity") is not None}):
+    holders = _holders(m, world, hi)
+    target = {}
+    for i, d in places.items():
+        side = holder_of(m, holders, d)
+        target[i] = BASELINE + BURDENS[burden_of(stored(m, side) if side else None)][1]
+    for pid in sorted(set(delta) | {i for i, d in places.items()
+                                    if d.get("prosperity") is not None or target[i] != BASELINE}):
         d = places.get(pid)
         if not d:
             continue
         old = prosperity_of(d)
-        new = max(0, min(100, drift(old, hi - lo) + delta.get(pid, 0)))
+        new = max(0, min(100, drift(old, hi - lo, target[pid]) + delta.get(pid, 0)))
         if new == old:
             continue
         _set(m, d, prosperity=new)
@@ -216,7 +266,8 @@ def taxes(m, world, lo: int, hi: int) -> dict[str, float]:
         people = int(p.get("population") or 0)
         side = holder_of(m, holders, p) if people else None
         if side:
-            out[side] = out.get(side, 0) + people * TAX_GP_PER_HEAD_DAY * RATE[band(p.get("prosperity"))] * days
+            rate = BURDENS[burden_of(stored(m, side))][0]
+            out[side] = out.get(side, 0) + people * TAX_GP_PER_HEAD_DAY * RATE[band(p.get("prosperity"))] * rate * days
     return out
 
 
@@ -231,7 +282,77 @@ def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: li
     income = taxes(m, world, lo, hi)
     for f, gp in trade_gp.items():
         income[f] = income.get(f, 0) + gp
+    for f in _all(m, "Faction"):
+        s = stored(m, f["@id"]) if f else None
+        if s and active_at(s, hi) and (s.get("other_income") or 0) > 0:
+            income[s["@id"]] = income.get(s["@id"], 0) + int(s["other_income"]) * max(1, hi - lo)
     warfare.upkeep(m, world, lo, hi, hosts, income=income, seed=seed, round_no=round_no)
+
+
+# ------------------------------------------------------------------ for the DM: who earns what, a day
+def ledger(w) -> dict[str, Any]:
+    """The economy as it stands in a ``WorldView`` (the DM's Codex, faction cards, the fortunes map): each
+    settlement's and province's fortunes and taxes a day, and each faction's purse, income, wages and how long it
+    lasts. The same rules as a forecast round (``taxes``, ``warfare.upkeep``); caravans' takings aren't counted,
+    since they come by the trip."""
+    from simulation.engine import side_of
+    best: dict[str, tuple[int, str]] = {}
+    for e in w.of_type("ControlEdge"):
+        rank = 0 if e["kind"] == "CONTROLS" else 1
+        if e["target_id"] not in best or rank < best[e["target_id"]][0]:
+            best[e["target_id"]] = (rank, e["from_id"])
+    holders = {t: side_of(w, f) for t, (_, f) in best.items()}
+
+    def purse_holder(p: dict[str, Any]) -> str | None:
+        side = holders.get(p["@id"]) or (holders.get(p["province"]) if p.get("province") else None)
+        f = w.get(side) if side else None
+        return side if f and f["@type"] == "Faction" and not f.get("is_party") else None
+
+    def burden(side: str | None) -> str:
+        return burden_of(w.get(side) if side else None)
+
+    places: dict[str, dict[str, Any]] = {}
+    income: dict[str, float] = {}
+    spots = [l for l in w.of_type("Location") if not l.get("parent") and l.get("location_type") in SETTLEMENTS]
+    for p in spots + list(w.of_type("Province")):
+        people = int(p.get("population") or 0)
+        b = band(p.get("prosperity"))
+        side = purse_holder(p)
+        tax = people * TAX_GP_PER_HEAD_DAY * RATE[b] * BURDENS[burden(side)][0] if side else 0.0
+        if side:
+            income[side] = income.get(side, 0.0) + tax
+        places[p["@id"]] = {"prosperity": prosperity_of(p), "band": b, "prices": PRICES[b],
+                            "tax_gp_day": round(tax, 1), "holder": side,
+                            "settles_at": BASELINE + BURDENS[burden(side)][1]}
+    troops: dict[str, int] = {}
+    wages: dict[str, float] = {}
+    caravans: dict[str, int] = {}
+    for c in w.of_type("Company"):
+        f = c.get("faction")
+        if not f or not (c.get("troops") or 0):
+            continue
+        if c.get("company_kind") == "caravan":
+            caravans[f] = caravans.get(f, 0) + 1
+        else:
+            troops[f] = troops.get(f, 0) + int(c["troops"])
+            wages[f] = wages.get(f, 0.0) + int(c["troops"]) * wage_of(c)
+    factions: dict[str, dict[str, Any]] = {}
+    for f in w.of_type("Faction"):
+        if f.get("is_party"):
+            continue
+        me = f["@id"]
+        taxes_ = income.get(me, 0.0)
+        other = int(f.get("other_income") or 0)
+        inc, pay = taxes_ + other, wages.get(me, 0.0)
+        gp = treasury_of(f, inc)
+        net = inc - pay
+        factions[me] = {"treasury_gp": gp, "means": means(gp), "set": f.get("treasury") is not None,
+                        "burden": burden_of(f), "taxes_gp_day": round(taxes_, 1), "other_gp_day": other,
+                        "income_gp_day": round(inc, 1), "wages_gp_day": round(pay, 1), "net_gp_day": round(net, 1),
+                        "troops": troops.get(me, 0), "caravans": caravans.get(me, 0),
+                        "taxed_places": sum(1 for v in places.values() if v["holder"] == me),
+                        "days_left": int(gp / -net) if net < 0 else None}
+    return {"places": places, "factions": factions}
 
 
 # ------------------------------------------------------------------ the party sells loot
@@ -289,10 +410,10 @@ def sell(store, place_id: str, gp: int, what: str = "", branch: str = "main", da
     holder = w.controller_of(place_id) or (w.controller_of(place["province"]) if place.get("province") else None)
     from simulation.engine import side_of
     side = side_of(w, holder) if holder else None
-    toll = round(gp * TOLL / GP_PER_POINT)
+    toll = round(gp * TOLL)
     f = w.saved(side) if side else None
     if f and f["@type"] == "Faction" and not f.get("is_party") and toll:
-        out.append({**f, "resources": int(f.get("resources") or 0) + toll})
+        out.append({**f, **purse(treasury_of(f) + toll)})
     store.upsert(out, branch, f"[dm] {title} for {gp} gp")
     return {"event": ev["@id"], "day": day, "gp": gp, "prosperity": {"before": before, "after": saved["prosperity"]},
-            "toll": {"faction": side, "points": toll} if toll and f else None, "left": int(can - gp)}
+            "toll": {"faction": side, "gp": toll} if toll and f else None, "left": int(can - gp)}

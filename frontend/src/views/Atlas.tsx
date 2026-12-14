@@ -105,6 +105,38 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
   }
 }
 
+/** Fortunes (simulation.economy bands) on the map and in the key. */
+export const FORTUNE_COLORS: Record<string, string> = { thriving: "#34d399", steady: "#e6c07b", poor: "#f97316", ruined: "#b91c1c" };
+const gpText = (gp: number) => {
+  const a = Math.abs(gp);
+  return `${a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M` : a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : Math.round(a)} gp`;
+};
+
+/** A faction's money on its card: what's in the treasury, what comes in and goes out a day, how long it lasts. */
+function PurseLine({ purse }: { purse: import("../api").Purse }) {
+  const net = purse.net_gp_day;
+  const BURDEN: Record<string, string> = { light: "light taxes", heavy: "heavy taxes", war: "war-footing taxes" };
+  return (
+    <div className="mt-1 rounded-lg bg-ink-900/70 px-2.5 py-1.5 text-xs text-ink-300 ring-1 ring-ink-800"
+      title="Taxes from the places it holds (by their people, fortunes and its tax burden) and other income, less its troops' wages. Caravans' takings come by the trip.">
+      <span className="text-ink-400">Treasury</span> <span className="font-mono text-ink-100">{gpText(purse.treasury_gp)}</span>
+      {!purse.set && <span className="text-ink-500" title="No treasury set: worked out from its resources"> (estimated)</span>}
+      <span className="text-ink-500"> · means {purse.means}</span>
+      {BURDEN[purse.burden] && <span className={purse.burden === "light" ? "text-emerald-300" : "text-amber-300"}> · {BURDEN[purse.burden]}</span>}
+      <div className="mt-0.5">
+        <span className="text-ink-400">A day:</span>{" "}
+        <span className="font-mono text-emerald-300">+{gpText(purse.taxes_gp_day)}</span> taxes ({purse.taxed_places} place{purse.taxed_places === 1 ? "" : "s"})
+        {purse.other_gp_day > 0 && <>, <span className="font-mono text-emerald-300">+{gpText(purse.other_gp_day)}</span> other</>}
+        {purse.wages_gp_day > 0 && <>, <span className="font-mono text-rose-300">−{gpText(purse.wages_gp_day)}</span> wages ({purse.troops.toLocaleString()} troops)</>}
+        {" = "}<span className={cx("font-mono", net < 0 ? "text-rose-300" : "text-emerald-300")}>{net < 0 ? "−" : "+"}{gpText(net)}</span>
+        {purse.caravans > 0 && <>, {purse.caravans} caravan{purse.caravans === 1 ? "" : "s"} trading</>}
+      </div>
+      {purse.days_left !== null && <div className={cx("mt-0.5", purse.days_left < 30 ? "text-rose-300" : "text-amber-300")}>
+        Runs dry in about {purse.days_left.toLocaleString()} day{purse.days_left === 1 ? "" : "s"}; then troops desert.</div>}
+    </div>
+  );
+}
+
 /** A place's kind as a small picture on the globe, close in (from PLACE_ICONS_FROM): what the DM adds with "Add a
  * place here", and the kinds a town plan gives its buildings (atlas/buildings.py). Drawn from emoji on a disc, so no
  * sprite sheet: the label fonts are bundled glyphs, which have no emoji. */
@@ -357,6 +389,7 @@ export default function Atlas({ branches, route }: {
   };
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
+  const [fortunesOn, setFortunesOn] = useState(false);  // colour towns and provinces by their fortunes (DM view)
   const compareTo = branch !== "main" && compare ? "main" : null;
   const today = state?.max_day ?? null;
   const toToday = () => setDay(null);
@@ -940,10 +973,14 @@ export default function Atlas({ branches, route }: {
     for (const [uid, p] of Object.entries(state.provinces)) {
       map.setFeatureState(
         tiled ? { source: "base", sourceLayer: "provinces", id: uid } : { source: "l-provinces", id: uid },
-        { color: p.color, changed: p.changed, fog: p.known === "visited" ? 0 : p.known === "heard" ? 1 : 2 },
+        { color: fortunesOn && state.view !== "party" ? (p.fortunes ? FORTUNE_COLORS[p.fortunes] : "rgba(0,0,0,0)") : p.color,
+          changed: p.changed, fog: p.known === "visited" ? 0 : p.known === "heard" ? 1 : 2 },
       );
     }
     (map.getSource("places") as GeoJSONSource).setData(state.places);
+    map.setPaintProperty("places", "circle-color", fortunesOn && state.view !== "party"
+      ? ["match", ["coalesce", ["get", "fortunes"], ""], ...Object.entries(FORTUNE_COLORS).flat(), ["case", ["get", "campaign"], "#f0ad4e", "#e6eaf0"]]
+      : ["case", ["get", "campaign"], "#f0ad4e", "#e6eaf0"]);
     (map.getSource("province-labels") as GeoJSONSource).setData({
       type: "FeatureCollection",
       features: Object.values(state.provinces)
@@ -972,7 +1009,7 @@ export default function Atlas({ branches, route }: {
     for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
     footprintsRef.current = fps;
     syncFootprints(map, fps, footprintIds, true);
-  }, [ready, state, showSecret]);  // ready too: the world can arrive before the globe has loaded, and the layers
+  }, [ready, state, showSecret, fortunesOn]);  // ready too: the world can arrive before the globe has loaded, and the layers
   // effect above adds the sources only once it has; without it the places, events and battle maps stayed empty
 
   const openDetail = useCallback(
@@ -1177,6 +1214,10 @@ export default function Atlas({ branches, route }: {
                   <input type="checkbox" className="accent-amber-500" checked={showSecret} onChange={(e) => setShowSecret(e.target.checked)} />
                   Secret events
                 </label>
+                <label className="flex items-center gap-1.5" title="Colour towns and provinces by their fortunes: thriving, steady, poor, ruined">
+                  <input type="checkbox" className="accent-amber-500" checked={fortunesOn} onChange={(e) => setFortunesOn(e.target.checked)} />
+                  Fortunes
+                </label>
               </>
             )}
             {loading && <Spinner />}
@@ -1192,7 +1233,7 @@ export default function Atlas({ branches, route }: {
           onDrop={dropOnMap}>
           {dropNote && <div className="pointer-events-none absolute inset-x-0 top-12 z-20 mx-auto w-fit rounded-lg bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100">{dropNote}</div>}
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
-          <MapKey look={look} view={view} />
+          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} />
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
@@ -1338,6 +1379,7 @@ export default function Atlas({ branches, route }: {
                     Strength <span className="font-mono text-ink-200">{detail.strength.strength}</span> · {detail.strength.units.slice(0, 3).join(", ")}
                   </p>
                 )}
+                {detail.purse && view === "dm" && <PurseLine purse={detail.purse} />}
                 {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
                 <div className="mt-2 space-y-1 text-sm">
                   {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
@@ -3126,6 +3168,17 @@ function AddPlace({ parent, branch, day, onAdded }: {
 }
 
 const LONG_FIELDS = new Set(["description", "personality", "summary", "consequences"]);
+/** Fields whose values are one of a few (graph/edit.py checks them too). */
+const FIELD_CHOICES: Record<string, [string, string][]> = {
+  tax_burden: [["light", "Light: half the taxes, its places prosper"], ["normal", "Normal"],
+    ["heavy", "Heavy: 1.5x the taxes, its places slip"], ["war", "War footing: 2x the taxes, its places grow poor"]],
+};
+const FIELD_HINTS: Record<string, string> = {
+  treasury: "Gold pieces. Left empty, it's worked out from Resources.",
+  resources: "Means, 0-100, a log scale of the treasury (prompts and battles read it). Set the treasury instead.",
+  other_income: "gp a day besides taxes: mines, tribute, tolls, a patron.",
+  wage: "gp a trooper a day: 0.2 untrained (the default), 2 trained, more for an elite guard.",
+};
 const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, " ");
 const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
 
@@ -3191,12 +3244,17 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
       <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
       {Object.entries(kinds).map(([f, k], i) => (
         <Field key={f} label={fieldLabel(f)}
-          hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : undefined}>
+          hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : FIELD_HINTS[f]}>
           {k.startsWith("ref:") ? (
             <RefPicker value={vals[f]} choices={choices[f] ?? []} onChange={(v) => set(f, v)}
               create={k.includes("Faction") ? newFaction(branch, day) : undefined} />
           ) : k === "catalogue" ? (
             <CataloguePicker value={vals[f]} kind={detail.type === "Item" ? "item" : "monster"} onChange={(v) => set(f, v)} />
+          ) : FIELD_CHOICES[f] ? (
+            <select className={inputCls} value={vals[f] || ""} onChange={(e) => set(f, e.target.value)}>
+              <option value="">(normal)</option>
+              {FIELD_CHOICES[f].map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
           ) : k === "bool" ? (
             <select className={inputCls} value={vals[f] === "true" ? "true" : "false"} onChange={(e) => set(f, e.target.value)}>
               <option value="false">No</option>
@@ -3205,7 +3263,8 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
           ) : LONG_FIELDS.has(f) ? (
             <textarea className={cx(inputCls, "min-h-[5rem]")} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
           ) : (
-            <input className={inputCls} type={k === "int" ? "number" : "text"} value={vals[f]} autoFocus={i === 0}
+            <input className={inputCls} type={k === "int" || k === "float" ? "number" : "text"} step={k === "float" ? "any" : undefined}
+              value={vals[f]} autoFocus={i === 0}
               onChange={(e) => set(f, e.target.value)} />
           )}
         </Field>

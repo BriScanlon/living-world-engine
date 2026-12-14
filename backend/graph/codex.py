@@ -43,6 +43,9 @@ def _known_by(w: WorldView) -> Counter:
     return Counter(thing for agent, thing in pairs if agent != thing and w.get(agent))
 
 
+PURSE = ("treasury_gp", "income_gp_day", "wages_gp_day", "net_gp_day", "days_left")  # simulation.economy.ledger
+
+
 def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
@@ -59,6 +62,8 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
                          "faction": ref(c.get("faction")), "motive": _motive(w, me),
                          "motives": len(w.desires_of(me)), "goals": goals[me], "known_by": known[me]})
     elif kind == "factions":
+        from simulation.economy import ledger
+        purse = ledger(w)["factions"]
         held = Counter(e["from_id"] for e in w.of_type("ControlEdge") if e["kind"] == "CONTROLS")
         members = Counter(c.get("faction") for c in w.of_type("Character"))
         for f in w.of_type("Faction"):
@@ -66,14 +71,19 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
             rows.append({"id": me, "name": f["name"], "party": bool(f.get("is_party")), "major": bool(f.get("is_major")),
                          "color": f.get("color"), "seat": ref(f.get("headquarters")), "members": members[me],
                          "holds": held[me], "motive": _motive(w, me), "motives": len(w.desires_of(me)),
-                         "goals": goals[me], "known_by": known[me]})
+                         "goals": goals[me], "known_by": known[me], **{k: v for k, v in (purse.get(me) or {}).items()
+                                                                       if k in PURSE}})
     elif kind == "places":
+        from simulation.economy import ledger
+        fortunes = ledger(w)["places"]
         people = Counter(c.get("location") for c in w.of_type("Character"))
         for p in w.of_type("Location"):
             me = p["@id"]
             rows.append({"id": me, "name": p["name"], "kind": p.get("location_type"),
                          "inside": ref(p.get("parent")) or ref(p.get("province")), "population": p.get("population"),
-                         "held_by": ref(w.controller_of(me)), "people": people[me], "known_by": known[me]})
+                         "held_by": ref(w.controller_of(me)), "people": people[me], "known_by": known[me],
+                         "fortunes": (fortunes.get(me) or {}).get("band"),
+                         "tax_gp_day": (fortunes.get(me) or {}).get("tax_gp_day")})
     elif kind == "companies":
         from simulation.strength import force, unit
         for c in w.of_type("Company"):
