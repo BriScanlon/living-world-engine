@@ -97,3 +97,20 @@ def test_the_card_lists_motives_to_edit(store):
     assert wants and wants[0]["id"].startswith("DesireEdge/") and wants[0]["kind"] == "WANTS"
     assert all({"id", "segments", "progress", "every", "priority"} <= set(g) for g in d["goals"])
     assert d["goals"] == sorted(d["goals"], key=lambda g: -(g["priority"] or 0))
+
+
+def test_a_new_person_is_known_locally_and_starts_with_a_motive(store):
+    from graph.edit import add
+    out = add(store, "Character", {"name": "Odo Brask", "role": "blacksmith", "location": DOCKS, "faction": GUILD},
+              "main", locals_know=True, motive={"kind": "WANTS", "target": SELA, "text": "revenge for his brother",
+                                                "priority": 0.9})
+    w = world(store)
+    odo = out["id"]
+    knowers = {e["agent_id"] for e in w.of_type("EpistemicEdge") if e["fact_or_event_id"] == odo}
+    assert GUILD in knowers and out["known_by"] == len(knowers)
+    wants = w.desires_of(odo)
+    assert [(d["kind"], d["target_id"], d["target_text"], d["priority"]) for d in wants] \
+        == [("WANTS", SELA, "revenge for his brother", 0.9)]
+    assert store.log("main", 1)[0]["message"] == "[dm] Added Odo Brask in Greywater Docks"
+    with pytest.raises(ValueError):
+        add(store, "Item", {"name": "A cursed anvil", "location": DOCKS}, "main", motive={"text": "blood"})

@@ -336,7 +336,8 @@ class AddBody(BaseModel):
     fields: dict[str, Any]
     branch: str = MAIN
     day: int | None = None
-    locals_know: bool = False  # the people and factions of the place it's inside know of it
+    locals_know: bool = False  # the people and factions of the place it's in (and a person's faction) know of it
+    motive: dict[str, Any] | None = None  # a new person's or faction's first {kind, target, text, priority}
 
 
 @router.post("/world/add")
@@ -355,7 +356,7 @@ def add_doc(body: AddBody) -> dict[str, Any]:
         if prov:
             fields["province"] = prov["id"]
     try:
-        out = add(_store(), body.type, fields, body.branch, body.day, locals_know=body.locals_know)
+        out = add(_store(), body.type, fields, body.branch, body.day, locals_know=body.locals_know, motive=body.motive)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     if body.type == "Location" and body.branch == MAIN:
