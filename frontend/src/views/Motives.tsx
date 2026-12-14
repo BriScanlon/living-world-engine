@@ -232,3 +232,30 @@ export function GoalForm({ owner, old, choices, branch, day, onCancel, onDone }:
     </div>
   );
 }
+
+export type MotiveDraft = { kind: DesireKind; target: string; text: string };
+export const NO_MOTIVE: MotiveDraft = { kind: "WANTS", target: "", text: "" };
+/** what ``/world/add``'s ``motive`` takes, or null when nothing was said */
+export const motiveOf = (m: MotiveDraft) => (m.target || m.text.trim()
+  ? { kind: m.kind, target: m.target || null, text: m.text.trim() || null, priority: 0.75 } : null);
+
+/** One want, need or fear for something new (a person, a faction): more on its Motives tab afterwards. */
+export function MotiveLine({ value, choices, onChange }: {
+  value: MotiveDraft; choices: NamedDoc[]; onChange: (m: MotiveDraft) => void;
+}) {
+  return (
+    <Field label="What drives them" hint="One want, need or fear to start; more on their Motives tab">
+      <div className="flex gap-1.5">
+        <select className={cx(inputCls, "!w-24 shrink-0")} value={value.kind}
+          onChange={(e) => onChange({ ...value, kind: e.target.value as DesireKind })}>
+          {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+        </select>
+        <div className="min-w-0 flex-1"><RefPicker value={value.target} choices={choices} placeholder="someone or something"
+          onChange={(t) => onChange({ ...value, target: t })} /></div>
+      </div>
+      <input className={cx(inputCls, "mt-1.5")} value={value.text} maxLength={200}
+        onChange={(e) => onChange({ ...value, text: e.target.value })}
+        placeholder={value.target ? "why: revenge for his brother" : "…or in words: a ship of her own"} />
+    </Field>
+  );
+}
