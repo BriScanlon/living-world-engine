@@ -234,6 +234,62 @@ def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: li
     warfare.upkeep(m, world, lo, hi, hosts, income=income, seed=seed, round_no=round_no)
 
 
+# ------------------------------------------------------------------ for the DM: who earns what, a day
+def ledger(w) -> dict[str, Any]:
+    """The economy as it stands in a ``WorldView`` (the DM's Codex, faction cards, the fortunes map): each
+    settlement's and province's fortunes and taxes a day, and each faction's purse, income, wages and how long it
+    lasts. The same rules as a forecast round (``taxes``, ``warfare.upkeep``); caravans' takings aren't counted,
+    since they come by the trip."""
+    from simulation.engine import side_of
+    best: dict[str, tuple[int, str]] = {}
+    for e in w.of_type("ControlEdge"):
+        rank = 0 if e["kind"] == "CONTROLS" else 1
+        if e["target_id"] not in best or rank < best[e["target_id"]][0]:
+            best[e["target_id"]] = (rank, e["from_id"])
+    holders = {t: side_of(w, f) for t, (_, f) in best.items()}
+
+    def purse_holder(p: dict[str, Any]) -> str | None:
+        side = holders.get(p["@id"]) or (holders.get(p["province"]) if p.get("province") else None)
+        f = w.get(side) if side else None
+        return side if f and f["@type"] == "Faction" and not f.get("is_party") else None
+
+    places: dict[str, dict[str, Any]] = {}
+    income: dict[str, float] = {}
+    spots = [l for l in w.of_type("Location") if not l.get("parent") and l.get("location_type") in SETTLEMENTS]
+    for p in spots + list(w.of_type("Province")):
+        people = int(p.get("population") or 0)
+        b = band(p.get("prosperity"))
+        side = purse_holder(p)
+        tax = people * TAX_GP_PER_HEAD_DAY * RATE[b] if side else 0.0
+        if side:
+            income[side] = income.get(side, 0.0) + tax
+        places[p["@id"]] = {"prosperity": prosperity_of(p), "band": b, "prices": PRICES[b],
+                            "tax_gp_day": round(tax, 1), "holder": side}
+    troops: dict[str, int] = {}
+    caravans: dict[str, int] = {}
+    for c in w.of_type("Company"):
+        f = c.get("faction")
+        if not f or not (c.get("troops") or 0):
+            continue
+        if c.get("company_kind") == "caravan":
+            caravans[f] = caravans.get(f, 0) + 1
+        else:
+            troops[f] = troops.get(f, 0) + int(c["troops"])
+    factions: dict[str, dict[str, Any]] = {}
+    for f in w.of_type("Faction"):
+        if f.get("is_party"):
+            continue
+        me = f["@id"]
+        gp = int(f.get("resources") or 0) * GP_PER_POINT
+        inc, wages = income.get(me, 0.0), troops.get(me, 0) * SOLDIER_GP_DAY
+        net = inc - wages
+        factions[me] = {"treasury_gp": gp, "income_gp_day": round(inc, 1), "wages_gp_day": round(wages, 1),
+                        "net_gp_day": round(net, 1), "troops": troops.get(me, 0), "caravans": caravans.get(me, 0),
+                        "taxed_places": sum(1 for v in places.values() if v["holder"] == me),
+                        "days_left": int(gp / -net) if net < 0 else None}
+    return {"places": places, "factions": factions}
+
+
 # ------------------------------------------------------------------ the party sells loot
 SALE_TAG = "gp:"  # a sale Event's tags carry what was paid: ["sale", "gp:450"]
 

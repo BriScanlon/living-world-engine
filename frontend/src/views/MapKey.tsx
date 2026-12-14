@@ -72,7 +72,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const OPEN_KEY = "lwe.atlasKeyOpen";
 
-export function MapKey({ look, view }: { look: Look; view: "dm" | "party" }) {
+const FORTUNES: [string, string, string][] = [
+  ["Thriving", "#34d399", "prices 10% under the book"], ["Steady", "#e6c07b", "prices as the book"],
+  ["Poor", "#f97316", "prices +20%, thin stock"], ["Ruined", "#b91c1c", "prices +50%, little to buy"],
+];
+
+export function MapKey({ look, view, fortunes = false }: { look: Look; view: "dm" | "party"; fortunes?: boolean }) {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === "1");
   const toggle = (v: boolean) => { setOpen(v); localStorage.setItem(OPEN_KEY, v ? "1" : "0"); };
   const paper = look !== "data";
@@ -93,6 +98,12 @@ export function MapKey({ look, view }: { look: Look; view: "dm" | "party" }) {
         <button type="button" onClick={() => toggle(false)} className="rounded px-1.5 text-ink-300 hover:text-ink-100" title="Close the key">✕</button>
       </div>
       <div className="space-y-3 overflow-y-auto px-3 py-2">
+        {fortunes && (
+          <Section title="Fortunes (towns and provinces)">
+            {FORTUNES.map(([name, color, note]) => <Row key={name} mark={<Swatch color={color} opacity={0.8} />}>{name} <span className="text-ink-400">· {note}</span></Row>)}
+            <li className="text-ink-400">Fights and conquest knock a place down; it recovers a little each day, and trade lifts it.</li>
+          </Section>
+        )}
         <Section title="Places">
           <Row mark={<Dot color="#e6eaf0" size={10} />}>Capital (largest), city, town: bigger dot, bigger place</Row>
           <Row mark={<Dot color="#f0ad4e" size={8} />}>A place in the campaign (named in your world)</Row>

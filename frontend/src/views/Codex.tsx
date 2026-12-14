@@ -33,6 +33,13 @@ const COLS: Record<CodexKind, Col[]> = {
     { key: "holds", label: "Holds", get: (r) => r.holds ?? 0, num: true },
     { key: "motive", label: "Drives them", get: (r) => r.motive ?? null, wide: true },
     { key: "goals", label: "Goals", get: (r) => r.goals ?? 0, num: true },
+    { key: "treasury_gp", label: "Treasury gp", get: (r) => r.treasury_gp ?? null, num: true },
+    { key: "net_gp_day", label: "gp a day", get: (r) => r.net_gp_day ?? null, num: true,
+      show: (r) => r.net_gp_day == null ? null : (
+        <span className={r.net_gp_day < 0 ? "text-rose-300" : "text-emerald-300"}
+          title={`taxes +${r.income_gp_day} gp, wages −${r.wages_gp_day} gp a day${r.days_left != null ? `; runs dry in ~${r.days_left} days` : ""}`}>
+          {r.net_gp_day > 0 ? "+" : ""}{r.net_gp_day}{r.days_left != null && <span className="text-ink-400"> ({r.days_left}d)</span>}
+        </span>) },
     { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
   ],
   places: [
@@ -40,6 +47,8 @@ const COLS: Record<CodexKind, Col[]> = {
     { key: "inside", label: "In", get: (r) => refName(r.inside) },
     { key: "held_by", label: "Held by", get: (r) => refName(r.held_by) },
     { key: "population", label: "People", get: (r) => r.population ?? null, num: true },
+    { key: "fortunes", label: "Fortunes", get: (r) => r.fortunes ?? null },
+    { key: "tax_gp_day", label: "Taxes gp/day", get: (r) => r.tax_gp_day || null, num: true },
     { key: "people", label: "Named", get: (r) => r.people ?? 0, num: true },
     { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
   ],
@@ -62,7 +71,7 @@ const COLS: Record<CodexKind, Col[]> = {
   ],
 };
 /** what a filter box offers per tab: a column whose values you pick from */
-const FILTERS: Record<CodexKind, string[]> = { people: ["faction", "where"], factions: [], places: ["kind", "inside"], things: ["type", "where"],
+const FILTERS: Record<CodexKind, string[]> = { people: ["faction", "where"], factions: [], places: ["kind", "inside", "fortunes"], things: ["type", "where"],
   companies: ["kind", "faction"] };
 
 function needs(kind: CodexKind, r: CodexRow): string | null {
@@ -197,7 +206,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
                       {cols.map((c) => {
                         const v = c.get(r);
                         return <td key={c.key} className={cx("px-2 py-1.5 text-ink-300", c.num && "text-right font-mono text-xs", c.wide && "max-w-[22rem] truncate")}
-                          title={c.wide && v ? String(v) : undefined}>{v ?? <span className="text-ink-600">—</span>}</td>;
+                          title={c.wide && v ? String(v) : undefined}>{(c.show && v !== null ? c.show(r) : v) ?? <span className="text-ink-600">—</span>}</td>;
                       })}
                     </tr>
                   );

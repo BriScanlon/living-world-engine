@@ -354,7 +354,7 @@ export interface AtlasState {
   day: number;
   max_day: number;
   factions: { id: string; name: string; color: string; provinces: number; party: boolean }[];
-  provinces: Record<string, { id: string; name: string | null; lon: number | null; lat: number | null; controller: string | null; controller_name: string | null; color: string; changed: boolean; previous: string | null; known: PartyKnows }>;
+  provinces: Record<string, { id: string; name: string | null; lon: number | null; lat: number | null; controller: string | null; controller_name: string | null; color: string; changed: boolean; previous: string | null; known: PartyKnows; fortunes?: Fortunes | null }>;
   view?: AtlasView;
   party?: { name: string | null; where: string | null; where_id?: string | null; visited: number; heard: number; provinces: number } | null;
   places: GeoJSON.FeatureCollection;
@@ -439,6 +439,16 @@ export interface CodexRow {
   inside?: Ref | null; population?: number | null; held_by?: Ref | null; people?: number;
   type?: "Monster" | "Item"; count?: number | null; rarity?: string | null; srd?: string | null;
   leader?: Ref | null; troops?: number; bound_for?: Ref | null; arrives?: number | null; strength?: number;
+  /** places: simulation.economy.ledger */
+  fortunes?: Fortunes | null; tax_gp_day?: number | null;
+  /** factions: their purse (not the party's) */
+  treasury_gp?: number; income_gp_day?: number; wages_gp_day?: number; net_gp_day?: number; days_left?: number | null;
+}
+export type Fortunes = "thriving" | "steady" | "poor" | "ruined";
+/** A faction's money as it stands (simulation.economy.ledger), gold pieces */
+export interface Purse {
+  treasury_gp: number; income_gp_day: number; wages_gp_day: number; net_gp_day: number; troops: number;
+  caravans: number; taxed_places: number; days_left: number | null;
 }
 /** the kinds of company (graph.schema.COMPANY_KINDS) */
 export const COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"] as const;
@@ -501,6 +511,8 @@ export interface PlaceDetail {
   desires?: { id?: string; kind: DesireKind; priority: number | null; target: Ref | null; text: string | null }[];
   /** DM: how it can be ended (died, left, disbanded, destroyed...); empty for what can't */
   endings?: string[];
+  /** a faction's money (DM view; not the party's) */
+  purse?: Purse;
   /** where a person, creature or thing has been, oldest first (``to`` null = there now); empty until it moves */
   whereabouts?: { id: string; name: string; from: number; to: number | null }[];
   /** on a journey on the day: bound where, set out from where, arriving when */

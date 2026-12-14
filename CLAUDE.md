@@ -533,6 +533,10 @@ cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, 
 
 ## Economy (`simulation/economy.py`, `atlas/shops.py`; design in `docs/economy.md`)
 
+`economy.ledger(w)` (pure, a WorldView) = each settlement's and province's band and taxes a day and each non-party
+faction's purse (treasury gp, income, wages, net, `days_left`); used by `codex` (factions/places columns), the
+faction card (`_about` `purse`, `PurseLine` in `Atlas.tsx`) and `atlas_state` (`fortunes` on places and provinces,
+DM view only; the **Fortunes** switch recolours them with `FORTUNE_COLORS`, MapKey shows the bands).
 Phase 1, no goods. `Location.prosperity`/`Province.prosperity` 0-100 (missing = `BASELINE` 60; `band`: ruined <20,
 poor <45, steady <75, thriving). In `world_arbiter`: `economy.set_out` (before `quests.adventure`: idle caravans with
 `trade_with` march between their faction's seat and that place, note `TRADE_NOTE`), then `economy.step` replaces the

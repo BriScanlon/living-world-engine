@@ -253,3 +253,32 @@ def test_the_party_sells_loot_until_the_town_runs_out_of_coin(world):
     assert first["left"] == int(can - can // 2)
     with pytest.raises(ValueError, match="can pay"):
         economy.sell(world, TOWN, int(can), "a dragon's hoard")
+
+
+def test_the_ledger_shows_fortunes_taxes_and_each_factions_purse(world):
+    from graph.codex import codex
+    from simulation import economy
+    from atlas.service import atlas_state, place_detail
+    w = WorldView(world.all_documents("main"), None)
+    w = WorldView(world.all_documents("main"), w.max_day())
+    led = economy.ledger(w)
+    town = led["places"][TOWN]
+    assert town["band"] == economy.band(w.get(TOWN).get("prosperity")) and town["tax_gp_day"] >= 0
+    # a faction's income is the taxes of the places it holds; wages are its troops' (caravans excluded)
+    for fid, f in led["factions"].items():
+        taxed = sum(p["tax_gp_day"] for p in led["places"].values() if p["holder"] == fid)
+        assert f["income_gp_day"] == pytest.approx(taxed, abs=0.2 * max(1, f["taxed_places"]))
+        assert f["wages_gp_day"] == pytest.approx(f["troops"] * economy.SOLDIER_GP_DAY)
+        assert (f["days_left"] is None) == (f["net_gp_day"] >= 0)
+    g = led["factions"][GUILD]
+    assert g["troops"] >= 500 and g["caravans"] >= 1        # the Iron Hundred and the Guild Wagons
+    # the same numbers in the Codex, on the faction's card and on the map
+    row = next(r for r in codex(w, "factions") if r["id"] == GUILD)
+    assert row["net_gp_day"] == g["net_gp_day"] and row["treasury_gp"] == g["treasury_gp"]
+    assert next(r for r in codex(w, "places") if r["id"] == TOWN)["fortunes"] == town["band"]
+    assert place_detail(world, GUILD)["purse"]["wages_gp_day"] == g["wages_gp_day"]
+    st = atlas_state(world)
+    assert next(f for f in st["places"]["features"] if f["properties"]["id"] == TOWN)["properties"]["fortunes"] == town["band"]
+    assert all("fortunes" in p for p in st["provinces"].values())
+    party = atlas_state(world, view="party")                # the party doesn't see the books
+    assert all(f["properties"].get("fortunes") is None for f in party["places"]["features"])
