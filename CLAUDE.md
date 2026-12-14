@@ -91,6 +91,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   Forecast: `Mutator.move` (not within one settlement unless asked), actors arrive at the event's place, `draft.moves`,
   verb `travel`, party members follow the party's actions; briefing `shifts.moves`; cards `whereabouts`; the Atlas
   reloads the open card when the day/view changes and `travelNext` waits for the map (`ready`).
+- **Companies** (`graph/companies.py`): `Company` (kind in `COMPANY_KINDS`, faction, leader, `troops` of `srd_ref`,
+  location); Characters join with `company`. `march` writes a `JourneyEdge` (`HISTORY_TYPES`; who, from/to, pace,
+  `route` JSON path, km) from the day to arrival and moves the doc (and members with it in that settlement) at once
+  with `plan_move`; a view of a day inside a journey drops `location` and sets `on_road` (`on_road(j, day)`: position
+  at midday, `ahead`/`behind`), which `travel.coords`/`service._coords` use. `max_day` ignores JourneyEdge ends.
+  `strength.Forces.side` adds companies with a location (a faction musters all of its own). `atlas_state`
+  `companies`/`marches`; Codex `companies`; card `on_road`, `strength`; route `POST /world/march`.
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in

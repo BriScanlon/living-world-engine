@@ -8,7 +8,7 @@ from typing import Any
 from atlas.travel import coords
 from graph.world import WorldView
 
-ORDER = {"Location": 0, "Province": 1, "Faction": 2, "Character": 3, "Monster": 4, "Item": 5}  # places first on a tie
+ORDER = {"Location": 0, "Province": 1, "Faction": 2, "Character": 3, "Company": 4, "Monster": 5, "Item": 6}  # places first
 PARTY_TYPES = ("Location",)
 
 
@@ -32,11 +32,15 @@ def _kind(d: dict[str, Any]) -> str | None:
         return "creature"
     if t == "Item":
         return d.get("item_type") or "thing"
+    if t == "Company":
+        return d.get("company_kind") or "company"
     return {"Province": "province", "Faction": "realm"}.get(t) or d.get("role") or "person"
 
 
 def _where(w: WorldView, d: dict[str, Any]) -> str | None:
     """What it's in, in words: a person's or thing's place, a place's parent or province, a realm's seat."""
+    if d.get("on_road"):
+        return f"on the road to {w.name(d['on_road']['to'])}"
     for k in ("location", "parent", "headquarters", "province"):
         if d.get(k) and w.get(d[k]):
             return w.name(d[k])

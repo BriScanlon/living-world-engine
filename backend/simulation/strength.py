@@ -80,8 +80,10 @@ def unit(w: WorldView, doc: dict[str, Any]) -> dict[str, Any]:
             cr = cr_number(tmpl.get("cr_value", tmpl.get("cr")))
         elif doc.get("level"):
             cr = max(0.125, int(doc["level"]) / 2)
+    if cr is None and doc["@type"] == "Company":
+        cr = 0.125  # rank and file with no stat block: guards
     cr = 0.0 if cr is None else cr
-    count = max(1, int(doc.get("count") or 1))
+    count = max(1, int((doc.get("troops") if doc["@type"] == "Company" else doc.get("count")) or 1))
     return {"id": doc["@id"], "name": doc["name"], "cr": _cr_label(cr), "count": count, "xp": xp_for(cr) * count}
 
 
@@ -122,11 +124,14 @@ class Forces:
         me = self.w.get(agent_id)
         fac = self._faction(agent_id)
         people = [c for c in self.w.members_of(fac) if c.get("kind") not in ("deity", "pc")] if fac else []
+        companies = [c for c in self.w.of_type("Company") if fac and c.get("faction") == fac and c.get("troops")
+                     and c.get("location")]  # on the road it's nowhere to fight
         if me["@type"] == "Character":
             here = self.settlement(where or me.get("location"))
             out = [me] + [c for c in people if c["@id"] != agent_id and here and self.settlement(c.get("location")) == here]
+            out += [c for c in companies if here and self.settlement(c["location"]) == here]
         else:
-            out = people
+            out = people + companies  # a whole faction musters its companies too
         return [unit(self.w, d) for d in out]
 
     def lair(self, place_id: str | None) -> list[dict[str, Any]]:

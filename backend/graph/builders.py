@@ -78,6 +78,19 @@ def presence(who: str, place: str, *, start: int, end: int, session: str | None 
     return d
 
 
+def journey(who: str, to_place: str, route: list, *, start: int, end: int, pace: str, km: float | None = None,
+            from_place: str | None = None, session: str | None = None, source_event: str | None = None,
+            note: str | None = None) -> dict[str, Any]:
+    """A journey under way: ``who`` sets out on ``start`` along ``route`` and arrives at ``to_place`` on ``end``."""
+    import json
+    d = _edge("JourneyEdge", "trek", (who, to_place, from_place), start=start, session=session,
+              source_event=source_event, note=note, who=who, from_place=from_place, to_place=to_place, pace=pace,
+              route=json.dumps([[round(x, 4), round(y, 4)] for x, y in route]),
+              km=round(float(km), 1) if km is not None else None)
+    d["in_world_end"] = max(end, start + 1)
+    return d
+
+
 def knows(agent: str, fact: str, *, kind: str = "KNOWS", confidence: float = 1.0, start: int = 0,
           session: str | None = None, source_event: str | None = None, note: str | None = None) -> dict[str, Any]:
     return _edge("EpistemicEdge", "know", (agent, kind, fact), start=start, session=session,

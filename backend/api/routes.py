@@ -540,6 +540,25 @@ def world_goal(body: GoalBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
+class MarchBody(BaseModel):
+    id: str               # a company or a person
+    to: str               # a Location
+    branch: str = MAIN
+    day: int | None = None
+    pace: str | None = None  # army | foot | horse (default: by the company's kind)
+
+
+@router.post("/world/march")
+def world_march(body: MarchBody) -> dict[str, Any]:
+    """Send a company (with its people) or a person to a place from ``day``: along the roads at its pace, arriving
+    days later; a march under way turns about from where it has got to."""
+    from graph.companies import march
+    try:
+        return march(_store(), body.id, body.to, body.branch, body.day, body.pace)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 class EndBody(BaseModel):
     id: str
     how: str                     # died, left, disbanded, destroyed... (graph.ending.ENDINGS)

@@ -11,7 +11,7 @@ from typing import Any
 
 from graph.world import WorldView
 
-KINDS = ("people", "factions", "places", "things")
+KINDS = ("people", "factions", "places", "things", "companies")
 
 
 def _motive(w: WorldView, me: str) -> str | None:
@@ -74,6 +74,18 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
             rows.append({"id": me, "name": p["name"], "kind": p.get("location_type"),
                          "inside": ref(p.get("parent")) or ref(p.get("province")), "population": p.get("population"),
                          "held_by": ref(w.controller_of(me)), "people": people[me], "known_by": known[me]})
+    elif kind == "companies":
+        from simulation.strength import force, unit
+        for c in w.of_type("Company"):
+            me = c["@id"]
+            band = [x for x in w.of_type("Character") if x.get("company") == me]
+            road = c.get("on_road")
+            rows.append({"id": me, "name": c["name"], "kind": c.get("company_kind"), "faction": ref(c.get("faction")),
+                         "leader": ref(c.get("leader")), "troops": c.get("troops") or 0, "members": len(band),
+                         "where": ref(c.get("location")),
+                         "bound_for": ref(road["to"]) if road else None, "arrives": road["arrives"] if road else None,
+                         "strength": force([unit(w, x) for x in [c, *band]])["strength"] if c.get("troops") or band else 0,
+                         "known_by": known[me]})
     else:
         for t in w.of_type("Monster", "Item"):
             me = t["@id"]

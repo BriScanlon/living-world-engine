@@ -529,6 +529,14 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   out from there next time), the arbiter can send others elsewhere (`moves`: fleeing, going home, a prisoner taken),
   agents may choose to **travel**, and the party's members go where the party acted. The briefing lists **Who went
   where**. (`graph/presence.py`, `PresenceEdge`.)
+* **Companies** — armies, war bands, adventuring parties, caravans and spy rings: a faction, a leader, named members
+  and rank and file (*troops*, guards unless the company has a catalogue entry). Make one on the Codex's **Companies**
+  tab; its card says what it serves, who leads it and its battle **strength**. **March…** sends a company (its people
+  go with it) or a person to a place along the roads at its pace (armies slowest, spies mounted): it is **on the road**
+  from that day until it arrives, drawn on the globe part way along with the way ahead dashed in its faction's colour,
+  and turning it about on the road starts the new march from where it has got to. A company counts in battle where
+  it stands (and a faction musters all of its own), never while on the road. A march due to arrive later doesn't move
+  the branch's "now". (`graph/companies.py`, `Company`, `JourneyEdge`.)
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it
@@ -951,6 +959,7 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
+| POST | `/api/world/march` | send a company (with its people) or a person to a place: `{id, to, branch, day, pace (army\|foot\|horse)}` -> days, arrival, km |
 | POST | `/api/world/end` | end something from a day: `{id, how (died\|left\|vanished\|disbanded\|destroyed\|abandoned\|slain\|gone\|lost), note, record, branch, day}` |
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |
 | POST | `/api/world/goal` | a new goal with a clock, or a change to one (`goal`): `{owner, name, target, segments, progress, every, priority, description}`; `{goal, end: achieved\|failed\|abandoned}` ends it |

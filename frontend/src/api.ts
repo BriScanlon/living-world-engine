@@ -352,6 +352,9 @@ export interface AtlasState {
   places: GeoJSON.FeatureCollection;
   events: GeoJSON.FeatureCollection;
   rumors: GeoJSON.FeatureCollection;
+  /** companies where they are on the day (on the road: part way), and the roads of marches under way */
+  companies?: GeoJSON.FeatureCollection;
+  marches?: GeoJSON.FeatureCollection;
   changed_provinces: number;
   maps?: MapFootprint[];
   /** towns whose saved plan is drawn on the globe at true scale (GeoJSON, a `layer` on every feature) */
@@ -418,7 +421,7 @@ export interface WizardVersion {
 
 export type DesireKind = "WANTS" | "NEEDS" | "FEARS";
 
-export type CodexKind = "people" | "factions" | "places" | "things";
+export type CodexKind = "people" | "factions" | "places" | "things" | "companies";
 /** one row of the codex; which fields are set depends on the kind */
 export interface CodexRow {
   id: string; name: string; known_by?: number; major?: boolean; party?: boolean;
@@ -427,7 +430,11 @@ export interface CodexRow {
   color?: string | null; seat?: Ref | null; members?: number; holds?: number;
   inside?: Ref | null; population?: number | null; held_by?: Ref | null; people?: number;
   type?: "Monster" | "Item"; count?: number | null; rarity?: string | null; srd?: string | null;
+  leader?: Ref | null; troops?: number; bound_for?: Ref | null; arrives?: number | null; strength?: number;
 }
+/** the kinds of company (graph.schema.COMPANY_KINDS) */
+export const COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"] as const;
+export interface March { id: string; to: string; day: number; arrives: number; days: number; pace: string; km: number; journey: string | null }
 
 export interface PlaceDetail {
   id: string;
@@ -474,6 +481,10 @@ export interface PlaceDetail {
   endings?: string[];
   /** where a person, creature or thing has been, oldest first (``to`` null = there now); empty until it moves */
   whereabouts?: { id: string; name: string; from: number; to: number | null }[];
+  /** on a journey on the day: bound where, set out from where, arriving when */
+  on_road?: { to: Ref; from: Ref | null; set_out: number; arrives: number; pace: string | null } | null;
+  /** a company's battle strength (its people and rank and file) */
+  strength?: { strength: number; xp: number; units: string[] } | null;
   /** the DM's newest edit to it (Undo takes just that edit back) */
   last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;
@@ -658,6 +669,8 @@ export const api = {
       "/world/found", json(body)),
   spot: (lon: number, lat: number, branch: string, day: number | null) =>
     req<Spot>(`/atlas/spot?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  march: (body: { id: string; to: string; branch: string; day: number | null; pace?: string | null }) =>
+    req<March>("/world/march", json(body)),
   endDoc: (body: { id: string; how: string; note?: string | null; record?: boolean; branch: string; day: number | null }) =>
     req<{ ended: string[]; edges: number; moved: number; event: string | null; day: number; commit: string | null }>(
       "/world/end", json(body)),

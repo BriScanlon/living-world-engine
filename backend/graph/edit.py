@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from graph import builders as b
+from graph.schema import COMPANY_KINDS
 from graph.store import GraphStore
 from graph.world import WorldView
 
@@ -19,7 +20,9 @@ COMMON = {"name": TEXT, "description": TEXT, "aliases": LIST, "tags": LIST}
 EDITABLE: dict[str, dict[str, Any]] = {
     "Character": {**COMMON, "role": TEXT, "kind": TEXT, "species": TEXT, "char_class": TEXT, "background": TEXT,
                   "level": INT, "personality": TEXT, "is_major": BOOL, "location": ("Location",),
-                  "faction": ("Faction",), "srd_ref": CATALOGUE},
+                  "faction": ("Faction",), "srd_ref": CATALOGUE, "company": ("Company",)},
+    "Company": {**COMMON, "company_kind": TEXT, "faction": ("Faction",), "leader": ("Character",), "troops": INT,
+                "srd_ref": CATALOGUE, "location": ("Location",)},
     "Faction": {**COMMON, "resources": INT, "influence": INT, "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "parent": ("Location",),
@@ -96,11 +99,15 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     if motive:
         edges.append(first_motive(w, doc, motive, branch))
     joined = []
-    for m in members or []:  # people who join a new faction from its first day
-        person = w.get(m)
-        if doc_type != "Faction" or not person or person["@type"] != "Character":
-            raise ValueError(f"Only people can join a faction: {m} isn't someone in the world")
-        joined.append({**person, "faction": doc["@id"]})
+    field = {"Faction": "faction", "Company": "company"}.get(doc_type)
+    for m in members or []:  # people who join a new faction or company from its first day
+        person = w.saved(m) if w.get(m) else None
+        if not field or not person or person["@type"] != "Character":
+            raise ValueError(f"Only people can join a faction or company: {m} isn't someone in the world")
+        joined.append({**person, field: doc["@id"]})
+    if doc_type == "Company" and doc.get("leader") and doc["leader"] not in (members or []):
+        lead = w.saved(doc["leader"])
+        joined.append({**lead, "company": doc["@id"]})  # its leader is one of it
     edges += joined
     parent = w.get(doc.get("parent")) or w.get(doc.get("location"))
     where = f" in {parent['name']}" if parent else ""
@@ -153,7 +160,9 @@ def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any]
         knowers.append(holder)  # whoever holds a new town or castle knows of it
     if doc_type == "Faction" and locals_know and values.get("headquarters"):
         knowers = _locals(w, values["headquarters"])  # known round its seat
-    if doc_type in ("Character", "Monster", "Item") and locals_know:
+    if doc_type == "Company" and values.get("company_kind") and values["company_kind"] not in COMPANY_KINDS:
+        raise ValueError(f"A company is one of: {', '.join(COMPANY_KINDS)}")
+    if doc_type in ("Character", "Monster", "Item", "Company") and locals_know:
         # someone new is known where they are (its people and the factions based there or holding it) and by their
         # own faction: agents reason only over what they know, so otherwise no forecast would notice them
         knowers = _locals(w, values["location"]) if values.get("location") else []

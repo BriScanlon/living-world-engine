@@ -50,12 +50,21 @@ class WorldView:
 
     def _where_they_were(self) -> None:
         """On a past day, put people, creatures and things where they were then (a PresenceEdge covering the day):
-        their own ``location`` is where they are now. Everything reading ``location`` then follows the day."""
+        their own ``location`` is where they are now. Everything reading ``location`` then follows the day. Someone on
+        a journey that day is at no place: ``on_road`` says where along the road (graph.companies)."""
         for p in [d for d in self.docs.values() if d["@type"] == "PresenceEdge"]:
             who = self.docs.get(p.get("who"))
             if who and who.get("location") != p.get("place"):
                 self.stored.setdefault(who["@id"], who)
                 moved = {**who, "location": p["place"]}
+                self.docs[who["@id"]] = self.all[who["@id"]] = moved
+        for j in [d for d in self.docs.values() if d["@type"] == "JourneyEdge"]:
+            who = self.docs.get(j.get("who"))
+            if who:
+                from graph.companies import on_road
+                self.stored.setdefault(who["@id"], who)
+                moved = {k: v for k, v in who.items() if k != "location"}
+                moved["on_road"] = on_road(j, self.day)
                 self.docs[who["@id"]] = self.all[who["@id"]] = moved
 
     def saved(self, doc_id: str) -> dict[str, Any] | None:
@@ -86,8 +95,9 @@ class WorldView:
         return d.get("name", doc_id) if d else doc_id
 
     def max_day(self) -> int:
+        # a journey's end is when it is due to arrive, not something that has happened: it doesn't move "now"
         days = [d.get("in_world_start") or 0 for d in self.all.values()] + \
-               [d.get("in_world_end") or 0 for d in self.all.values()]
+               [d.get("in_world_end") or 0 for d in self.all.values() if d["@type"] != "JourneyEdge"]
         return max(days or [0])
 
     @property

@@ -184,6 +184,8 @@ def _coords(w: WorldView, doc_id: str | None, depth: int = 0) -> tuple[float, fl
         return None
     if d.get("lon") is not None and d.get("lat") is not None:
         return d["lon"], d["lat"]
+    if d.get("on_road"):  # on a journey that day (graph.companies)
+        return d["on_road"]["lon"], d["on_road"]["lat"]
     for k in ("location", "parent", "headquarters", "province"):
         c = _coords(w, d.get(k), depth + 1)
         if c:
@@ -327,6 +329,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                            "properties": {"id": r["@id"], "dialogue": r.get("dialogue"),
                                           "accuracy": None if pv else r.get("accuracy"),
                                           "speaker": r.get("speaker"), "day": r.get("in_world_start")}})
+    companies, marches = _companies(w, factions, pv)
     fc = lambda feats: {"type": "FeatureCollection", "features": feats}  # noqa: E731
     return {
         "atlas": {"slug": a["uid"], "name": a["name"], "bbox": json.loads(a["bbox"]),
@@ -342,6 +345,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                             for fid, f in factions.items()), key=lambda f: (-f["provinces"], f["name"])),
         "provinces": provinces,
         "places": fc(places), "events": fc(events), "rumors": fc(rumors),
+        "companies": fc(companies), "marches": fc(marches),
         "changed_provinces": sum(p["changed"] for p in provinces.values()),
         "maps": [m for m in _footprints(w) if not pv or pv.places.get(m["place"]) == party.VISITED],
         "towns": _town_plans(w, a["uid"], pv),
@@ -433,6 +437,31 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     }}
 
 
+def _companies(w: WorldView, factions: dict[str, Any], pv) -> tuple[list[dict], list[dict]]:
+    """Companies where they are on the day (on the road: how far along it), and the roads of marches under way:
+    ``ahead`` still to go, ``behind`` come. The party sees only those it knows of."""
+    points, lines = [], []
+    for c in w.of_type("Company"):
+        if pv and c["@id"] not in pv.known:
+            continue
+        xy = _coords(w, c["@id"])
+        if not xy:
+            continue
+        road, fac = c.get("on_road"), c.get("faction")
+        colour = (factions.get(fac) or {}).get("color") or (_colour(fac) if fac else "#c8a46a")
+        props = {"id": c["@id"], "name": c["name"], "kind": c.get("company_kind") or "company",
+                 "troops": c.get("troops") or 0, "faction": w.name(fac) if fac else None, "color": colour,
+                 "marching": bool(road), "to": w.name(road["to"]) if road else None,
+                 "arrives": road["arrives"] if road else None}
+        points.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": list(xy)}, "properties": props})
+        if road:
+            for part in ("ahead", "behind"):
+                if len(road[part]) > 1:
+                    lines.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": road[part]},
+                                  "properties": {"id": c["@id"], "part": part, "color": colour}})
+    return points, lines
+
+
 def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
     """For the DM's detail card on anything, not only places: the doc's editable fields as they are, and who and what
     it is tied to (a character's place, realm, ties and goals; a realm's seat, lands and members; an event's people)."""
@@ -458,7 +487,23 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
             add("Member", c["@id"], c.get("role"))
     if d["@type"] in ("Monster", "Item", "Event"):
         add("At", d.get("location"))
-    if d["@type"] in ("Character", "Monster", "Item"):
+    if d["@type"] == "Character":
+        add("With", d.get("company"))
+    if d["@type"] == "Company":
+        add("Serves", d.get("faction"))
+        add("Led by", d.get("leader"))
+        add("At", d.get("location"))
+        for c in w.of_type("Character"):
+            if c.get("company") == me and c["@id"] != d.get("leader"):
+                add("Member", c["@id"], c.get("role"))
+        from simulation.strength import force, unit
+        band = [d, *[c for c in w.of_type("Character") if c.get("company") == me]]
+        out["strength"] = force([unit(w, x) for x in band])
+    if d.get("on_road"):
+        r = d["on_road"]
+        out["on_road"] = {"to": ref(r["to"]), "from": ref(r["from"]), "set_out": r["set_out"], "arrives": r["arrives"],
+                          "pace": r["pace"]}
+    if d["@type"] in ("Character", "Monster", "Item", "Company"):
         from graph.presence import whereabouts
         been = whereabouts(w, me)
         out["whereabouts"] = been if len(been) > 1 else []  # where it has been, oldest first; only once it has moved

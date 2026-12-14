@@ -24,6 +24,7 @@ ENDINGS: dict[str, dict[str, str]] = {
     "Faction": {"disbanded": "disbanded", "destroyed": "was destroyed"},
     "Location": {"destroyed": "was destroyed", "abandoned": "was abandoned"},
     "Monster": {"slain": "was slain", "gone": "moved on"},
+    "Company": {"disbanded": "disbanded", "destroyed": "was destroyed"},
     "Item": {"destroyed": "was destroyed", "lost": "was lost"},
 }
 
@@ -61,7 +62,10 @@ def end_doc(store: GraphStore, doc_id: str, how: str, branch: str = "main", day:
         ended |= set(_inside(w, doc_id))  # its districts and buildings go with it
     out: dict[str, dict[str, Any]] = {}
     for i in ended:
-        out[i] = b.end(w.get(i), day)
+        out[i] = b.end(w.saved(i), day)  # as stored, not as a past day shows it
+    for j in w.of_type("JourneyEdge"):  # a march under way stops with it
+        if j.get("who") in ended:
+            out[j["@id"]] = b.end(j, day)
     for e in w.edges():
         ends_it = (
             (e["@type"] == "RelationshipEdge" and (e["from_id"] in ended or e["to_id"] in ended))
@@ -78,10 +82,15 @@ def end_doc(store: GraphStore, doc_id: str, how: str, branch: str = "main", day:
     if d["@type"] == "Faction":
         for c in w.members_of(doc_id):
             out[c["@id"]] = {k: v for k, v in w.saved(c["@id"]).items() if k != "faction"}
+    if d["@type"] == "Company":  # its people go their own ways; a march under way stops
+        for c in w.of_type("Character"):
+            if c.get("company") == doc_id:
+                out[c["@id"]] = {k: v for k, v in w.saved(c["@id"]).items() if k != "company"}
+
     if d["@type"] == "Location":
         to = d.get("parent")
         from graph.presence import move
-        for x in w.of_type("Character", "Monster", "Item"):
+        for x in w.of_type("Character", "Monster", "Item", "Company"):
             if x.get("location") in ended and x["@id"] not in out:
                 moved += 1  # out to the place around it, from today (their stay here becomes history)
                 for m in move(w, x["@id"], to, note=f"{d['name']} was {how}"):

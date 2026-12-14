@@ -27,11 +27,12 @@ from typing import Any
 # ---------------------------------------------------------------------------
 # Vocabulary
 # ---------------------------------------------------------------------------
-NODE_TYPES = ["Character", "Faction", "Location", "Province", "Item", "Monster", "Event", "Rumor", "Goal"]
+NODE_TYPES = ["Character", "Faction", "Location", "Province", "Item", "Monster", "Event", "Rumor", "Goal", "Company"]
+COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"]
 AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
 # where someone or something was, between two days (graph.presence); not an agent-to-agent tie, so not in EDGE_TYPES
-HISTORY_TYPES = ["PresenceEdge"]
+HISTORY_TYPES = ["PresenceEdge", "JourneyEdge"]
 META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry"]
 
 DESIRE_KINDS = ["WANTS", "NEEDS", "FEARS"]
@@ -104,6 +105,21 @@ SCHEMA: list[dict[str, Any]] = [
         "background": _opt("xsd:string"),
         "level": _opt("xsd:integer"),
         "srd_ref": _opt("xsd:string"),
+        "company": _opt("Company"),  # the band they travel with (graph.companies)
+    },
+    {
+        "@type": "Class",
+        "@id": "Company",
+        "@inherits": ["Entity"],
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "A body that moves together: an army, war band, adventuring party, caravan or spy "
+                                       "ring. Its marches are JourneyEdges; its location is where it is (or is bound)."},
+        "company_kind": _opt("xsd:string"),  # army | warband | adventurers | caravan | spies
+        "faction": _opt("Faction"),
+        "leader": _opt("Character"),
+        "troops": _opt("xsd:integer"),  # rank and file, besides named members
+        "srd_ref": _opt("xsd:string"),  # what the rank and file are (an SRD/homebrew stat block); default a guard
+        "location": _opt("Location"),
     },
     {
         "@type": "Class",
@@ -238,6 +254,20 @@ SCHEMA: list[dict[str, Any]] = [
     },
     {
         "@type": "Class",
+        "@id": "JourneyEdge",
+        "@inherits": ["TemporalEdge"],
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "A journey under way from in_world_start until arrival (in_world_end): the road "
+                                       "taken (route: JSON [[lon, lat], ...]) at a pace (army, horse, foot)."},
+        "who": "Entity",
+        "from_place": _opt("Location"),
+        "to_place": "Location",
+        "pace": "xsd:string",
+        "route": "xsd:string",
+        "km": _opt("xsd:double"),
+    },
+    {
+        "@type": "Class",
         "@id": "PresenceEdge",
         "@inherits": ["TemporalEdge"],
         "@key": _LEX_UID,
@@ -350,7 +380,7 @@ SCHEMA: list[dict[str, Any]] = [
 INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
-    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "width_px", "height_px",
+    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "width_px", "height_px",
     "margin_px",
 }
 # Set-valued fields that TerminusDB omits when empty.
