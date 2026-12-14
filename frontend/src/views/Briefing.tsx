@@ -487,6 +487,36 @@ function Shifts({ data }: { data: BriefingT }) {
         </Card>
       )}
 
+      {(!!s.prosperity?.some((p) => p.band_before !== p.band_after) || !!s.trade?.length) && (
+        <Card title="Trade & fortunes" subtitle="Towns that changed fortunes, and caravans that traded or were plundered.">
+          <ul className="space-y-1.5 text-sm">
+            {(s.prosperity ?? []).filter((p) => p.band_before !== p.band_after).map((p) => (
+              <li key={p.id} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-ink-100">{p.name}</span>
+                <span className="text-ink-400">{p.band_before} → </span>
+                <span className={p.after < p.before ? "text-rose-300" : "text-emerald-300"}>{p.band_after}</span>
+                <span className="font-mono text-xs text-ink-400">({p.before} → {p.after})</span>
+              </li>
+            ))}
+            {(s.trade ?? []).map((t, i) => (
+              <li key={`${t.caravan.id}-${i}`} className="flex flex-wrap items-baseline gap-x-2">
+                {t.day != null && <span className="font-mono text-xs text-ink-400">d{t.set_out}–{t.day}</span>}
+                <span className="text-ink-100">{t.caravan.name}</span>
+                <span className="text-ink-400">{t.from?.name ?? "?"} → {t.to.name}</span>
+                {t.plundered
+                  ? <span className="text-rose-300">plundered{t.event ? ` (${t.event})` : ""}, ~{t.gp} gp lost</span>
+                  : <span className="text-emerald-300">~{t.gp} gp</span>}
+              </li>
+            ))}
+          </ul>
+          {!!s.prosperity?.length && (
+            <p className="mt-2 text-xs text-ink-400">
+              {s.prosperity.filter((p) => p.band_before === p.band_after).length} more places' fortunes moved within their band.
+            </p>
+          )}
+        </Card>
+      )}
+
       <Card title="What each agent learned" subtitle="New KNOWS / BELIEVES edges — this gates what they can act on next session." className="xl:col-span-2">
         <div className="grid gap-3 md:grid-cols-2">
           {s.knowledge.map((k) => (

@@ -29,7 +29,7 @@ from graph import builders as b
 from graph.store import GraphStore, get_store, to_branch_id
 from graph.world import WorldView
 from llm import mock
-from simulation import prompts, quests, spies, warfare
+from simulation import economy, prompts, quests, spies, warfare
 from simulation.models import (
     AgentIntent,
     AgentIntentLLM,
@@ -519,11 +519,12 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
                         "visibility": d.visibility, "caused_by": None, "actors": d.actor_ids, "targets": d.target_ids})
         return crep
 
+    economy.set_out(m, trav, lo, hosts)  # caravans leave for the other end of their trade
     quests.adventure(m, trav, world, lo, hi, state["seed"], r, clash, hosts)  # adventuring parties go after lairs
     warfare.intercepts(m, trav, world, lo, hi, clash, hosts)
     spies.report(m, trav, world, lo, hi, reports, hosts)  # what spy rings saw of the round's events
     spies.hunt(m, trav, world, lo, hi, reports, state["seed"], r, clash, hosts)
-    warfare.upkeep(m, world, hi, hosts)
+    economy.step(m, trav, world, lo, hi, state["seed"], r, reports, clash, hosts)  # trade, fortunes, taxes, upkeep
     c.store.upsert(m.docs(), state["branch"],
                    f"[forecast] world_arbiter round {r + 1} (days {lo}–{hi}): {len(intents)} intents → {len(reports)} events")
     return {"event_reports": reports, "round_event_ids": [x["event"] for x in reports],

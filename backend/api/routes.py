@@ -393,6 +393,53 @@ class FoundBody(BaseModel):
     day: int | None = None
 
 
+class ShopBody(BaseModel):
+    place: str
+    kind: str
+    index: int = 0
+    locals_know: bool = True
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.get("/world/shops")
+def world_shops(place: str, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """A settlement's shops, generated (atlas.shops): how many of each kind, the first few with keeper and stock."""
+    from atlas.shops import for_place
+    try:
+        return for_place(_store(), place, branch, day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/world/shops")
+def world_shop_real(body: ShopBody) -> dict[str, Any]:
+    """Make one shop of the sheet real: a shop in the town, its keeper, workers and stock (one save)."""
+    from atlas.shops import real
+    try:
+        return real(_store(), body.place, body.kind, body.index, body.branch, body.day, body.locals_know)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+class SellBody(BaseModel):
+    place: str
+    gp: int = Field(gt=0)
+    what: str = ""
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/sell")
+def world_sell(body: SellBody) -> dict[str, Any]:
+    """The party sells loot in a settlement (simulation.economy.sell): refused past what the town can pay."""
+    from simulation.economy import sell
+    try:
+        return sell(_store(), body.place, body.gp, body.what, body.branch, body.day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @router.post("/world/found")
 def world_found(body: FoundBody) -> dict[str, Any]:
     """Found a town, village or castle with all its details (the Atlas's wizard): one save."""

@@ -120,6 +120,7 @@ SCHEMA: list[dict[str, Any]] = [
         "troops": _opt("xsd:integer"),  # rank and file, besides named members
         "srd_ref": _opt("xsd:string"),  # what the rank and file are (an SRD/homebrew stat block); default a guard
         "location": _opt("Location"),
+        "trade_with": _opt("Location"),  # a caravan's other end (the first is its faction's seat): simulation.economy
     },
     {
         "@type": "Class",
@@ -145,6 +146,7 @@ SCHEMA: list[dict[str, Any]] = [
         "lat": _opt("xsd:double"),
         "province": _opt("Province"),
         "population": _opt("xsd:integer"),
+        "prosperity": _opt("xsd:integer"),  # 0-100, missing = economy.BASELINE (simulation.economy)
         # where the DM pinned it on its town's saved plan: "<plan tag>:<x>,<y>" (fractions; atlas.service.plan_key)
         "plan_pin": _opt("xsd:string"),
     },
@@ -158,7 +160,8 @@ SCHEMA: list[dict[str, Any]] = [
         "lon": _opt("xsd:double"),
         "lat": _opt("xsd:double"),
         "area_cells": _opt("xsd:integer"),
-        "population": _opt("xsd:integer"),
+        "population": _opt("xsd:integer"),  # its countryside (towns count their own)
+        "prosperity": _opt("xsd:integer"),
         "atlas": _opt("xsd:string"),
     },
     {
@@ -380,7 +383,7 @@ SCHEMA: list[dict[str, Any]] = [
 INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
-    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "width_px", "height_px",
+    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "width_px", "height_px",
     "margin_px",
 }
 # Set-valued fields that TerminusDB omits when empty.
@@ -389,7 +392,7 @@ SET_FIELDS = {"aliases", "tags", "actors", "targets"}
 LINK_FIELDS = {
     "location", "faction", "headquarters", "parent", "owner", "target", "caused_by",
     "about_event", "from_id", "to_id", "target_id", "agent_id", "fact_or_event_id",
-    "source_event", "ended_by_event", "canonical", "actors", "targets", "province", "place",
+    "source_event", "ended_by_event", "canonical", "actors", "targets", "province", "place", "trade_with",
 }
 # Provenance links that can be dropped when cherry-picking if their target is absent.
 SOFT_LINK_FIELDS = {"caused_by", "source_event", "ended_by_event", "about_event"}

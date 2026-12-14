@@ -125,7 +125,7 @@ class Forces:
         fac = self._faction(agent_id)
         people = [c for c in self.w.members_of(fac) if c.get("kind") not in ("deity", "pc")] if fac else []
         companies = [c for c in self.w.of_type("Company") if fac and c.get("faction") == fac and c.get("troops")
-                     and c.get("location") and c.get("company_kind") != "spies"]  # on the road: nowhere to fight
+                     and c.get("location") and c.get("company_kind") not in ("spies", "caravan")]  # on the road: nowhere to fight
         if me["@type"] == "Character":
             here = self.settlement(where or me.get("location"))
             out = [me] + [c for c in people if c["@id"] != agent_id and here and self.settlement(c.get("location")) == here]

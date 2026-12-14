@@ -142,7 +142,7 @@ def test_upkeep_desertion_recruits_and_sightings(world):
     vane = dict(w2.saved(VANE))
     m.put({**vane, "resources": 0})
     hosts = []
-    warfare.upkeep(m, w2, day + 7, hosts)
+    warfare.upkeep(m, w2, day, day + 7, hosts)
     assert any(h["kind"] == "desertion" and m.cur(h["who"])["faction"] == VANE for h in hosts)
     guild = [h for h in hosts if h["kind"] == "upkeep" and h["faction"] == GUILD][0]
     assert guild["cost"] >= 1 and m.cur(GUILD)["resources"] == guild["left"]
