@@ -1,0 +1,286 @@
+// The codex: the world's people, factions, places and creatures/things as lists, without the map. Sort, filter, see
+// who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { api, Branch, CodexKind, CodexRow, NamedDoc } from "../api";
+import { CodexTab, navigate } from "../route";
+import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { confirmWrite, RefPicker, setConfirmWrite } from "./cardParts";
+import { AtKind, NewAtPlace } from "./NewAtPlace";
+import { askNewFaction } from "./NewFaction";
+
+const TABS: { tab: CodexTab; label: string }[] = [
+  { tab: "people", label: "People" }, { tab: "factions", label: "Factions" },
+  { tab: "places", label: "Places" }, { tab: "things", label: "Creatures & things" },
+];
+type Ref = { id: string; name: string } | null;
+type Col = { key: string; label: string; get: (r: CodexRow) => string | number | null; show?: (r: CodexRow) => React.ReactNode;
+  wide?: boolean; num?: boolean };
+
+const refName = (r: unknown) => (r as Ref)?.name ?? null;
+const COLS: Record<CodexKind, Col[]> = {
+  people: [
+    { key: "role", label: "Role", get: (r) => r.role ?? null },
+    { key: "where", label: "Where", get: (r) => refName(r.where) },
+    { key: "faction", label: "Faction", get: (r) => refName(r.faction) },
+    { key: "motive", label: "Drives them", get: (r) => r.motive ?? null, wide: true },
+    { key: "goals", label: "Goals", get: (r) => r.goals ?? 0, num: true },
+    { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
+  ],
+  factions: [
+    { key: "seat", label: "Seat", get: (r) => refName(r.seat) },
+    { key: "members", label: "Members", get: (r) => r.members ?? 0, num: true },
+    { key: "holds", label: "Holds", get: (r) => r.holds ?? 0, num: true },
+    { key: "motive", label: "Drives them", get: (r) => r.motive ?? null, wide: true },
+    { key: "goals", label: "Goals", get: (r) => r.goals ?? 0, num: true },
+    { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
+  ],
+  places: [
+    { key: "kind", label: "Kind", get: (r) => r.kind ?? null },
+    { key: "inside", label: "In", get: (r) => refName(r.inside) },
+    { key: "held_by", label: "Held by", get: (r) => refName(r.held_by) },
+    { key: "population", label: "People", get: (r) => r.population ?? null, num: true },
+    { key: "people", label: "Named", get: (r) => r.people ?? 0, num: true },
+    { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
+  ],
+  things: [
+    { key: "type", label: "", get: (r) => (r.type === "Monster" ? "creature" : "thing") },
+    { key: "kind", label: "Kind", get: (r) => r.kind ?? null },
+    { key: "count", label: "How many", get: (r) => r.count ?? null, num: true },
+    { key: "where", label: "Where", get: (r) => refName(r.where) },
+    { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
+  ],
+};
+/** what a filter box offers per tab: a column whose values you pick from */
+const FILTERS: Record<CodexKind, string[]> = { people: ["faction", "where"], factions: [], places: ["kind", "inside"], things: ["type", "where"] };
+
+function needs(kind: CodexKind, r: CodexRow): string | null {
+  if (kind === "people" || kind === "factions") {
+    if (r.party) return null;
+    if (!r.known_by) return "Nobody knows of them";
+    if (!r.motives && !r.goals) return "Nothing drives them";
+  }
+  return null;
+}
+
+export default function Codex({ tab, branches }: { tab: CodexTab; branches: Branch[] }) {
+  const [branch, setBranch] = useState("main");
+  const [rows, setRows] = useState<CodexRow[] | null>(null);
+  const [day, setDay] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [attention, setAttention] = useState(false);
+  const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: "name", down: false });
+  const [making, setMaking] = useState(false);
+  useEffect(() => setConfirmWrite(() => true), []);  // the codex writes on the latest day, whatever the atlas showed
+  const load = useCallback(() => {
+    setErr(null);
+    api.codex(tab, branch).then((r) => { setRows(r.rows); setDay(r.day); }).catch((e) => setErr((e as Error).message));
+  }, [tab, branch]);
+  useEffect(() => { setRows(null); setFilters({}); load(); }, [load]);
+  const cols = COLS[tab];
+  const shown = useMemo(() => {
+    if (!rows) return [];
+    const needle = q.trim().toLowerCase();
+    const col = (k: string) => (k === "name" ? (r: CodexRow) => r.name : cols.find((c) => c.key === k)?.get ?? (() => null));
+    const out = rows.filter((r) => (!needle || [r.name, ...cols.map((c) => c.get(r))].some((v) => String(v ?? "").toLowerCase().includes(needle)))
+      && Object.entries(filters).every(([k, v]) => !v || String(col(k)(r) ?? "—") === v)
+      && (!attention || needs(tab, r)));
+    const get = col(sort.key);
+    return out.sort((a, b) => {
+      const x = get(a), y = get(b);
+      const c = x === null ? 1 : y === null ? -1 : typeof x === "number" && typeof y === "number" ? x - y
+        : String(x).localeCompare(String(y), undefined, { sensitivity: "base" });
+      return sort.down ? -c : c;
+    });
+  }, [rows, q, filters, attention, sort, cols, tab]);
+  const options = (k: string) => {
+    const get = cols.find((c) => c.key === k)!.get;
+    return [...new Set((rows ?? []).map((r) => String(get(r) ?? "—")))].sort();
+  };
+  const flagged = (rows ?? []).filter((r) => needs(tab, r)).length;
+  const open = (id: string) => navigate({ page: "world", place: id, forecast: branch !== "main" ? branch : undefined });
+  const make = async () => {
+    if (tab === "factions") {
+      const f = await askNewFaction("", branch, null);
+      if (f) load();
+      return;
+    }
+    setMaking(true);
+  };
+  const th = "px-2 py-1.5 text-left text-[11px] font-medium uppercase tracking-wide text-ink-400";
+  const sortBy = (key: string) => setSort((s) => ({ key, down: s.key === key ? !s.down : false }));
+  return (
+    <div className="space-y-4">
+      <nav aria-label="Codex" className="flex flex-wrap items-end gap-1 border-b border-ink-800">
+        {TABS.map((t) => (
+          <button key={t.tab} type="button" onClick={() => navigate({ page: "codex", tab: t.tab })}
+            aria-current={tab === t.tab ? "page" : undefined}
+            className={cx("border-b-2 px-3 py-2 text-sm transition",
+              tab === t.tab ? "border-ember-400 text-ember-300" : "border-transparent text-ink-400 hover:text-ink-200")}>
+            {t.label}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-2 pb-1.5">
+          {branches.some((b) => b.is_forecast) && (
+            <select className={cx(inputCls, "!w-auto py-1 text-xs")} value={branch} onChange={(e) => setBranch(e.target.value)}
+              title="Canon, or a forecast's version of the world">
+              {branches.map((b) => <option key={b.id} value={b.name}>{b.name === "main" ? "Canon" : b.name}</option>)}
+            </select>
+          )}
+          <Button variant="primary" className="py-1" onClick={make}>＋ New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : "creature or thing"}</Button>
+        </div>
+      </nav>
+      <Card>
+        <div className="flex flex-wrap items-center gap-2">
+          <input className={cx(inputCls, "!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
+          {FILTERS[tab].map((k) => (
+            <select key={k} className={cx(inputCls, "!w-auto")} value={filters[k] ?? ""}
+              onChange={(e) => setFilters((f) => ({ ...f, [k]: e.target.value }))}>
+              <option value="">{cols.find((c) => c.key === k)?.label || "Kind"}: all</option>
+              {options(k).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ))}
+          {(tab === "people" || tab === "factions") && (
+            <label className="flex items-center gap-1.5 text-sm text-ink-300" title="Nobody knows of them (forecasts can't use them), or nothing drives them">
+              <input type="checkbox" className="accent-amber-500" checked={attention} onChange={(e) => setAttention(e.target.checked)} />
+              Needs attention{flagged ? ` (${flagged})` : ""}
+            </label>
+          )}
+          <span className="ml-auto text-xs text-ink-400">{rows ? `${shown.length} of ${rows.length}` : ""}{day !== null ? ` · day ${day}` : ""}</span>
+        </div>
+        <ErrorBox error={err} />
+        {!rows && !err && <div className="mt-4 flex items-center gap-2 text-sm text-ink-400"><Spinner /> Reading the world…</div>}
+        {rows && (
+          <div className="scroll-thin mt-3 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="border-b border-ink-800">
+                <tr>
+                  <th className={th}><button type="button" onClick={() => sortBy("name")}>Name{sort.key === "name" ? (sort.down ? " ▾" : " ▴") : ""}</button></th>
+                  {cols.map((c) => (
+                    <th key={c.key} className={cx(th, c.num && "text-right")}>
+                      <button type="button" onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.down ? " ▾" : " ▴") : ""}</button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => {
+                  const flag = needs(tab, r);
+                  return (
+                    <tr key={r.id} onClick={() => open(r.id)} className="cursor-pointer border-b border-ink-900 hover:bg-ink-800/60">
+                      <td className="px-2 py-1.5">
+                        <span className="flex items-center gap-1.5">
+                          {tab === "factions" && <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: r.color ?? "#555" }} />}
+                          <span className="text-ember-300">{r.name}</span>
+                          {r.major && <Badge tone="slate">major</Badge>}
+                          {r.party && <Badge tone="ember">party</Badge>}
+                          {flag && <Badge tone="violet" title={flag}>{flag === "Nobody knows of them" ? "unknown" : "idle"}</Badge>}
+                        </span>
+                      </td>
+                      {cols.map((c) => {
+                        const v = c.get(r);
+                        return <td key={c.key} className={cx("px-2 py-1.5 text-ink-300", c.num && "text-right font-mono text-xs", c.wide && "max-w-[22rem] truncate")}
+                          title={c.wide && v ? String(v) : undefined}>{v ?? <span className="text-ink-600">—</span>}</td>;
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && <p className="py-6 text-center text-sm text-ink-400">Nothing matches.</p>}
+          </div>
+        )}
+      </Card>
+      {making && <MakeAt tab={tab} branch={branch} onClose={() => setMaking(false)} onDone={() => { setMaking(false); load(); }} />}
+    </div>
+  );
+}
+
+/** A new person, place, creature or thing from the codex: first where (or inside what), then the usual form. */
+function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: string; onClose: () => void; onDone: () => void }) {
+  const [places, setPlaces] = useState<NamedDoc[]>([]);
+  const [at, setAt] = useState("");
+  const [kind, setKind] = useState<AtKind>(tab === "things" ? "Monster" : "Character");
+  useEffect(() => { api.names(["Location"], branch, null).then(setPlaces).catch(() => undefined); }, [branch]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  const place = places.find((p) => p.id === at);
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={onClose}>
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl"
+        onMouseDown={(e) => e.stopPropagation()} role="dialog">
+        <h2 className="mb-2 font-display text-lg text-ink-100">
+          {tab === "people" ? "A new person" : tab === "places" ? "A new place" : "A new creature or thing"}
+        </h2>
+        {tab === "things" && (
+          <div className="mb-2 inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700">
+            {(["Monster", "Item"] as const).map((k) => (
+              <button key={k} type="button" onClick={() => setKind(k)}
+                className={cx("rounded-md px-2.5 py-1 text-xs font-medium", kind === k ? "bg-amber-500 text-ink-950" : "text-ink-300")}>
+                {k === "Monster" ? "Creature" : "Thing"}</button>
+            ))}
+          </div>
+        )}
+        <Field label={tab === "places" ? "Inside" : "Where"} hint={tab === "places"
+          ? "A district, building or spot inside a town or place. For somewhere with its own spot, right-click the map."
+          : "The place they are"}>
+          <RefPicker value={at} choices={places} onChange={setAt} placeholder="Pick a place" />
+        </Field>
+        {place && tab !== "places" && (
+          <NewAtPlace key={`${place.id}-${kind}`} kind={kind} place={place} name="" srd={null} branch={branch} day={null}
+            onBack={onClose} onDone={onDone} />
+        )}
+        {place && tab === "places" && <NewInside parent={place} branch={branch} onDone={onDone} onCancel={onClose} />}
+        {!place && <div className="mt-3"><Button variant="ghost" onClick={onClose}>Cancel</Button></div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const INSIDE_KINDS = ["district", "tavern", "inn", "temple", "shrine", "shop", "smithy", "market", "guildhall", "manor",
+  "barracks", "docks", "warehouse", "hideout", "landmark", "building"];
+
+function NewInside({ parent, branch, onDone, onCancel }: { parent: NamedDoc; branch: string; onDone: () => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("tavern");
+  const [description, setDescription] = useState("");
+  const [known, setKnown] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.addDoc({ type: "Location", fields: { name: name.trim(), location_type: kind, parent: parent.id,
+        ...(description.trim() ? { description: description.trim() } : {}) }, branch, day: null, locals_know: known });
+      onDone();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="mt-2 space-y-2">
+      <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+      <Field label="Kind">
+        <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value)}>
+          {INSIDE_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+      </Field>
+      <Field label="Description"><textarea className={cx(inputCls, "min-h-[3rem]")} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <label className="flex items-center gap-2 text-xs text-ink-300">
+        <input type="checkbox" className="accent-amber-500" checked={known} onChange={(e) => setKnown(e.target.checked)} />
+        The people and factions of {parent.name} know of it
+      </label>
+      <ErrorBox error={err} />
+      <div className="flex items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={busy || !name.trim()}>Add</Button>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+        {busy && <Spinner />}
+      </div>
+    </div>
+  );
+}

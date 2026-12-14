@@ -504,6 +504,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
   need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
   know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
+* **Codex** — the header's **Codex** lists the world without the map: **People** (role, where, faction, what drives
+  them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
+  population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs
+  attention* for people and factions nobody knows of (forecasts can't use them) or that nothing drives; click a row to
+  open it on the map. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
+  (`GET /api/world/codex?kind=people|factions|places|things&branch=&day=`).
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it
@@ -924,6 +930,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
+| GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
 | POST | `/api/world/end` | end something from a day: `{id, how (died\|left\|vanished\|disbanded\|destroyed\|abandoned\|slain\|gone\|lost), note, record, branch, day}` |
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |
 | POST | `/api/world/goal` | a new goal with a clock, or a change to one (`goal`): `{owner, name, target, segments, progress, every, priority, description}`; `{goal, end: achieved\|failed\|abandoned}` ends it |

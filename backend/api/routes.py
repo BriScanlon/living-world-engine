@@ -315,6 +315,19 @@ def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[
                   key=lambda d: d["name"].lower())
 
 
+@router.get("/world/codex")
+def world_codex(kind: str = "people", branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """Everything of a kind (people, factions, places, things) as rows for the codex: where, whose, what drives them,
+    who knows of them. DM view."""
+    from graph.codex import codex
+    docs = _store().all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    try:
+        return {"day": w.day, "rows": codex(w, kind)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @router.get("/atlas/search")
 def atlas_search(q: str, branch: str = MAIN, day: int | None = None, limit: int = 12) -> list[dict[str, Any]]:
     """Places, provinces, realms and people whose name (or another name) matches ``q``, best first, with where they
