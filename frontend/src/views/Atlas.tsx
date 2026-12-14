@@ -107,22 +107,32 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
 
 /** Fortunes (simulation.economy bands) on the map and in the key. */
 export const FORTUNE_COLORS: Record<string, string> = { thriving: "#34d399", steady: "#e6c07b", poor: "#f97316", ruined: "#b91c1c" };
-const gpText = (gp: number) => `${Math.abs(gp) >= 1000 ? `${(gp / 1000).toFixed(gp >= 10000 ? 0 : 1)}k` : Math.round(gp)} gp`;
+const gpText = (gp: number) => {
+  const a = Math.abs(gp);
+  return `${a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M` : a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : Math.round(a)} gp`;
+};
 
 /** A faction's money on its card: what's in the treasury, what comes in and goes out a day, how long it lasts. */
 function PurseLine({ purse }: { purse: import("../api").Purse }) {
   const net = purse.net_gp_day;
+  const BURDEN: Record<string, string> = { light: "light taxes", heavy: "heavy taxes", war: "war-footing taxes" };
   return (
     <div className="mt-1 rounded-lg bg-ink-900/70 px-2.5 py-1.5 text-xs text-ink-300 ring-1 ring-ink-800"
-      title="Taxes from the places it holds, less its troops' wages (0.2 gp a trooper a day). Caravans' takings come by the trip.">
+      title="Taxes from the places it holds (by their people, fortunes and its tax burden) and other income, less its troops' wages. Caravans' takings come by the trip.">
       <span className="text-ink-400">Treasury</span> <span className="font-mono text-ink-100">{gpText(purse.treasury_gp)}</span>
-      {" · "}<span className="text-ink-400">a day</span>{" "}
-      <span className="font-mono text-emerald-300">+{gpText(purse.income_gp_day)}</span> taxes ({purse.taxed_places} place{purse.taxed_places === 1 ? "" : "s"})
-      {purse.wages_gp_day > 0 && <>, <span className="font-mono text-rose-300">−{gpText(purse.wages_gp_day)}</span> wages ({purse.troops} troops)</>}
-      {" = "}<span className={cx("font-mono", net < 0 ? "text-rose-300" : "text-emerald-300")}>{net < 0 ? "−" : "+"}{gpText(net)}</span>
-      {purse.caravans > 0 && <>, {purse.caravans} caravan{purse.caravans === 1 ? "" : "s"} trading</>}
+      {!purse.set && <span className="text-ink-500" title="No treasury set: worked out from its resources"> (estimated)</span>}
+      <span className="text-ink-500"> · means {purse.means}</span>
+      {BURDEN[purse.burden] && <span className={purse.burden === "light" ? "text-emerald-300" : "text-amber-300"}> · {BURDEN[purse.burden]}</span>}
+      <div className="mt-0.5">
+        <span className="text-ink-400">A day:</span>{" "}
+        <span className="font-mono text-emerald-300">+{gpText(purse.taxes_gp_day)}</span> taxes ({purse.taxed_places} place{purse.taxed_places === 1 ? "" : "s"})
+        {purse.other_gp_day > 0 && <>, <span className="font-mono text-emerald-300">+{gpText(purse.other_gp_day)}</span> other</>}
+        {purse.wages_gp_day > 0 && <>, <span className="font-mono text-rose-300">−{gpText(purse.wages_gp_day)}</span> wages ({purse.troops.toLocaleString()} troops)</>}
+        {" = "}<span className={cx("font-mono", net < 0 ? "text-rose-300" : "text-emerald-300")}>{net < 0 ? "−" : "+"}{gpText(net)}</span>
+        {purse.caravans > 0 && <>, {purse.caravans} caravan{purse.caravans === 1 ? "" : "s"} trading</>}
+      </div>
       {purse.days_left !== null && <div className={cx("mt-0.5", purse.days_left < 30 ? "text-rose-300" : "text-amber-300")}>
-        Runs dry in about {purse.days_left} day{purse.days_left === 1 ? "" : "s"}; then troops desert.</div>}
+        Runs dry in about {purse.days_left.toLocaleString()} day{purse.days_left === 1 ? "" : "s"}; then troops desert.</div>}
     </div>
   );
 }
@@ -3158,6 +3168,17 @@ function AddPlace({ parent, branch, day, onAdded }: {
 }
 
 const LONG_FIELDS = new Set(["description", "personality", "summary", "consequences"]);
+/** Fields whose values are one of a few (graph/edit.py checks them too). */
+const FIELD_CHOICES: Record<string, [string, string][]> = {
+  tax_burden: [["light", "Light: half the taxes, its places prosper"], ["normal", "Normal"],
+    ["heavy", "Heavy: 1.5x the taxes, its places slip"], ["war", "War footing: 2x the taxes, its places grow poor"]],
+};
+const FIELD_HINTS: Record<string, string> = {
+  treasury: "Gold pieces. Left empty, it's worked out from Resources.",
+  resources: "Means, 0-100, a log scale of the treasury (prompts and battles read it). Set the treasury instead.",
+  other_income: "gp a day besides taxes: mines, tribute, tolls, a patron.",
+  wage: "gp a trooper a day: 0.2 untrained (the default), 2 trained, more for an elite guard.",
+};
 const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, " ");
 const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
 
@@ -3223,12 +3244,17 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
       <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
       {Object.entries(kinds).map(([f, k], i) => (
         <Field key={f} label={fieldLabel(f)}
-          hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : undefined}>
+          hint={f === "controller" ? `From day ${day ?? "now"}: the old holder's hold ends then.` : k === "list" ? "Separate with commas" : FIELD_HINTS[f]}>
           {k.startsWith("ref:") ? (
             <RefPicker value={vals[f]} choices={choices[f] ?? []} onChange={(v) => set(f, v)}
               create={k.includes("Faction") ? newFaction(branch, day) : undefined} />
           ) : k === "catalogue" ? (
             <CataloguePicker value={vals[f]} kind={detail.type === "Item" ? "item" : "monster"} onChange={(v) => set(f, v)} />
+          ) : FIELD_CHOICES[f] ? (
+            <select className={inputCls} value={vals[f] || ""} onChange={(e) => set(f, e.target.value)}>
+              <option value="">(normal)</option>
+              {FIELD_CHOICES[f].map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
           ) : k === "bool" ? (
             <select className={inputCls} value={vals[f] === "true" ? "true" : "false"} onChange={(e) => set(f, e.target.value)}>
               <option value="false">No</option>
@@ -3237,7 +3263,8 @@ function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
           ) : LONG_FIELDS.has(f) ? (
             <textarea className={cx(inputCls, "min-h-[5rem]")} value={vals[f]} onChange={(e) => set(f, e.target.value)} />
           ) : (
-            <input className={inputCls} type={k === "int" ? "number" : "text"} value={vals[f]} autoFocus={i === 0}
+            <input className={inputCls} type={k === "int" || k === "float" ? "number" : "text"} step={k === "float" ? "any" : undefined}
+              value={vals[f]} autoFocus={i === 0}
               onChange={(e) => set(f, e.target.value)} />
           )}
         </Field>

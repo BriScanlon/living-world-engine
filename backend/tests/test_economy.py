@@ -14,16 +14,23 @@ TOWN, DOCKS, MANOR = "Location/greywater", "Location/greywater-docks", "Location
 
 # ------------------------------------------------------------------ pure
 def test_bands_drift_and_rounding():
-    from llm.mock import rng_for
     from simulation import economy as e
     assert [e.band(p) for p in (None, 0, 19, 20, 44, 45, 74, 75, 100)] == \
         ["steady", "ruined", "ruined", "poor", "poor", "steady", "steady", "thriving", "thriving"]
     assert e.drift(30, 3) == 33 and e.drift(59, 10) == e.BASELINE      # recovers, never past the baseline
     assert e.drift(90, 4) == 89 and e.drift(61, 40) == e.BASELINE      # fades slowly from above
-    # 40 gp a round is a point about 2 rounds in 5, the same rolls every time
-    a = [e.to_points(40, rng_for("s", i)) for i in range(200)]
-    assert a == [e.to_points(40, rng_for("s", i)) for i in range(200)] and 60 < sum(a) < 100
-    assert e.to_points(250, rng_for("x")) in (2, 3)
+    # a tax burden moves where places settle: war footing makes them poor in the end
+    assert e.drift(60, 10, e.BASELINE + e.BURDENS["war"][1]) == 58 and e.drift(40, 50, 35) == 35
+    # gold and means: a log scale, each way
+    assert e.means(9000) == 39 and e.means(100_000) == 60 and e.means(3_000_000) == 90
+    assert all(abs(e.means(e.gp_of_means(r)) - r) <= 0 for r in range(0, 101))
+    assert e.treasury_of({"treasury": 1234, "resources": 90}) == 1234          # gold wins
+    assert e.treasury_of({"resources": 60}) == e.gp_of_means(60)               # else from its means
+    assert e.treasury_of({}, income_day=100) == 100 * e.START_DAYS              # else months of income
+    # a point of a forecast's resource change is the same share of any purse
+    small, big = e.shift_means({"treasury": 10_000}, 1), e.shift_means({"treasury": 1_000_000}, 1)
+    assert small["treasury"] / 10_000 == pytest.approx(big["treasury"] / 1_000_000, rel=0.02)
+    assert e.shift_means({"treasury": 500}, -100)["treasury"] == 0
     assert e.gp_between(1, 1) == e.CARAVAN_MIN_GP and e.gp_between(10**6, 10**6) == e.CARAVAN_MAX_GP
     # a steady realm keeps about a soldier per 70 people
     assert 60 < e.SOLDIER_GP_DAY / e.TAX_GP_PER_HEAD_DAY < 80
@@ -128,16 +135,28 @@ def test_holders_take_taxes_and_pay_their_troops_by_the_day(world):
         after = economy.taxes(m, w, day, day + 6)[side]
         share = town["population"] * economy.TAX_GP_PER_HEAD_DAY * 6
         assert before - after == pytest.approx(share * (1 - economy.RATE["ruined"]))
+        # a heavier burden: half as much again
+        f = warfare.stored(m, side)
+        warfare._set(m, f, tax_burden="heavy")
+        assert economy.taxes(m, w, day, day + 6)[side] == pytest.approx(after * 1.5)
+        warfare._set(m, warfare.stored(m, side), tax_burden=None)
     # upkeep: per day, with the income in; caravans pay no soldiers' wages
     hosts = []
     _company(world, "Iron Hundred", GUILD, DOCKS, 500)
     _company(world, "Guild Wagons", GUILD, DOCKS, 400, kind="caravan")
     w, m, _ = _round(world, day, day + 5)
-    have = m.cur(GUILD)["resources"]
+    have = economy.treasury_of(m.cur(GUILD))
     warfare.upkeep(m, w, day, day + 5, hosts, income={GUILD: 1000}, seed="s", round_no=0)
     up = next(h for h in hosts if h["kind"] == "upkeep" and h["faction"] == GUILD)
-    assert up["income"] == 10 and up["cost"] in (5, 6)                 # 500 x 0.2 gp x 5 days = 500 gp
-    assert m.cur(GUILD)["resources"] == have + up["income"] - up["cost"] == up["left"]
+    assert up["income"] == 1000 and up["cost"] == 500                   # 500 x 0.2 gp x 5 days, in gold
+    g = m.cur(GUILD)
+    assert g["treasury"] == have + 500 == up["left"] and g["resources"] == economy.means(g["treasury"])
+    # an elite guard costs its own wage
+    hosts = []
+    _company(world, "Gilded Guard", GUILD, DOCKS, 100, wage=2.0)
+    w, m, _ = _round(world, day, day + 5)
+    warfare.upkeep(m, w, day, day + 5, hosts)
+    assert next(h for h in hosts if h["kind"] == "upkeep" and h["faction"] == GUILD)["cost"] == 500 + 1000
 
 
 def test_fights_and_conquest_knock_a_town_down_it_recovers_and_a_new_band_is_news(world):
@@ -213,9 +232,15 @@ def test_a_mock_forecast_runs_the_economy_and_the_briefing_shows_it(world):
     assert "prosperity" in br["shifts"]
     trade = [t for t in br["shifts"]["trade"] if t["caravan"]["name"] == "Salt Wagons"]
     assert trade and trade[0]["gp"] >= economy_min()        # the guild's caravan set out on its trade
-    before = WorldView(world.all_documents("main")).saved(GUILD)["resources"]
-    after = WorldView(world.all_documents(final["branch"])).saved(GUILD)["resources"]
-    assert after is not None and before is not None
+    after = WorldView(world.all_documents(final["branch"])).saved(GUILD)
+    assert after.get("treasury") is not None and after["resources"] == economy_means(after["treasury"])
+    money = next((r for r in br["shifts"]["resources"] if r["faction"] == after["name"]), None)
+    assert money and money["gp_after"] == after["treasury"]
+
+
+def economy_means(gp):
+    from simulation.economy import means
+    return means(gp)
 
 
 def economy_min():
@@ -268,10 +293,13 @@ def test_the_ledger_shows_fortunes_taxes_and_each_factions_purse(world):
     for fid, f in led["factions"].items():
         taxed = sum(p["tax_gp_day"] for p in led["places"].values() if p["holder"] == fid)
         assert f["income_gp_day"] == pytest.approx(taxed, abs=0.2 * max(1, f["taxed_places"]))
-        assert f["wages_gp_day"] == pytest.approx(f["troops"] * economy.SOLDIER_GP_DAY)
+        pay = sum(c["troops"] * economy.wage_of(c) for c in w.of_type("Company")
+                  if c.get("faction") == fid and c.get("company_kind") != "caravan" and c.get("troops"))
+        assert f["wages_gp_day"] == pytest.approx(pay, abs=0.1)
         assert (f["days_left"] is None) == (f["net_gp_day"] >= 0)
     g = led["factions"][GUILD]
-    assert g["troops"] >= 500 and g["caravans"] >= 1        # the Iron Hundred and the Guild Wagons
+    assert g["troops"] >= 600 and g["caravans"] >= 1        # the Iron Hundred, the Gilded Guard, the Guild Wagons
+    assert g["wages_gp_day"] >= 500 * 0.2 + 100 * 2.0
     # the same numbers in the Codex, on the faction's card and on the map
     row = next(r for r in codex(w, "factions") if r["id"] == GUILD)
     assert row["net_gp_day"] == g["net_gp_day"] and row["treasury_gp"] == g["treasury_gp"]
@@ -282,3 +310,4 @@ def test_the_ledger_shows_fortunes_taxes_and_each_factions_purse(world):
     assert all("fortunes" in p for p in st["provinces"].values())
     party = atlas_state(world, view="party")                # the party doesn't see the books
     assert all(f["properties"].get("fortunes") is None for f in party["places"]["features"])
+

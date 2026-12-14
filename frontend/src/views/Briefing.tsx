@@ -435,8 +435,15 @@ function Shifts({ data }: { data: BriefingT }) {
             {s.resources.map((r) => (
               <li key={r.faction} className="flex items-center gap-2">
                 <span className="text-ink-100">{r.faction}</span>
-                <span className="font-mono text-ink-400">{r.before} → {r.after}</span>
-                <span className={cx("text-xs", r.after < r.before ? "text-rose-400" : "text-emerald-400")}>({signed(r.after - r.before)})</span>
+                {r.gp_before != null && r.gp_after != null ? (<>
+                  <span className="font-mono text-ink-400">{r.gp_before.toLocaleString()} → {r.gp_after.toLocaleString()} gp</span>
+                  <span className={cx("text-xs", r.gp_after < r.gp_before ? "text-rose-400" : "text-emerald-400")}>
+                    ({r.gp_after < r.gp_before ? "−" : "+"}{Math.abs(r.gp_after - r.gp_before).toLocaleString()} gp)</span>
+                  <span className="text-xs text-ink-500" title="Means: the treasury on the 0-100 scale prompts and battles read">means {r.before ?? "–"} → {r.after}</span>
+                </>) : (<>
+                  <span className="font-mono text-ink-400">{r.before} → {r.after}</span>
+                  <span className={cx("text-xs", r.after < r.before ? "text-rose-400" : "text-emerald-400")}>({signed(r.after - r.before)})</span>
+                </>)}
               </li>
             ))}
             {s.deaths.map((d) => (

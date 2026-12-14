@@ -545,10 +545,26 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_RECENT: dict[tuple, list[dict[str, Any]]] = {}  # (database, branch, head commit) -> its last EDIT_LOG commits
+EDIT_LOG = 150
+
+
+def recent_log(store, branch: str) -> list[dict[str, Any]]:
+    """The branch's last ``EDIT_LOG`` commits, fetched again only when its head moves: TerminusDB's log costs ~13 ms a
+    commit (150 took 2 s, two thirds of opening a card), its head alone ~0.1 s."""
+    head = (store.log(branch, 1) or [{}])[0].get("commit")
+    key = (getattr(store, "db", None), branch, head)
+    if key not in _RECENT:
+        if len(_RECENT) > 64:
+            _RECENT.clear()
+        _RECENT[key] = store.log(branch, EDIT_LOG)
+    return _RECENT[key]
+
+
 def last_edit(store, branch: str, name: str) -> dict[str, Any] | None:
     """The newest of the DM's edits to something called ``name`` on ``branch``, if it is among the recent saves."""
     try:
-        log = store.log(branch, 150)
+        log = recent_log(store, branch)
     except Exception:  # noqa: BLE001 - only a hint on the card
         return None
     prefix = f"[dm] Edited {name}: "

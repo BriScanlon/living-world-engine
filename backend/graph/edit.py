@@ -10,6 +10,8 @@ from typing import Any
 
 from graph import builders as b
 from graph.schema import COMPANY_KINDS
+
+BURDENS = ("light", "normal", "heavy", "war")  # Faction.tax_burden: simulation.economy.BURDENS
 from graph.store import GraphStore
 from graph.world import WorldView
 
@@ -22,8 +24,10 @@ EDITABLE: dict[str, dict[str, Any]] = {
                   "level": INT, "personality": TEXT, "is_major": BOOL, "location": ("Location",),
                   "faction": ("Faction",), "srd_ref": CATALOGUE, "company": ("Company",)},
     "Company": {**COMMON, "company_kind": TEXT, "faction": ("Faction",), "leader": ("Character",), "troops": INT,
-                "srd_ref": CATALOGUE, "location": ("Location",), "trade_with": ("Location",)},
-    "Faction": {**COMMON, "resources": INT, "influence": INT, "is_major": BOOL, "color": TEXT,
+                "srd_ref": CATALOGUE, "location": ("Location",), "trade_with": ("Location",),
+                "wage": FLOAT},
+    "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "other_income": INT, "influence": INT,
+                "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "prosperity": INT, "parent": ("Location",),
                  "province": ("Province",), "lon": FLOAT, "lat": FLOAT},  # lon/lat: its own spot on the globe
@@ -51,9 +55,20 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
             raise ValueError("A name can't be empty")
         return [] if kind == LIST else None
     if kind == TEXT:
-        return str(value).strip()
+        v = str(value).strip()
+        if field == "tax_burden" and v not in BURDENS:
+            raise ValueError(f"A tax burden is one of: {', '.join(BURDENS)}")
+        return v
     if kind == INT:
-        return int(value)
+        v = int(value)
+        if field in ("treasury", "other_income", "troops") and v < 0:
+            raise ValueError(f"{field} can't be below 0")
+        return v
+    if kind == FLOAT and field == "wage":
+        v = float(value)
+        if not 0 <= v <= 1000:
+            raise ValueError("A wage is gp a trooper a day, 0 to 1000")
+        return round(v, 2)
     if kind == FLOAT:
         v = float(value)
         if not -(90 if field == "lat" else 180) <= v <= (90 if field == "lat" else 180):

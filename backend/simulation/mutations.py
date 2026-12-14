@@ -150,9 +150,8 @@ class Mutator:
         for fac, delta in draft.resource_changes.items():
             d = self.cur(fac)
             if d and d["@type"] == "Faction" and delta:
-                d = dict(d)
-                d["resources"] = max(0, (d.get("resources") or 0) + int(delta))
-                self.put(d)
+                from simulation.economy import shift_means
+                self.put({**d, **shift_means(d, int(delta))})  # the treasury moves with it (gold, a log scale)
         for gid, amt in draft.goal_progress.items():
             r = self.bump_goal(gid, amt, day, evt)
             if r:

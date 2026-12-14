@@ -11,7 +11,7 @@ Decisions below were taken with the DM on 2026-12-14; each one was the report's 
 | Goods | None in phase 1 (prosperity only). About 8 categories in phase 2. |
 | At the table | Shop sheets with a price modifier per town by prosperity band (about +-10-50%); "out of stock" lines in shortages (phase 2). No haggling. |
 | DM confirmation | Economy changes ride the forecast branch and are merged or cherry-picked like everything else. The briefing shows band crossings and caravan losses only. |
-| `Faction.resources` | An abstract score for agents; **1 point = 100 gp**, used only to convert party sales and loot. |
+| `Faction.resources` | Was 1 point = 100 gp; that made a realm of millions earn 100x its treasury a day. Now money is gold in `Faction.treasury`, and `resources` is its **means**, 0-100 on a log scale (9,000 gp 39, 100,000 gp 60, 3M gp 90), for prompts and battles. |
 | Party coin ledger | None. Party sales are events that move a town's prosperity (within its liquidity). |
 | Treasury history | By bands: exact numbers stay where they are, band changes become Events (valid time). |
 | Prices and taxes from LLMs | Never directly. Agents choose bounded policies (phase 2); code applies clamped effects. |
@@ -41,13 +41,15 @@ existing worlds need no backfill. Province `prosperity` covers its rural pool.
 - A band crossing writes an Event (`event_type` `economy`, at the place, witnessed by locals) so it spreads as a
   rumour, reaches agents through `known_ids`, and shows in the briefing (`shifts.prosperity`).
 
-**Tax income.** Per day of the round, each holder gets `population x TAX_GP_PER_HEAD_DAY x band_rate` in gp, turned
-into points at 100 gp with seeded stochastic rounding (small realms still earn). Towns pay whoever holds them (a
+**Tax income.** Per day of the round, each holder gets `population x TAX_GP_PER_HEAD_DAY x band_rate x burden_rate`
+in gp into its treasury, plus its `other_income` (mines, tribute, tolls; gp a day). `tax_burden` light / normal /
+heavy / war takes 0.5 / 1 / 1.5 / 2x the taxes and makes its places settle at the baseline +5 / 0 / -10 / -25, so a
+realm on a war footing pays for its army with poorer towns. Towns pay whoever holds them (a
 `ControlEdge`, else the province's controller); the rural pool (`Province.population` less its towns) pays the
 province's controller. `band_rate`: ruined 0.2, poor 0.6, steady 1.0, thriving 1.4.
 
 **Upkeep per day.** `upkeep` changes from per round to per day: `SOLDIER_GP_DAY` (0.2 gp, the SRD untrained
-hireling's 2 sp) per trooper, converted the same way. Calibrated so a steady realm keeps about one soldier per 70
+hireling's 2 sp) per trooper, or the company's own `wage` (2 gp a trained soldier, more for an elite guard). Calibrated so a steady realm keeps about one soldier per 70
 people (`TAX_GP_PER_HEAD_DAY` = 0.003); a realm at war spends its savings, one at peace saves.
 
 **Caravans.** A caravan Company gets `trade_with` (a Location). When idle at either end it `march`es to the other;

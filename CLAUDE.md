@@ -546,8 +546,13 @@ caravan's faction, `TRADE` prosperity to both ends; a leg with `ended_by_event` 
 `fortunes` (`drift` towards the baseline, then the shocks; a band change is a `world` Event with local witnesses, so it
 rumours), `taxes` (population x `TAX_GP_PER_HEAD_DAY` x `RATE[band]` x days to the holder's side: `_holders` counts
 this round's control changes, a town's own holder else its province's; the countryside is `Province.population`),
-then `warfare.upkeep(lo, hi, income=)` (gold to points with `to_points`, a seeded roll for the remainder;
-`GP_PER_POINT` 100). Caravans left `Forces.side` musters. Agents see `fortunes` on places they know or hold.
+x `BURDENS[tax_burden]` rate, plus `Faction.other_income` a day in `step`), then `warfare.upkeep(lo, hi, income=)`
+(`wage_of(c)` = `Company.wage` else `SOLDIER_GP_DAY`, a trooper a day). **Money is gold**: `Faction.treasury` (gp);
+`resources` is its `means` (0-100, `MEANS_DB` 20 x log10(1 + gp/100): 9k gp 39, 100k 60, 3M 90), written with it by
+`purse(gp)`, so prompts, the mock arbiter and battles keep their 0-100 scale. `treasury_of(f)` = treasury, else
+`gp_of_means(resources)`, else `START_DAYS` of income (no migration: old worlds' treasuries appear on first write).
+A forecast's `resource_changes` go through `shift_means` (a point = the same share of any purse). `tax_burden`
+(light/normal/heavy/war: tax x0.5/1/1.5/2) also moves the target its places `drift` to (+5/0/-10/-25). Caravans left `Forces.side` musters. Agents see `fortunes` on places they know or hold.
 Briefing `shifts.prosperity` and `shifts.trade` (Briefing "Trade & fortunes"). `economy.sell` (`POST /api/world/sell`):
 refused past `liquidity` (population x `LIQUIDITY_GP` x rate, less sale Events of the last `LIQUIDITY_DAYS`; the gold
 is in the event's tags, `gp:<n>`), `SOLD` prosperity, the holder's `TOLL`. Shops (`atlas/shops.py`, card tab *Shops*,

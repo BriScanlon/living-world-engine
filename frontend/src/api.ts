@@ -212,7 +212,7 @@ export interface Briefing {
     desires: { id: string; agent: Ref; kind: string; target: string; priority: number; change: string; note: string | null }[];
     controls: { change: string; holder: string; kind: string; target: string; day: number; event: string | null }[];
     knowledge: { agent: Ref; learned: { fact: string; kind: string; confidence: number; day: number }[] }[];
-    resources: { faction: string; before: number; after: number }[];
+    resources: { faction: string; before: number; after: number; gp_before?: number; gp_after?: number }[];
     deaths: { id: string; name: string; day: number; event: string }[];
     /** who is somewhere else at the end, and the day they left */
     moves?: { id: string; name: string; from: { id: string; name: string } | null; to: { id: string; name: string } | null; day: number | null; event: string | null }[];
@@ -447,8 +447,9 @@ export interface CodexRow {
 export type Fortunes = "thriving" | "steady" | "poor" | "ruined";
 /** A faction's money as it stands (simulation.economy.ledger), gold pieces */
 export interface Purse {
-  treasury_gp: number; income_gp_day: number; wages_gp_day: number; net_gp_day: number; troops: number;
-  caravans: number; taxed_places: number; days_left: number | null;
+  treasury_gp: number; means: number; set: boolean; burden: "light" | "normal" | "heavy" | "war";
+  taxes_gp_day: number; other_gp_day: number; income_gp_day: number; wages_gp_day: number; net_gp_day: number;
+  troops: number; caravans: number; taxed_places: number; days_left: number | null;
 }
 /** the kinds of company (graph.schema.COMPANY_KINDS) */
 export const COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"] as const;

@@ -140,12 +140,12 @@ def test_upkeep_desertion_recruits_and_sightings(world):
     w2, m, trav = _round(world, "main", day, day + 7)
     # a faction that can't pay loses men
     vane = dict(w2.saved(VANE))
-    m.put({**vane, "resources": 0})
+    m.put({**vane, "resources": 0, "treasury": 0})
     hosts = []
     warfare.upkeep(m, w2, day, day + 7, hosts)
     assert any(h["kind"] == "desertion" and m.cur(h["who"])["faction"] == VANE for h in hosts)
     guild = [h for h in hosts if h["kind"] == "upkeep" and h["faction"] == GUILD][0]
-    assert guild["cost"] >= 1 and m.cur(GUILD)["resources"] == guild["left"]
+    assert guild["cost"] >= 1 and m.cur(GUILD)["treasury"] == guild["left"]
     # recruiting fills out a company
     before = {c["@id"]: c["troops"] for c in warfare.companies(m, day + 7, GUILD)}
     warfare.recruit(m, w2, WorldEventDraft(title="Recruits", summary="x", day=day + 3, actor_ids=[GUILD],

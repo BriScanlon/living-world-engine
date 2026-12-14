@@ -293,10 +293,10 @@ def intercepts(m, trav, world, lo: int, hi: int, apply, report: list) -> None:
 
 def upkeep(m, world, lo: int, hi: int, report: list, income: dict[str, float] | None = None, seed: Any = 0,
            round_no: int = 0) -> None:
-    """Each faction takes its ``income`` (gold, simulation.economy) and pays its companies ``SOLDIER_GP_DAY`` a
-    trooper a day; if it can't, men desert. Caravans pay their guards from their takings."""
-    from simulation.economy import SOLDIER_GP_DAY, to_points
-    from llm.mock import rng_for
+    """Each faction takes its ``income`` (gold, simulation.economy) into its treasury and pays its companies their
+    ``wage`` a trooper a day (an untrained hireling's 0.2 gp unless set); if it can't, men desert. Caravans pay their
+    guards from their takings. ``seed``/``round_no`` are kept for callers; gold needs no rolls."""
+    from simulation.economy import purse, treasury_of, wage_of
     days = max(1, hi - lo)
     by_faction: dict[str, list[dict[str, Any]]] = {f: [] for f in (income or {})}
     for c in companies(m, hi):
@@ -306,14 +306,14 @@ def upkeep(m, world, lo: int, hi: int, report: list, income: dict[str, float] | 
         f = stored(m, fac)
         if not f or f.get("is_party") or f["@type"] != "Faction":
             continue
-        rng = rng_for(seed, round_no, "upkeep", fac)
-        cost = to_points(sum(c["troops"] for c in cs) * SOLDIER_GP_DAY * days, rng) if cs else 0
-        gain = to_points((income or {}).get(fac, 0), rng)
-        have = int(f.get("resources") or 0) + gain
+        cost = round(sum(c["troops"] * wage_of(c) for c in cs) * days)
+        gain = round((income or {}).get(fac, 0))
         if not cost and not gain:
             continue
-        _set(m, f, resources=max(0, have - cost))
-        report.append({"kind": "upkeep", "faction": fac, "cost": cost, "income": gain, "left": max(0, have - cost)})
+        have = treasury_of(f, gain / days) + gain
+        left = max(0, have - cost)
+        _set(m, f, **purse(left))
+        report.append({"kind": "upkeep", "faction": fac, "cost": cost, "income": gain, "left": left})
         if have < cost:
             for c in cs:
                 lose(m, c["@id"], DESERT, hi, None, "desertion", report)
