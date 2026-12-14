@@ -196,6 +196,32 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         if old and old.get("resources") != f.get("resources"):
             resources.append({"faction": f["name"], "before": old.get("resources"), "after": f.get("resources")})
 
+    # fortunes (simulation.economy): places whose prosperity moved, with their band before and after
+    from simulation.economy import TRADE_NOTE, band, gp_between, prosperity_of
+    prosperity = []
+    for d in list(cw.of_type("Location")) + list(cw.of_type("Province")):
+        old = bw.all.get(d["@id"])
+        if old is not None and old.get("prosperity") != d.get("prosperity"):
+            a, z = prosperity_of(old), prosperity_of(d)
+            prosperity.append({"id": d["@id"], "name": d["name"], "before": a, "after": z,
+                               "band_before": band(a), "band_after": band(z)})
+    prosperity.sort(key=lambda p: (p["band_before"] == p["band_after"], p["after"] - p["before"], p["name"]))
+
+    def _people(place):
+        while place and (cw.all.get(place) or {}).get("parent"):
+            place = cw.all[place]["parent"]
+        return int((cw.all.get(place) or {}).get("population") or 0)
+
+    trade = [{"caravan": {"id": j["who"], "name": name(j["who"])},
+              "from": {"id": j.get("from_place"), "name": name(j.get("from_place"))} if j.get("from_place") else None,
+              "to": {"id": j["to_place"], "name": name(j["to_place"])}, "set_out": j["in_world_start"],
+              "day": j.get("in_world_end"), "plundered": bool(j.get("ended_by_event")),
+              "event": name(j.get("ended_by_event")) if j.get("ended_by_event") else None,
+              "gp": round(gp_between(_people(j.get("from_place")), _people(j["to_place"])))}
+             for j in cw.all.values() if j["@type"] == "JourneyEdge" and j["@id"] not in bw.all
+             and str(j.get("note") or "").startswith(TRADE_NOTE)]
+    trade.sort(key=lambda t: (t["day"] or 0, t["caravan"]["name"]))
+
     # who went where: people, creatures and things somewhere else at the end (graph.presence), with the day they left
     moves = []
     for i, d in cw.all.items():
@@ -250,7 +276,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "offscreen": offscreen,
         "shifts": {"relationships": rel_shifts, "goals": goals, "desires": desires, "controls": controls,
                    "knowledge": knowledge_list, "resources": resources, "deaths": deaths, "moves": moves,
-                   "companies": companies},
+                   "companies": companies, "prosperity": prosperity, "trade": trade},
         "rumors": rumors,
         "activations": activations,
         "intents": report.get("intents", []),

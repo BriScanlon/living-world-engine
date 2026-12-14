@@ -1,0 +1,255 @@
+"""The economy, phase 1 (simulation.economy, atlas.shops): prosperity bands, shocks and recovery, taxes in and
+upkeep out by the day, caravans that trade and can be plundered, shop sheets, and selling loot."""
+import json
+import os
+import uuid
+
+import pytest
+
+from graph.world import WorldView
+
+GUILD, VANE = "Faction/the-ashen-guild", "Faction/house-vane"
+TOWN, DOCKS, MANOR = "Location/greywater", "Location/greywater-docks", "Location/vane-manor"
+
+
+# ------------------------------------------------------------------ pure
+def test_bands_drift_and_rounding():
+    from llm.mock import rng_for
+    from simulation import economy as e
+    assert [e.band(p) for p in (None, 0, 19, 20, 44, 45, 74, 75, 100)] == \
+        ["steady", "ruined", "ruined", "poor", "poor", "steady", "steady", "thriving", "thriving"]
+    assert e.drift(30, 3) == 33 and e.drift(59, 10) == e.BASELINE      # recovers, never past the baseline
+    assert e.drift(90, 4) == 89 and e.drift(61, 40) == e.BASELINE      # fades slowly from above
+    # 40 gp a round is a point about 2 rounds in 5, the same rolls every time
+    a = [e.to_points(40, rng_for("s", i)) for i in range(200)]
+    assert a == [e.to_points(40, rng_for("s", i)) for i in range(200)] and 60 < sum(a) < 100
+    assert e.to_points(250, rng_for("x")) in (2, 3)
+    assert e.gp_between(1, 1) == e.CARAVAN_MIN_GP and e.gp_between(10**6, 10**6) == e.CARAVAN_MAX_GP
+    # a steady realm keeps about a soldier per 70 people
+    assert 60 < e.SOLDIER_GP_DAY / e.TAX_GP_PER_HEAD_DAY < 80
+
+
+def test_a_shop_sheet_is_seeded_and_follows_the_towns_fortunes():
+    from atlas import shops
+    town = {"@id": "Location/x", "name": "Xen", "location_type": "town", "population": 3000, "province": "Province/p"}
+    prov = {"@id": "Province/p", "population": 40000}
+    a = shops.sheet(town, prov, 4, day=10)
+    assert a == shops.sheet(town, prov, 4, day=10)                     # the same sheet every time
+    assert a["catchment"] == 3000 + 3000                               # a share of the countryside, capped at 1x
+    kinds = {k["kind"]: k for k in a["kinds"]}
+    assert kinds["tavern"]["count"] in (7, 8) and len(kinds["tavern"]["shops"]) == shops.SHOWN  # its own people
+    assert kinds["smithy"]["count"] == 4                                # and the countryside's
+    assert "bookseller" not in kinds or kinds["bookseller"]["count"] == 1
+    ruined = shops.sheet({**town, "prosperity": 5}, prov, 4, day=10)
+    rich = shops.sheet({**town, "prosperity": 90}, prov, 4, day=10)
+    lines = lambda s: sum(len(x["stock"]) for k in s["kinds"] for x in k["shops"])
+    assert lines(ruined) < lines(rich)                                 # less on the shelves
+    first = lambda s: s["kinds"][0]["shops"][0]
+    assert first(ruined)["markup"] > first(rich)["markup"] + 0.5       # and it asks more
+    hamlet = shops.sheet({**town, "population": 30, "location_type": "hamlet"}, None, 1, day=10)
+    assert sum(k["count"] for k in hamlet["kinds"]) <= 2               # a hamlet buys at a market town
+    spec = shops.spec_for(first(a), town)
+    assert spec["place"]["parent"] == town["@id"] and spec["place"]["location_type"] == "shop"
+    assert spec["ruler"]["name"] == first(a)["keeper"] and len(spec["things"]) == len(first(a)["stock"])
+
+
+# ------------------------------------------------------------------ in a world
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    from atlas.sample_world import generate
+    from config import Settings, get_settings
+    from graph.seed import seed
+    from graph.store import GraphStore
+
+    atlas_dir = tmp_path_factory.mktemp("atlas")
+    os.environ["ATLAS_DIR"] = str(atlas_dir)
+    get_settings.cache_clear()
+    st = GraphStore(Settings(terminusdb_db=f"lwe_test_{uuid.uuid4().hex[:8]}", atlas_dir=str(atlas_dir), mock_llm=True))
+    try:
+        st.ping()
+    except Exception:
+        pytest.skip("TerminusDB not reachable")
+    seed(st, reset=True)
+    from atlas.service import import_world
+    p = atlas_dir / "w.json"
+    p.write_text(json.dumps(generate(3)), encoding="utf-8")
+    import_world(st, p, slug="economy-test")
+    yield st
+    st._root().delete_database(st.db, team=st.team, force=True)
+    os.environ.pop("ATLAS_DIR", None)
+    get_settings.cache_clear()
+
+
+def _round(st, lo, hi, branch="main"):
+    from atlas import travel
+    from simulation.mutations import Mutator
+    w = WorldView(st.all_documents(branch), hi)
+    return w, Mutator(w, "test", ("t", lo)), travel.for_world(w)
+
+
+def _apply(m, out):
+    def apply(d):
+        rep = m.apply_event(d, 3000 + len(out), caused_by_ok=set())
+        out.append({**rep, "event_type": d.event_type, "day": d.day})
+        return rep
+    return apply
+
+
+def _company(st, name, faction, where, troops, kind="army", **more):
+    from graph.edit import add
+    return add(st, "Company", {"name": name, "company_kind": kind, "faction": faction, "troops": troops,
+                               "location": where, **more}, "main")["id"]
+
+
+def _far_town(w, home, at_least=3):
+    from atlas.travel import for_world
+    t = for_world(w)
+    towns = [l for l in w.of_type("Location") if l.get("source_session", "").startswith("import/")
+             and l.get("location_type") in ("town", "city", "capital")]
+    return min((t.days(home, l["@id"], "foot"), l["@id"]) for l in towns if t.days(home, l["@id"], "foot") >= at_least)[1]
+
+
+def test_holders_take_taxes_and_pay_their_troops_by_the_day(world):
+    from simulation import economy, warfare
+    w0 = WorldView(world.all_documents("main"))
+    day = w0.max_day()
+    w, m, _ = _round(world, day, day + 6)
+    income = economy.taxes(m, w, day, day + 6)
+    assert income and all(gp > 0 for gp in income.values())
+    rich = max(income, key=income.get)
+    # twice as long a round: twice the taxes
+    assert economy.taxes(m, w, day, day + 12)[rich] == pytest.approx(2 * income[rich])
+    # a ruined place pays a fifth of what it did
+    town = next(p for p in economy.settlements(m, day + 6) if p.get("population"))
+    side = economy.holder_of(m, economy._holders(m, w, day + 6), town)
+    if side:
+        before = economy.taxes(m, w, day, day + 6)[side]
+        warfare._set(m, warfare.stored(m, town["@id"]), prosperity=5)
+        after = economy.taxes(m, w, day, day + 6)[side]
+        share = town["population"] * economy.TAX_GP_PER_HEAD_DAY * 6
+        assert before - after == pytest.approx(share * (1 - economy.RATE["ruined"]))
+    # upkeep: per day, with the income in; caravans pay no soldiers' wages
+    hosts = []
+    _company(world, "Iron Hundred", GUILD, DOCKS, 500)
+    _company(world, "Guild Wagons", GUILD, DOCKS, 400, kind="caravan")
+    w, m, _ = _round(world, day, day + 5)
+    have = m.cur(GUILD)["resources"]
+    warfare.upkeep(m, w, day, day + 5, hosts, income={GUILD: 1000}, seed="s", round_no=0)
+    up = next(h for h in hosts if h["kind"] == "upkeep" and h["faction"] == GUILD)
+    assert up["income"] == 10 and up["cost"] in (5, 6)                 # 500 x 0.2 gp x 5 days = 500 gp
+    assert m.cur(GUILD)["resources"] == have + up["income"] - up["cost"] == up["left"]
+
+
+def test_fights_and_conquest_knock_a_town_down_it_recovers_and_a_new_band_is_news(world):
+    from simulation import economy
+    from simulation.models import WorldEventDraft
+    day = WorldView(world.all_documents("main")).max_day()
+    w, m, _ = _round(world, day, day + 3)
+    reports = []
+    apply = _apply(m, reports)
+    rep = apply(WorldEventDraft(title="Riot on the docks", summary="x", event_type="conflict", day=day + 1,
+                                location_id=DOCKS, actor_ids=[GUILD]))
+    shocks = economy.shocks(m, reports)
+    assert shocks[m.settlement(DOCKS)] == -economy.FOUGHT_OVER
+    hosts = []
+    economy.fortunes(m, w, day, day + 3, {TOWN: -economy.FOUGHT_OVER - economy.TAKEN}, apply, hosts)
+    p = m.cur(TOWN)["prosperity"]
+    assert p == economy.BASELINE - 35                                  # steady -> poor
+    news = [r for r in reports if r["event"] != rep["event"]]
+    assert len(news) == 1 and "hard times" in m.cur(news[0]["event"])["name"]
+    # it recovers a day at a time, without news inside a band
+    w2 = w
+    hosts = []
+    economy.fortunes(m, w2, day + 3, day + 6, {}, apply, hosts)
+    assert m.cur(TOWN)["prosperity"] == p + 3 and len(reports) == 2
+
+
+def test_caravans_trade_between_their_seat_and_a_town_and_can_be_plundered(world):
+    from simulation import economy, warfare
+    w0 = WorldView(world.all_documents("main"))
+    day = w0.max_day()
+    far = _far_town(w0, DOCKS)
+    wagons = _company(world, "Salt Wagons", GUILD, DOCKS, 12, kind="caravan", trade_with=far)
+    w, m, trav = _round(world, day, day + 30)
+    hosts = []
+    economy.set_out(m, trav, day, hosts)
+    c = warfare.stored(m, wagons)
+    assert c.get("trade_with") == far, c
+    assert any(x["@id"] == wagons for x in warfare.companies(m, day)), (c, day)
+    went = next(h for h in hosts if h["kind"] == "march" and h["who"] == wagons)
+    assert went["to"] == far
+    # the leg ends inside a later round: takings to the guild, both ends lifted
+    gp, lift = economy.trips(m, went["arrives"] - 1, went["arrives"], hosts)
+    assert gp[GUILD] == pytest.approx(economy.takings(m, DOCKS, far))
+    assert lift[far] == economy.TRADE and lift[m.settlement(DOCKS)] == economy.TRADE
+    # back at the far end and idle: it heads home
+    m.put({**warfare.stored(m, wagons), "location": far})
+    hosts2 = []
+    economy.set_out(m, trav, went["arrives"], hosts2)
+    back = next(h for h in hosts2 if h["kind"] == "march")
+    assert m.settlement(back["to"]) == m.settlement(DOCKS)
+    # caught on the road: the trip's takings go to whoever beat it
+    j = next(x for x in m.pending.values() if x["@type"] == "JourneyEdge" and x["who"] == wagons
+             and x["in_world_start"] == went["arrives"])
+    m.put({**j, "in_world_end": went["arrives"] + 1, "ended_by_event": "Event/ambush"})
+    raiders = _company(world, "Reavers", VANE, MANOR, 30, kind="warband")
+    hosts3 = [{"kind": "intercept", "winner": raiders, "loser": wagons, "day": went["arrives"] + 1}]
+    m.put(WorldView(world.all_documents("main")).saved(raiders))
+    gp, lift = economy.trips(m, went["arrives"], went["arrives"] + 1, hosts3)
+    assert gp == {VANE: pytest.approx(economy.takings(m, far, DOCKS))} and not lift
+    assert any(h["kind"] == "plundered" and h["by"] == VANE for h in hosts3)
+
+
+def test_a_mock_forecast_runs_the_economy_and_the_briefing_shows_it(world):
+    from graph.briefing import build_briefing
+    from simulation.engine import branch_name, run_sync
+    from simulation.models import ForecastRequest
+    from simulation.runs import registry
+    day = WorldView(world.all_documents("main")).max_day()
+    req = ForecastRequest(session_number=41, start_day=day, end_day=day + 1, forecast_days=12,
+                          session_summary="The party rests in Greywater.")
+    final = run_sync(registry.create(branch_name(41), req.model_dump()), store=world, settings=world.s)
+    br = build_briefing(world, "main", final["branch"])
+    assert "prosperity" in br["shifts"]
+    trade = [t for t in br["shifts"]["trade"] if t["caravan"]["name"] == "Salt Wagons"]
+    assert trade and trade[0]["gp"] >= economy_min()        # the guild's caravan set out on its trade
+    before = WorldView(world.all_documents("main")).saved(GUILD)["resources"]
+    after = WorldView(world.all_documents(final["branch"])).saved(GUILD)["resources"]
+    assert after is not None and before is not None
+
+
+def economy_min():
+    from simulation.economy import CARAVAN_MIN_GP
+    return CARAVAN_MIN_GP
+
+
+def test_shops_of_a_town_and_one_made_real(world):
+    from atlas import shops
+    s = shops.for_place(world, TOWN)
+    assert s["kinds"] and s == shops.for_place(world, TOWN)
+    first = s["kinds"][0]["shops"][0]
+    made = shops.real(world, TOWN, first["kind"], first["index"])
+    w = WorldView(world.all_documents("main"))
+    shop = next(l for l in w.of_type("Location") if l.get("parent") == TOWN and l["name"] == first["name"])
+    assert shop["location_type"] == "shop"
+    keeper = next(c for c in w.of_type("Character") if c["name"] == first["keeper"])
+    assert keeper["location"] == shop["@id"]
+    assert len([i for i in w.of_type("Item") if i.get("location") == shop["@id"]]) == len(first["stock"])
+    assert made["day"] == s["day"]
+    with pytest.raises(ValueError):
+        shops.for_place(world, shop["@id"])                            # a shop has no shops
+
+
+def test_the_party_sells_loot_until_the_town_runs_out_of_coin(world):
+    from simulation import economy
+    w = WorldView(world.all_documents("main"))
+    town = w.saved(TOWN)
+    can = economy.liquidity(w, w.get(TOWN), w.max_day())
+    assert can > 0
+    first = economy.sell(world, TOWN, int(can // 2), "a silver chalice")
+    w2 = WorldView(world.all_documents("main"))
+    assert economy.prosperity_of(w2.saved(TOWN)) == min(100, economy.prosperity_of(town) + economy.SOLD)
+    assert economy.sold_lately(w2, TOWN, w2.max_day()) == int(can // 2)
+    assert first["left"] == int(can - can // 2)
+    with pytest.raises(ValueError, match="can pay"):
+        economy.sell(world, TOWN, int(can), "a dragon's hoard")

@@ -58,6 +58,7 @@ backend/
             homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
+  simulation/economy.py prosperity, taxes, per-day upkeep, caravans, selling loot (docs/economy.md); atlas/shops.py shop sheets
   dungeon/  kinds.py (kinds, XP budgets, traps, hoards), layout.py (levels of rooms + ways, seeded), stock.py (denizens
             by budget, traps, treasure), maps.py (a level -> Map Studio document), service.py (suggest, plan, save via
             found(), to_vtt: studio docs + hidden tokens; plan in <atlas>/dungeons/<uid>.json)
@@ -105,7 +106,8 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   or army-paced draft takes its nearest idle `FIGHTERS` company: `march` from `lo`, the draft's day = arrival, the
   company joins `actor_ids`), `battle` (after each applied event: `LOSS` won/lost, the loser's companies `march` to
   their faction's seat), `recruit`, then `intercepts` (hostile pairs within `INTERCEPT_KM`, checked `STEPS` times a
-  day, the stronger wins, a `conflict` event) and `upkeep` (`UPKEEP_TROOPS`, `DESERT`). `warfare.march` also writes
+  day, the stronger wins, a `conflict` event) and `upkeep` (per day: `economy.SOLDIER_GP_DAY` a trooper, income in first;
+  `DESERT`; caravans pay none). `warfare.march` also writes
   sightings (`SIGHT_KM`). `Mutator.move` never moves a Company: companies only march. Node `_data.companies`;
   briefing `shifts.companies`.
   Spies (`simulation/spies.py`, after `intercepts` each round): `watching` = `spies` companies standing in a
@@ -528,6 +530,28 @@ forecast's `mutations` do; `end_goal` sets `status` and closes it. `motives(w, d
 and `goals` (with `every`, `priority`, `description`). Frontend `views/Motives.tsx` (`MotivesEditor`, `Clock`), the
 card's `motives` tab (DM view, agents); History shows goals only in the party view. `views/cardParts.tsx` holds what
 cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, `Follow`.
+
+## Economy (`simulation/economy.py`, `atlas/shops.py`; design in `docs/economy.md`)
+
+Phase 1, no goods. `Location.prosperity`/`Province.prosperity` 0-100 (missing = `BASELINE` 60; `band`: ruined <20,
+poor <45, steady <75, thriving). In `world_arbiter`: `economy.set_out` (before `quests.adventure`: idle caravans with
+`trade_with` march between their faction's seat and that place, note `TRADE_NOTE`), then `economy.step` replaces the
+old upkeep call: `trips` (trade legs ending in the round: `takings` = `gp_between` the two ends' populations to the
+caravan's faction, `TRADE` prosperity to both ends; a leg with `ended_by_event` was plundered: takings to the
+`intercept` winner's faction), `shocks` (a `conflict` event at a place `-FOUGHT_OVER`, a control change `-TAKEN`),
+`fortunes` (`drift` towards the baseline, then the shocks; a band change is a `world` Event with local witnesses, so it
+rumours), `taxes` (population x `TAX_GP_PER_HEAD_DAY` x `RATE[band]` x days to the holder's side: `_holders` counts
+this round's control changes, a town's own holder else its province's; the countryside is `Province.population`),
+then `warfare.upkeep(lo, hi, income=)` (gold to points with `to_points`, a seeded roll for the remainder;
+`GP_PER_POINT` 100). Caravans left `Forces.side` musters. Agents see `fortunes` on places they know or hold.
+Briefing `shifts.prosperity` and `shifts.trade` (Briefing "Trade & fortunes"). `economy.sell` (`POST /api/world/sell`):
+refused past `liquidity` (population x `LIQUIDITY_GP` x rate, less sale Events of the last `LIQUIDITY_DAYS`; the gold
+is in the event's tags, `gp:<n>`), `SOLD` prosperity, the holder's `TOLL`. Shops (`atlas/shops.py`, card tab *Shops*,
+`views/Shops.tsx`): `sheet` = counts per kind from `SHOPS` support values over `catchment` (own people + a share of the
+province's countryside, at most `COUNTRYSIDE_SHARE` x), at least one per plan building of that kind
+(`plan_buildings`), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
+catalogue else `PRICES` x the band's `economy.PRICES`; `real` founds one via `graph.found.found` (a `shop` Location,
+keeper as ruler, workers, stock Items).
 
 ## Dungeons (`backend/dungeon/`)
 

@@ -234,6 +234,7 @@ class WorldView:
 
     def agent_context(self, agent_id: str) -> dict[str, Any]:
         """The *only* slice of the world an agent's LLM prompt may see."""
+        from simulation.economy import band  # how a place is faring, once its fortunes have moved
         me = self.get(agent_id)
         known = self.known_ids(agent_id)
         beliefs = {e["fact_or_event_id"]: e for e in self.epistemic_of(agent_id)}
@@ -246,6 +247,8 @@ class WorldView:
                     out[k] = d[k]
             if d["@type"] == "Event":
                 out["day"] = d.get("in_world_start")
+            if d.get("prosperity") is not None:
+                out["fortunes"] = band(d["prosperity"])
             if i in beliefs:
                 out["epistemic"] = beliefs[i]["kind"]
                 out["confidence"] = beliefs[i].get("confidence")
@@ -266,7 +269,9 @@ class WorldView:
                 for g in self.goals_of(agent_id)
             ],
             "controls": [
-                {"kind": e["kind"], "target_id": e["target_id"], "target_name": self.name(e["target_id"])}
+                {"kind": e["kind"], "target_id": e["target_id"], "target_name": self.name(e["target_id"]),
+                 **({"fortunes": band(self.docs[e["target_id"]]["prosperity"])}
+                    if (self.docs.get(e["target_id"]) or {}).get("prosperity") is not None else {})}
                 for e in self.controls_of(agent_id)
             ],
             "relationships": [

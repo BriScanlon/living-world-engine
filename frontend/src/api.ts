@@ -219,6 +219,11 @@ export interface Briefing {
     /** companies that marched, fought, recruited or lost men on the branch */
     companies?: { id: string; name: string; faction: Ref | null; troops_before: number | null; troops: number | null;
       marches: { to: Ref; set_out: number; arrives: number; note: string | null }[]; to: Ref | null; arrives: number | null }[];
+    /** places whose fortunes moved (simulation/economy.py), band changes first */
+    prosperity?: { id: string; name: string; before: number; after: number; band_before: string; band_after: string }[];
+    /** caravan trips set out on the branch: arrived, or plundered on the road */
+    trade?: { caravan: Ref; from: Ref | null; to: Ref; set_out: number; day: number | null; plundered: boolean;
+      event: string | null; gp: number }[];
   };
   rumors: Rumor[];
   activations: { id: string; name: string; reason: string; distance: number | null; path: string[]; round: number; goal_ticks: Record<string, number> }[];
@@ -438,6 +443,20 @@ export interface CodexRow {
 /** the kinds of company (graph.schema.COMPANY_KINDS) */
 export const COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"] as const;
 export interface March { id: string; to: string; day: number; arrives: number; days: number; pace: string; km: number; journey: string | null }
+
+/** A settlement's shops, generated (atlas/shops.py): how many of each kind, the first few with keeper and stock. */
+export interface ShopLine { key: string; name: string; unit: string; gp: number; price: string; count: number }
+export interface Shop { kind: string; index: number; name: string; keeper: string; workers: number; markup: number; stock: ShopLine[] }
+export interface ShopSheet {
+  place: string; name: string; day: number;
+  /** ruined | poor | steady | thriving (simulation/economy.py) */
+  fortunes: string; prosperity: number | null; catchment: number; buildings: Record<string, number>;
+  price_change: number; kinds: { kind: string; label: string; count: number; shops: Shop[] }[];
+}
+export interface SaleResult {
+  event: string; day: number; gp: number; prosperity: { before: number; after: number };
+  toll: { faction: string; points: number } | null; left: number;
+}
 
 export interface PlaceDetail {
   id: string;
@@ -715,6 +734,12 @@ export const api = {
     req<{ id: string; name: string; rooms: number; levels: number; known_by: number; xp: number; job?: string | null }>(
       "/dungeons", json(body)),
   dungeon: (id: string, branch: string) => req<DungeonPlan>(`/dungeons/${id.replace(/^Location\//, "")}?branch=${enc(branch)}`),
+  shops: (place: string, branch: string, day: number | null) =>
+    req<ShopSheet>(`/world/shops?place=${enc(place)}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  shopReal: (body: { place: string; kind: string; index: number; branch: string; day: number | null }) =>
+    req<{ id: string; day: number }>("/world/shops", json(body)),
+  sell: (body: { place: string; gp: number; what: string; branch: string; day: number | null }) =>
+    req<SaleResult>("/world/sell", json(body)),
   dungeonTable: (id: string, body: { level: number; redraw?: boolean; branch: string }) =>
     req<{ job?: string | null; asset_id?: string }>(`/dungeons/${id.replace(/^Location\//, "")}/table`, json(body)),
   spot: (lon: number, lat: number, branch: string, day: number | null) =>

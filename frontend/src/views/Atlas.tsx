@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { DungeonCard, DungeonWizard } from "./DungeonWizard";
+import { ShopsPanel } from "./Shops";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
@@ -1393,6 +1394,10 @@ export default function Atlas({ branches, route }: {
                   <AddPlace key={detail.id} parent={detail} branch={branch} day={day} onAdded={(id) => { load(); follow(id); }} />
                 )}
               </>}
+              {cardTab === "shops" && (
+                <ShopsPanel key={detail.id} place={detail.id} branch={branch} day={day} go={follow}
+                  onChanged={() => { openDetail(detail.id); load(); }} />
+              )}
               {cardTab === "ties" && <>
                 {(detail.type === "Character" || detail.type === "Faction") && <>
                   <TiesEditor detail={detail} branch={branch} day={day} go={follow} onChanged={() => { openDetail(detail.id); load(); }} />
@@ -3504,9 +3509,10 @@ function ZoomHint({ mapRef, zoom, towns, dm }: {
   );
 }
 
-type CardTab = "about" | "motives" | "places" | "ties" | "history" | "maps" | "tools";
+type CardTab = "about" | "motives" | "places" | "shops" | "ties" | "history" | "maps" | "tools";
 const DESIRE: Record<string, string> = { WANTS: "Wants", NEEDS: "Needs", FEARS: "Fears" };
 const TOWNISH = ["capital", "city", "town", "village"];
+const SETTLEMENT = [...TOWNISH, "hamlet"];  // places with shops (simulation/economy.py SETTLEMENTS)
 
 /** The card's tabs: About always, the rest only when there is something under them. */
 function cardTabs(d: PlaceDetail): { id: CardTab; label: string }[] {
@@ -3514,6 +3520,7 @@ function cardTabs(d: PlaceDetail): { id: CardTab; label: string }[] {
   const out: { id: CardTab; label: string }[] = [{ id: "about", label: "About" }];
   if (dm && (d.type === "Character" || d.type === "Faction")) out.push({ id: "motives", label: "Motives" });
   if (place && (d.places.length || dm)) out.push({ id: "places", label: d.places.length ? `Places (${d.places.length})` : "Places" });
+  if (dm && place && SETTLEMENT.includes(d.kind ?? "") && !d.fields?.parent) out.push({ id: "shops", label: "Shops" });
   if (dm && d.type !== "Event" && d.known_by) out.push({ id: "ties", label: d.type === "Character" || d.type === "Faction" ? "Ties" : "Who knows" });
   if (d.events.length || (!dm && d.goals?.length)) out.push({ id: "history", label: "History" });
   if (place && (d.town_plan || dm)) out.push({ id: "maps", label: "Maps & tabletop" });

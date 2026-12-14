@@ -513,6 +513,18 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   table), exported to the VTT library with the denizens laid out on it as hidden tokens (`PUT /api/maps/{id}/tokens`
   on the VTT), in the job tray. The dungeon's card shows each level's sketch and key, **▶ on the table** (under fog)
   and **↻ Redraw** (tokens are whoever is in each room in the world now: the slain are gone).
+* **Economy, phase 1** (`docs/economy.md`) — every town, city and province has a **prosperity** (ruined, poor,
+  steady, thriving). In a forecast, fighting at a place and a change of holder knock it down, it recovers a little
+  each day, and caravans arriving lift it; a town changing fortunes is news (an event that spreads as a rumour).
+  Whoever holds a place takes its **taxes** every day (by its people and fortunes), and companies cost their faction
+  wages every day (unpaid, they desert), so a realm at war spends its savings and one at peace saves. A **caravan**
+  given a town to *trade with* (its card's edit sheet) shuttles between its faction's seat and that town, earning its
+  faction gold each trip; a caravan caught on the road by enemies is plundered. The briefing's **Trade & fortunes**
+  lists towns that changed fortunes and every caravan trip. A settlement's card has a **Shops** tab: how many taverns,
+  smiths, inns, temples, apothecaries and the rest a place of its size supports (and at least one for each such
+  building on its town plan), the first few with their keeper and this week's stock at SRD prices, dearer and barer
+  in a poor town; **Make it real** adds one to the world (keeper, staff, stock). **The party sells loot here**
+  records a sale, as much as the town can pay this month; it lifts the town, and its holder takes a cut.
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;
@@ -1000,6 +1012,9 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
+| GET | `/api/world/shops?place=` | a settlement's shops, generated: counts by kind, the first few with keeper and stock |
+| POST | `/api/world/shops` | make one shop of the sheet real (`{place, kind, index}`): the shop, keeper, staff, stock |
+| POST | `/api/world/sell` | the party sells loot in a settlement (`{place, gp, what}`); refused past what it can pay |
 | GET | `/api/dungeons/suggest?lon=&lat=` | the dungeon wizard's choices for a spot: kinds (names, hooks, denizens, masters), the party, creatures nearby |
 | POST | `/api/dungeons/plan` | preview a dungeon from the wizard's spec (nothing saved): levels, rooms, keys |
 | POST | `/api/dungeons` | make it in the world; `to_vtt` draws its levels for the VTT (a job) |

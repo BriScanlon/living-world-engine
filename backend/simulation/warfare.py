@@ -21,7 +21,6 @@ INTERCEPT_KM = 15        # two hostile companies this close on the same day meet
 STEPS = 4                # looked for this many times a day
 HOSTILE_TRUST = -30      # factions this far apart (either way) fight when they meet
 LOSS = {"won": 0.10, "lost": 0.30}  # share of troops lost in a battle
-UPKEEP_TROOPS = 100      # troops one resource point keeps for a round
 DESERT = 0.15            # share that deserts when a faction can't pay
 RECRUIT = 0.20           # share a recruiting faction adds (at least RECRUIT_MIN)
 RECRUIT_MIN = 10
@@ -292,20 +291,29 @@ def intercepts(m, trav, world, lo: int, hi: int, apply, report: list) -> None:
                 fought |= {a["@id"], c["@id"]}
 
 
-def upkeep(m, world, hi: int, report: list) -> None:
-    """Each faction pays for its companies (a point per UPKEEP_TROOPS a round); if it can't, men desert."""
-    by_faction: dict[str, list[dict[str, Any]]] = {}
+def upkeep(m, world, lo: int, hi: int, report: list, income: dict[str, float] | None = None, seed: Any = 0,
+           round_no: int = 0) -> None:
+    """Each faction takes its ``income`` (gold, simulation.economy) and pays its companies ``SOLDIER_GP_DAY`` a
+    trooper a day; if it can't, men desert. Caravans pay their guards from their takings."""
+    from simulation.economy import SOLDIER_GP_DAY, to_points
+    from llm.mock import rng_for
+    days = max(1, hi - lo)
+    by_faction: dict[str, list[dict[str, Any]]] = {f: [] for f in (income or {})}
     for c in companies(m, hi):
-        if c.get("faction") and (c.get("troops") or 0) > 0:
+        if c.get("faction") and (c.get("troops") or 0) > 0 and c.get("company_kind") != "caravan":
             by_faction.setdefault(c["faction"], []).append(c)
     for fac, cs in sorted(by_faction.items()):
         f = stored(m, fac)
-        if not f or f.get("is_party"):
+        if not f or f.get("is_party") or f["@type"] != "Faction":
             continue
-        cost = math.ceil(sum(c["troops"] for c in cs) / UPKEEP_TROOPS)
-        have = int(f.get("resources") or 0)
+        rng = rng_for(seed, round_no, "upkeep", fac)
+        cost = to_points(sum(c["troops"] for c in cs) * SOLDIER_GP_DAY * days, rng) if cs else 0
+        gain = to_points((income or {}).get(fac, 0), rng)
+        have = int(f.get("resources") or 0) + gain
+        if not cost and not gain:
+            continue
         _set(m, f, resources=max(0, have - cost))
-        report.append({"kind": "upkeep", "faction": fac, "cost": cost, "left": max(0, have - cost)})
+        report.append({"kind": "upkeep", "faction": fac, "cost": cost, "income": gain, "left": max(0, have - cost)})
         if have < cost:
             for c in cs:
                 lose(m, c["@id"], DESERT, hi, None, "desertion", report)
