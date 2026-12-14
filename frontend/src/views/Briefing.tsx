@@ -462,6 +462,31 @@ function Shifts({ data }: { data: BriefingT }) {
         </Card>
       )}
 
+      {!!s.companies?.length && (
+        <Card title="Companies" subtitle="Armies and bands that marched, fought, recruited or lost men.">
+          <ul className="space-y-2 text-sm">
+            {s.companies.map((c) => {
+              const diff = (c.troops ?? 0) - (c.troops_before ?? 0);
+              return (
+                <li key={c.id}>
+                  <span className="text-ink-100">{c.name}</span>
+                  {c.faction && <span className="text-xs text-ink-400"> · {c.faction.name}</span>}
+                  {c.troops_before != null && diff !== 0 && (
+                    <span className={diff < 0 ? "text-rose-300" : "text-emerald-300"}> · {c.troops_before} → {c.troops} troops</span>
+                  )}
+                  {c.marches.map((m, i) => (
+                    <div key={i} className="ml-3 text-xs text-ink-300">
+                      <span className="font-mono text-ink-400">d{m.set_out}–{m.arrives}</span> → <span className="text-ember-300">{m.to.name}</span>
+                      {m.note && <span className="italic text-ink-400"> ({m.note})</span>}
+                    </div>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+
       <Card title="What each agent learned" subtitle="New KNOWS / BELIEVES edges — this gates what they can act on next session." className="xl:col-span-2">
         <div className="grid gap-3 md:grid-cols-2">
           {s.knowledge.map((k) => (

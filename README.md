@@ -537,6 +537,14 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   and turning it about on the road starts the new march from where it has got to. A company counts in battle where
   it stands (and a faction musters all of its own), never while on the road. A march due to arrive later doesn't move
   the branch's "now". (`graph/companies.py`, `Company`, `JourneyEdge`.)
+* **Companies in forecasts** — when a faction attacks or seizes somewhere far off, its nearest idle army or war band
+  marches there (setting out at the round's start), and the fight waits for it to arrive. Battles cost both sides men
+  (the loser more) and send the loser's companies back to their faction's seat. Hostile companies (factions at trust
+  -30 or worse) that come within 15 km of each other, one of them on the road, fight there: the stronger routs the
+  other. Each round a faction pays a resource point per 100 troops; one that can't pay loses men to desertion.
+  Recruiting fills out the faction's company. Towns along a march see it pass: their people and holders learn of the
+  company from the day it goes by. The briefing lists **Companies**: troops before and after, and every march.
+  (`simulation/warfare.py`.)
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it

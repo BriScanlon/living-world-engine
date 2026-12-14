@@ -29,7 +29,7 @@ from graph import builders as b
 from graph.store import GraphStore, get_store, to_branch_id
 from graph.world import WorldView
 from llm import mock
-from simulation import prompts
+from simulation import prompts, warfare
 from simulation.models import (
     AgentIntent,
     AgentIntentLLM,
@@ -470,6 +470,8 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
             d.summary = f"{d.summary.rstrip()} ({what} of {days} day{'s' if days != 1 else ''}.)"
             journeys[i] = {"days": days, "pace": pace}
     m = Mutator(world, state["session_label"], (state["seed"], "round", r))
+    hosts: list[dict[str, Any]] = []  # what companies did this round (simulation.warfare)
+    warfare.send_armies(m, trav, world, drafts, journeys, lo, action_of, hosts)
     reports = []
     known_events = {e["@id"] for e in world.of_type("Event")}
     for i, d in enumerate(drafts):
@@ -477,6 +479,9 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
         if d.event_type == "goal_progress" and not d.goal_progress and i >= len(result.events):
             continue  # an off-screen tick with nothing left to add: the last step needs a victory
         rep = m.apply_event(d, i, caused_by_ok=known_events)
+        action = next((action_of[a] for a in [*d.from_intents, *d.actor_ids[:1]] if a in action_of), None)
+        warfare.battle(m, trav, world, d, rep, action, hosts)
+        warfare.recruit(m, world, d, action, hosts)
         reports.append({**rep, "round": r, "day": d.day, "summary": d.summary, "event_type": d.event_type,
                         "visibility": d.visibility, "caused_by": d.caused_by, "actors": d.actor_ids,
                         "targets": d.target_ids, "travel": journeys.get(i)})
@@ -508,11 +513,19 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
                             "visibility": "public", "caused_by": rep["event"], "actors": fin.actor_ids,
                             "targets": fin.target_ids})
 
+    def clash(d: WorldEventDraft) -> dict[str, Any]:
+        crep = m.apply_event(d, 2000 + len(reports), caused_by_ok=known_events)
+        reports.append({**crep, "round": r, "day": d.day, "summary": d.summary, "event_type": d.event_type,
+                        "visibility": d.visibility, "caused_by": None, "actors": d.actor_ids, "targets": d.target_ids})
+        return crep
+
+    warfare.intercepts(m, trav, world, lo, hi, clash, hosts)
+    warfare.upkeep(m, world, hi, hosts)
     c.store.upsert(m.docs(), state["branch"],
                    f"[forecast] world_arbiter round {r + 1} (days {lo}–{hi}): {len(intents)} intents → {len(reports)} events")
     return {"event_reports": reports, "round_event_ids": [x["event"] for x in reports],
             "_message": f"Resolved {len(intents)} intents into {len(reports)} world events",
-            "_data": {"events": [x["title"] for x in reports]}}
+            "_data": {"events": [x["title"] for x in reports], "companies": hosts}}
 
 
 @node("propagate_rumors")

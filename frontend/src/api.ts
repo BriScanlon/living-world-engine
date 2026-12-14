@@ -216,6 +216,9 @@ export interface Briefing {
     deaths: { id: string; name: string; day: number; event: string }[];
     /** who is somewhere else at the end, and the day they left */
     moves?: { id: string; name: string; from: { id: string; name: string } | null; to: { id: string; name: string } | null; day: number | null; event: string | null }[];
+    /** companies that marched, fought, recruited or lost men on the branch */
+    companies?: { id: string; name: string; faction: Ref | null; troops_before: number | null; troops: number | null;
+      marches: { to: Ref; set_out: number; arrives: number; note: string | null }[]; to: Ref | null; arrives: number | null }[];
   };
   rumors: Rumor[];
   activations: { id: string; name: string; reason: string; distance: number | null; path: string[]; round: number; goal_ticks: Record<string, number> }[];
