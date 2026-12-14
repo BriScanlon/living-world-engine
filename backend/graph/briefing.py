@@ -210,6 +210,24 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
                           "day": left["in_world_end"] if left else None,
                           "event": name(left.get("source_event")) if left and left.get("source_event") else None})
     moves.sort(key=lambda m: (m["day"] or 0, m["name"]))
+    # companies: men lost or gained, and marches set out on the branch (graph.companies, simulation.warfare)
+    companies = []
+    for i, d in cw.all.items():
+        if d["@type"] != "Company" or d.get("in_world_end") is not None:
+            continue
+        old = bw.all.get(i) or {}
+        js = sorted((j for j in cw.all.values() if j["@type"] == "JourneyEdge" and j.get("who") == i
+                     and j["@id"] not in bw.all), key=lambda j: (j["in_world_start"], j["@id"]))
+        if not js and old.get("troops") == d.get("troops") and old.get("location") == d.get("location"):
+            continue
+        last = js[-1] if js else None
+        companies.append({"id": i, "name": d["name"], "faction": {"id": d["faction"], "name": name(d["faction"])} if d.get("faction") else None,
+                          "troops_before": old.get("troops"), "troops": d.get("troops"),
+                          "marches": [{"to": {"id": j["to_place"], "name": name(j["to_place"])}, "set_out": j["in_world_start"],
+                                       "arrives": j["in_world_end"], "note": j.get("note")} for j in js],
+                          "to": {"id": d["location"], "name": name(d["location"])} if d.get("location") else None,
+                          "arrives": last["in_world_end"] if last else None})
+    companies.sort(key=lambda c: c["name"])
     deaths = [{"id": d["@id"], "name": d["name"], "day": d["in_world_end"], "event": name(d.get("ended_by_event"))}
               for d in changed if d["@type"] in ("Character", "Monster") and d.get("in_world_end") is not None
               and bw.all[d["@id"]].get("in_world_end") is None]
@@ -231,7 +249,8 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "ripples": ripples,
         "offscreen": offscreen,
         "shifts": {"relationships": rel_shifts, "goals": goals, "desires": desires, "controls": controls,
-                   "knowledge": knowledge_list, "resources": resources, "deaths": deaths, "moves": moves},
+                   "knowledge": knowledge_list, "resources": resources, "deaths": deaths, "moves": moves,
+                   "companies": companies},
         "rumors": rumors,
         "activations": activations,
         "intents": report.get("intents", []),

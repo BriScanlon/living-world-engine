@@ -53,6 +53,8 @@ class Mutator:
         cur = self.cur(who)
         if not cur or cur["@type"] not in MOVABLE or cur.get("in_world_end") is not None or not self.exists(place):
             return False
+        if cur["@type"] == "Company":
+            return False  # companies move only by marching (simulation.warfare)
         stored = self.pending.get(who) or self.w.saved(who) or cur
         here = stored.get("location")
         if here == place or (not within and here and self.settlement(here) == self.settlement(place)):

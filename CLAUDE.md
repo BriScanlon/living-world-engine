@@ -98,6 +98,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   at midday, `ahead`/`behind`), which `travel.coords`/`service._coords` use. `max_day` ignores JourneyEdge ends.
   `strength.Forces.side` adds companies with a location (a faction musters all of its own). `atlas_state`
   `companies`/`marches`; Codex `companies`; card `on_road`, `strength`; route `POST /world/march`.
+  Forecasts (`simulation/warfare.py`, called from `world_arbiter` on its Mutator): `send_armies` (a faction's hostile
+  or army-paced draft takes its nearest idle `FIGHTERS` company: `march` from `lo`, the draft's day = arrival, the
+  company joins `actor_ids`), `battle` (after each applied event: `LOSS` won/lost, the loser's companies `march` to
+  their faction's seat), `recruit`, then `intercepts` (hostile pairs within `INTERCEPT_KM`, checked `STEPS` times a
+  day, the stronger wins, a `conflict` event) and `upkeep` (`UPKEEP_TROOPS`, `DESERT`). `warfare.march` also writes
+  sightings (`SIGHT_KM`). `Mutator.move` never moves a Company: companies only march. Node `_data.companies`;
+  briefing `shifts.companies`.
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in

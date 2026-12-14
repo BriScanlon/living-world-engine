@@ -244,6 +244,9 @@ class Travel:
             d = self.w.get(d["parent"])
         return d["@id"] if d and d.get("@type") == "Location" else None
 
+    def coords(self, doc_id: str | None) -> tuple[float, float] | None:
+        return coords(self.w, doc_id) if doc_id else None
+
     def between(self, a_id: str | None, b_id: str | None) -> Route | None:
         a, b = coords(self.w, a_id), coords(self.w, b_id)
         if not a or not b:
