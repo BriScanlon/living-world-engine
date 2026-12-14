@@ -70,6 +70,7 @@ def test_an_army_marches_to_its_factions_fight_and_routs_the_defenders(world):
     far = _far_town(w, DOCKS)
     lances = _company(world, "The Grey Lances", GUILD, DOCKS, 300)
     guard = _company(world, "The Manor Guard", VANE, far, 60)
+    eyes = _company(world, "Vane's Eyes", VANE, far, 4, kind="spies")  # spies stay out of the fighting
 
     def arbiter(intents, world_view, *, day, seed, round_no):
         from simulation.models import WorldEventDraft
@@ -77,7 +78,7 @@ def test_an_army_marches_to_its_factions_fight_and_routs_the_defenders(world):
             return ArbiterResult(events=[])
         return ArbiterResult(events=[WorldEventDraft(
             title=f"The Guild takes {world_view.name(far)}", summary="The Guild's men take the town.",
-            event_type="conflict", day=day, actor_ids=[GUILD], target_ids=[far], location_id=far,
+            event_type="conflict", day=day, actor_ids=[GUILD], target_ids=[far, VANE], location_id=far,
             control_changes=[ControlChange(target_id=far, new_controller_id=GUILD)], witnesses=[GUILD, VANE])])
 
     old = mock.arbiter, mock.rumors
@@ -96,6 +97,7 @@ def test_an_army_marches_to_its_factions_fight_and_routs_the_defenders(world):
     assert lances in take["actors"]
     assert fw.saved(lances)["troops"] < 300 and fw.saved(guard)["troops"] < 60  # both sides lost men
     assert 300 - fw.saved(lances)["troops"] < 60 - fw.saved(guard)["troops"] + 30  # the winner lost fewer
+    assert fw.saved(eyes)["troops"] == 4
     routed = min((j for j in fw.of_type("JourneyEdge") if j["who"] == guard), key=lambda j: j["in_world_start"])
     assert routed["to_place"] == MANOR and routed["in_world_start"] == take["in_world_start"]
     # the briefing tells it

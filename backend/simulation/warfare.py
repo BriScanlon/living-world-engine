@@ -214,9 +214,12 @@ def battle(m, trav, world, draft: WorldEventDraft, rep: dict[str, Any], action: 
     att = side_of(world, draft.actor_ids[0])
     day = draft.day
     attackers = [a for a in draft.actor_ids if a.startswith("Company/") and m.exists(a)]
+    # the side attacked: whoever was targeted, and whoever holds the place
+    sides = {side_of(world, t) for t in draft.target_ids} | {side_of(world, world.controller_of(where)) if where else None}
+    sides -= {None, att}
     defenders = [c["@id"] for c in companies(m, day) if where and c.get("location")
                  and m.settlement(c["location"]) == m.settlement(where) and not journey_at(m, c["@id"], day)
-                 and c.get("faction") and c.get("faction") != att and c["@id"] not in attackers
+                 and c.get("faction") in sides and c["@id"] not in attackers and c.get("company_kind") != "spies"
                  and (c.get("troops") or 0) > 0]
     if not attackers and not defenders:
         return
