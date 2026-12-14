@@ -1,9 +1,11 @@
 """Travel times on the campaign planet: how long it takes people, armies and news to get somewhere.
 
-Distances are great-circle kilometres between places' lon/lat (a building shares its town's position). A route may
-follow the atlas's roads: walk off-road to the nearest road vertex, along the road network, then off-road to the
-destination, or go straight across country, whichever is quicker. Off-road travel counts as difficult terrain
-(half pace) over a path 25% longer than the straight line.
+Distances are great-circle kilometres between places' lon/lat (a building shares its town's position). With the
+atlas's relief, a route is the quickest way over the ground and the roads (``atlas.terrain``: meadows quick, woods and
+hills half pace, marsh, mountains and ice slower), going round a range rather than through it. An atlas without
+relief uses the old rule: walk off-road to the nearest road vertex, along the road network, then off-road to the
+destination, or go straight across country, whichever is quicker, off-road counting as difficult terrain (half pace)
+over a path 25% longer than the straight line.
 
 Paces follow the SRD's overland travel (normal pace 24 miles a day on foot, fast 30): an army marches at half that,
 and news travels with merchants and riders. Stretches over water go by ship at a sailing ship's 2 mph, around the
@@ -159,11 +161,13 @@ class Route:
     straight_km: float
     path: list[tuple[float, float]]
     sea_km: float = 0.0  # of which by ship
+    effort_km: float | None = None  # the off-road km as road km (atlas.terrain: by the ground); None = flat rate
 
     def days(self, pace: str = "foot") -> float:
         v = PACE_KM_PER_DAY[pace]
         overland = self.km - self.road_km - self.sea_km
-        return self.road_km / v + overland * OFFROAD_SLOWDOWN / v + self.sea_km / SHIP_KM_PER_DAY
+        effort = overland * OFFROAD_SLOWDOWN if self.effort_km is None else self.effort_km
+        return self.road_km / v + effort / v + self.sea_km / SHIP_KM_PER_DAY
 
     def summary(self) -> dict[str, Any]:
         return {"km": round(self.km), "road_km": round(self.road_km), "sea_km": round(self.sea_km),
@@ -172,10 +176,22 @@ class Route:
                 "path": [[round(x, 4), round(y, 4)] for x, y in self.path]}
 
 
-def route(a: tuple[float, float], b: tuple[float, float], net: RoadNet | None = None, land_geom=None) -> Route:
-    """The quicker of straight across country (taking ship over water) or via the roads (judged at foot pace)."""
+def route(a: tuple[float, float], b: tuple[float, float], net: RoadNet | None = None, land_geom=None,
+          ground=None) -> Route:
+    """The quickest way, judged at foot pace. With the atlas's ``ground`` (atlas.terrain): over the land cells and
+    roads, each km of ground as slow as it is, or straight across when part of the way is water. Without it: the
+    quicker of straight across country (taking ship over water) or via the roads, off-road at a flat rate."""
     straight = haversine_km(a, b)
     sea = straight * sea_fraction(a, b, land_geom) if straight > 1 else 0.0
+    if ground is not None and straight > 1:
+        from atlas import terrain
+        land_km = (straight - sea) * OFFROAD_WINDING
+        best = Route(land_km + sea, 0.0, straight, [a, b], sea_km=sea,
+                     effort_km=land_km * terrain.along(ground, a, b))
+        over = terrain.route(ground, a, b)  # straight across is a candidate too: short trips, coarse cells
+        if over is not None and over.days() < best.days():
+            best = over
+        return best
     best = Route((straight - sea) * OFFROAD_WINDING + sea, 0.0, straight, [a, b], sea_km=sea)
     if net and net.nodes and straight > 1:
         na, nb = net.nearest(a), net.nearest(b)
@@ -229,8 +245,10 @@ class Travel:
 
     def __init__(self, w: WorldView, atlas_dir: Path | None = None):
         self.w = w
+        from atlas.terrain import ground
         self.net = road_net(atlas_dir) if atlas_dir else RoadNet()
         self.land = land(atlas_dir)
+        self.ground = ground(atlas_dir) if atlas_dir else None
 
     def settlement(self, doc_id: str | None) -> str | None:
         """The outermost place containing this one (a tavern -> its town). Within one, everything is close by:
@@ -254,7 +272,7 @@ class Travel:
         sa = self.settlement(a_id)
         if sa and sa == self.settlement(b_id):
             return Route(0.0, 0.0, 0.0, [a, b])  # across town: no journey
-        return route(a, b, self.net, self.land)
+        return route(a, b, self.net, self.land, self.ground)
 
     def days(self, a_id: str | None, b_id: str | None, pace: str) -> int:
         """Whole days to get from a to b (0 if the same place or unknown)."""

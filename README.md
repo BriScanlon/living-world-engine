@@ -755,10 +755,13 @@ only what they know, on that branch and day.
 
 Distance now matters in the world:
 
-* **Routes** are the quicker of across country or along the atlas's roads (Dijkstra over the road network; sea lanes,
-  route group `searoutes`, are sailed at ship speed). Overland
-  stretches count as difficult terrain (half pace, 25% longer than the straight line); stretches over water go by
-  ship. Places in the same town are no journey.
+* **Routes** follow the ground and the roads (`atlas/terrain.py`): every land cell of the atlas's relief has a pace
+  of its own, as a share of road pace: open meadow, grassland and savanna about three quarters; hills, woods and
+  desert half (the SRD's difficult terrain); rainforest, taiga and fen a third to two fifths; mountains and ice a
+  quarter. The quickest way through the cells and the road network is taken (sea lanes, route group `searoutes`, are
+  sailed at ship speed), so a march goes round a range or through its pass instead of over the top, and takes a road
+  whenever that's quicker; stretches over water go by ship. An atlas without relief keeps the old flat rate (half pace
+  off-road, 25% longer than the straight line). Places in the same town are no journey.
 * **Paces** follow the SRD's overland travel: 24 miles a day on foot, 30 on horseback, 12 for an army, news at 30 with
   riders and merchants; ships make 48 miles a day.
 * **In forecasts**, an actor acting on a far-off place sets out at the start of the round and acts on arrival

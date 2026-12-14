@@ -86,7 +86,7 @@ def march(m, trav, who: str, dest: str, day: int, pace: str = "army", evt: str |
     end = trav.coords(dest)
     if not start or not end:
         return None
-    r = route(start, end, trav.net, trav.land)
+    r = route(start, end, trav.net, trav.land, trav.ground)
     days = max(1, math.ceil(r.days(pace) - 1e-9))
     band = [who] + [c["@id"] for c in _all(m, "Character") if c and active_at(c, day) and c.get("company") == who
                     and ((j and journey_at(m, c["@id"], day)) or (origin and (stored(m, c["@id"]) or {}).get("location")
