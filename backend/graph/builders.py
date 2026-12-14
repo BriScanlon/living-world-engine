@@ -69,6 +69,15 @@ def control(a: str, kind: str, target: str, *, start: int = 0, session: str | No
                  source_event=source_event, note=note, from_id=a, kind=kind, target_id=target)
 
 
+def presence(who: str, place: str, *, start: int, end: int, session: str | None = None,
+             source_event: str | None = None, note: str | None = None) -> dict[str, Any]:
+    """A past stay: ``who`` was at ``place`` from ``start`` until ``end`` (graph.presence)."""
+    d = _edge("PresenceEdge", "stay", (who, place), start=start, session=session, source_event=source_event,
+              note=note, who=who, place=place)
+    d["in_world_end"] = end
+    return d
+
+
 def knows(agent: str, fact: str, *, kind: str = "KNOWS", confidence: float = 1.0, start: int = 0,
           session: str | None = None, source_event: str | None = None, note: str | None = None) -> dict[str, Any]:
     return _edge("EpistemicEdge", "know", (agent, kind, fact), start=start, session=session,

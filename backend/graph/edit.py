@@ -224,7 +224,7 @@ def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = 
         raise ValueError(f"Can't edit {', '.join(sorted(unknown))} on a {doc['@type']}")
     if doc_id in (changes.get("parent"), changes.get("location")):
         raise ValueError("A place can't be inside itself")
-    new = dict(doc)
+    new = dict(w.saved(doc_id) or doc)  # as stored: a past day's view shows it where it was then
     with _catalogue(store, changes):
         for field, kind in fields.items():
             if field in changes:
@@ -233,8 +233,21 @@ def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = 
                     new.pop(field, None)
                 else:
                     new[field] = v
-    out = [new] if new != doc else []
-    changed = sorted(k for k in set(new) | set(doc) if new.get(k) != doc.get(k))
+    old = w.saved(doc_id) or doc
+    moves: list[dict[str, Any]] = []
+    if "location" in changes and doc["@type"] in ("Character", "Monster", "Item") \
+            and new.get("location") != doc.get("location"):
+        from graph.presence import plan_move, stays_of
+        moves, moved = plan_move(old, stays_of(w.all, doc_id), new.get("location"), day, note="Moved by the DM.")
+        # where it is now: the move's answer, or unchanged when only an earlier stay changed
+        now = (moved or old).get("location")
+        new = {k: v for k, v in new.items() if k != "location"}
+        if now:
+            new["location"] = now
+    out = ([new] if new != old else []) + moves
+    changed = sorted(k for k in set(new) | set(old) if new.get(k) != old.get(k))
+    if moves and "location" not in changed:
+        changed.append("location")  # an earlier stay changed, not where they are now
     if "controller" in changes:
         holder = _value("controller", ("Faction", "Character"), changes["controller"], w)
         held = [e for e in w.of_type("ControlEdge") if e["target_id"] == doc_id and e["kind"] == "CONTROLS"]

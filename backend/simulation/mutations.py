@@ -37,6 +37,33 @@ class Mutator:
     def exists(self, doc_id: str | None) -> bool:
         return bool(doc_id) and self.cur(doc_id) is not None
 
+    def settlement(self, place: str | None) -> str | None:
+        """The outermost place containing ``place`` (a tavern -> its town): moving within one is no journey."""
+        seen: set[str] = set()
+        d = self.cur(place) if place else None
+        while d and d.get("parent") and d["parent"] not in seen and self.cur(d["parent"]):
+            seen.add(d["parent"])
+            d = self.cur(d["parent"])
+        return d["@id"] if d else None
+
+    def move(self, who: str, place: str | None, day: int, evt: str | None, *, within: bool = False) -> bool:
+        """Put ``who`` at ``place`` from ``day`` (graph.presence). ``within=False``: not if it's already in that
+        settlement (acting in the next street isn't moving house). True if it moved."""
+        from graph.presence import MOVABLE, plan_move, stays_of
+        cur = self.cur(who)
+        if not cur or cur["@type"] not in MOVABLE or cur.get("in_world_end") is not None or not self.exists(place):
+            return False
+        stored = self.pending.get(who) or self.w.saved(who) or cur
+        here = stored.get("location")
+        if here == place or (not within and here and self.settlement(here) == self.settlement(place)):
+            return False
+        stays = {d["@id"]: d for d in self.w.all.values() if d["@type"] == "PresenceEdge"}
+        stays.update({i: d for i, d in self.pending.items() if d["@type"] == "PresenceEdge"})
+        edges, doc = plan_move(stored, stays_of(stays, who), place, day, by_event=evt, session=self.session)
+        for e in edges + ([doc] if doc else []):
+            self.put(e)
+        return bool(edges or doc)
+
     # ------------------------------------------------------------------ primitives
     def shift_trust(self, a: str, c: str, delta: int, day: int, evt: str, label: str | None = None,
                     note: str = "") -> dict[str, Any] | None:
@@ -103,7 +130,7 @@ class Mutator:
         evt = ev["@id"]
         self.put(ev)
         report: dict[str, Any] = {"event": evt, "title": draft.title, "shifts": [], "goals": [], "controls": [],
-                                  "deaths": [], "new_goals": [], "new_desires": []}
+                                  "deaths": [], "new_goals": [], "new_desires": [], "moves": []}
 
         for s in draft.relationship_shifts:
             r = self.shift_trust(s.from_id, s.to_id, s.delta, day, evt, s.label, s.reason)
@@ -144,6 +171,13 @@ class Mutator:
                               target=nd.target_id if self.exists(nd.target_id) else None, text=nd.target_text,
                               start=day, session=self.session, source_event=evt, note=nd.reason or None))
             report["new_desires"].append(nd.model_dump())
+        # where people end up: actors arrive where they acted; the arbiter's moves after that (going home, fleeing)
+        where = ev.get("location")
+        wanted = [(a, where) for a in actors if where and a not in draft.killed_ids] + \
+                 [(mv.who_id, mv.to_id) for mv in draft.moves if mv.who_id not in draft.killed_ids]
+        for who, to in wanted:
+            if self.move(who, to, day, evt, within=any(mv.who_id == who for mv in draft.moves)):
+                report["moves"].append({"who": who, "to": to})
         for w in set(draft.witnesses) | set(a for a in actors if a.startswith(AGENTISH)):
             self.learn(w, evt, day, evt)
         for kg in draft.knowledge_gained:

@@ -77,13 +77,15 @@ def end_doc(store: GraphStore, doc_id: str, how: str, branch: str = "main", day:
     moved = 0
     if d["@type"] == "Faction":
         for c in w.members_of(doc_id):
-            out[c["@id"]] = {k: v for k, v in c.items() if k != "faction"}
+            out[c["@id"]] = {k: v for k, v in w.saved(c["@id"]).items() if k != "faction"}
     if d["@type"] == "Location":
         to = d.get("parent")
+        from graph.presence import move
         for x in w.of_type("Character", "Monster", "Item"):
             if x.get("location") in ended and x["@id"] not in out:
-                moved += 1
-                out[x["@id"]] = {**x, "location": to} if to else {k: v for k, v in x.items() if k != "location"}
+                moved += 1  # out to the place around it, from today (their stay here becomes history)
+                for m in move(w, x["@id"], to, note=f"{d['name']} was {how}"):
+                    out[m["@id"]] = m
     event = None
     if record:
         words = ways[how]

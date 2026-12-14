@@ -229,6 +229,9 @@ def apply_session_delta(state: SimState, config) -> dict[str, Any]:
             for ch in world.of_type("Character"):
                 if ch.get("location") == loc:
                     m.learn(ch["@id"], evt, day, evt)
+        if loc:  # the party was there: its members end the action there (and set out from there next)
+            rep["moves"] = [{"who": c["@id"], "to": loc} for c in world.members_of(pid)
+                            if c.get("kind") != "deity" and m.move(c["@id"], loc, day, evt)]
         affected |= set(targets) | set(victims) | ({loc} if loc else set())
         reports.append(rep)
 

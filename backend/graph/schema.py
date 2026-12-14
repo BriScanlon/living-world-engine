@@ -30,6 +30,8 @@ from typing import Any
 NODE_TYPES = ["Character", "Faction", "Location", "Province", "Item", "Monster", "Event", "Rumor", "Goal"]
 AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
+# where someone or something was, between two days (graph.presence); not an agent-to-agent tie, so not in EDGE_TYPES
+HISTORY_TYPES = ["PresenceEdge"]
 META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry"]
 
 DESIRE_KINDS = ["WANTS", "NEEDS", "FEARS"]
@@ -233,6 +235,16 @@ SCHEMA: list[dict[str, Any]] = [
         "from_id": "Entity",
         "kind": "ControlKind",
         "target_id": "Entity",
+    },
+    {
+        "@type": "Class",
+        "@id": "PresenceEdge",
+        "@inherits": ["TemporalEdge"],
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "A past stay: who was at place from in_world_start until in_world_end (always "
+                                       "closed). The entity's own location field is where it is now."},
+        "who": "Entity",
+        "place": "Location",
     },
     {
         "@type": "Class",

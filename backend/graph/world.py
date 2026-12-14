@@ -44,6 +44,23 @@ class WorldView:
             or (d["@type"] in ("Event", "Rumor") and (day is None or (d.get("in_world_start") or 0) <= day))
         }
         self._adj: dict[str, set[str]] | None = None
+        self.stored: dict[str, dict[str, Any]] = {}  # docs as saved, for those shown where they were that day
+        if day is not None:
+            self._where_they_were()
+
+    def _where_they_were(self) -> None:
+        """On a past day, put people, creatures and things where they were then (a PresenceEdge covering the day):
+        their own ``location`` is where they are now. Everything reading ``location`` then follows the day."""
+        for p in [d for d in self.docs.values() if d["@type"] == "PresenceEdge"]:
+            who = self.docs.get(p.get("who"))
+            if who and who.get("location") != p.get("place"):
+                self.stored.setdefault(who["@id"], who)
+                moved = {**who, "location": p["place"]}
+                self.docs[who["@id"]] = self.all[who["@id"]] = moved
+
+    def saved(self, doc_id: str) -> dict[str, Any] | None:
+        """A doc as stored (its ``location`` is where it is now), whatever day this view shows."""
+        return self.stored.get(doc_id) or self.all.get(doc_id)
 
     # ------------------------------------------------------------------ lookup
     @classmethod

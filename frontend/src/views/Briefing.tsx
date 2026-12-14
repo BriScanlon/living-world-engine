@@ -446,6 +446,22 @@ function Shifts({ data }: { data: BriefingT }) {
         )}
       </Card>
 
+      {!!s.moves?.length && (
+        <Card title="Who went where" subtitle="People, creatures and things somewhere else by the end, and the day they left.">
+          <ul className="space-y-1.5 text-sm">
+            {s.moves.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-baseline gap-x-2">
+                {m.day != null && <span className="font-mono text-xs text-ink-400">d{m.day}</span>}
+                <span className="text-ink-100">{m.name}</span>
+                <span className="text-ink-400">{m.from?.name ?? "nowhere"} → </span>
+                <span className="text-ember-300">{m.to?.name ?? "gone"}</span>
+                {m.event && <span className="text-xs italic text-ink-400">({m.event})</span>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <Card title="What each agent learned" subtitle="New KNOWS / BELIEVES edges — this gates what they can act on next session." className="xl:col-span-2">
         <div className="grid gap-3 md:grid-cols-2">
           {s.knowledge.map((k) => (
