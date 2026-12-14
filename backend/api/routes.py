@@ -416,6 +416,125 @@ def world_found(body: FoundBody) -> dict[str, Any]:
     return out
 
 
+
+class DungeonSpec(BaseModel):
+    lon: float
+    lat: float
+    kind: str = "lair"
+    name: str | None = Field(default=None, max_length=80)
+    levels: int = Field(default=2, ge=1, le=4)
+    rooms: int = Field(default=7, ge=3, le=15)
+    party_level: int | None = Field(default=None, ge=1, le=20)
+    party_size: int | None = Field(default=None, ge=1, le=8)
+    denizens: list[str] = Field(default_factory=list, max_length=12)
+    boss: str | None = Field(default=None, max_length=80)
+    lair_of: str | None = None          # a Monster of the world who rules here
+    story: str | None = Field(default=None, max_length=2000)
+    seed: str | None = Field(default=None, max_length=80)
+    town: str | None = Field(default=None, max_length=80)
+    locals_know: bool = True
+    party: str | None = None            # "visited" | "heard"
+    to_vtt: bool = True                 # draw its levels for the VTT straight away
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.get("/dungeons/suggest")
+def dungeon_suggest(lon: float, lat: float, branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """What the dungeon wizard offers at a spot: kinds that suit it (with names, hooks, denizens), the party, and
+    creatures of the world nearby that could rule it."""
+    from dungeon.service import suggest
+    try:
+        return suggest(_store(), lon, lat, branch, day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/dungeons/plan")
+def dungeon_plan(body: DungeonSpec) -> dict[str, Any]:
+    """Preview: the whole dungeon the wizard's choices make (nothing is saved)."""
+    from dungeon.service import party_of, plan
+    from graph.world import WorldView
+    from srd.homebrew import overlay_entries
+    w = WorldView(_store().all_documents(body.branch))
+    try:
+        return plan(body.model_dump(), party_of(w), overlay_entries(_store()))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/dungeons")
+def dungeon_save(body: DungeonSpec) -> dict[str, Any]:
+    """Make the dungeon in the world (one ``[dm] Founded`` commit) and, with ``to_vtt``, draw its levels for the VTT
+    in the background (the job tray shows it)."""
+    from dungeon.service import save
+    try:
+        out = save(_store(), body.model_dump(), body.branch, body.day)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if body.branch == MAIN:
+        _sync_added()
+    if body.to_vtt:
+        out["job"] = _dungeon_maps_job(out["id"], out["name"], body.branch)
+    return out
+
+
+def _dungeon_maps_job(place_id: str, name: str, branch: str, push: int | None = None) -> str | None:
+    import auth
+    import jobs
+    from vtt_link import client
+    if not client.configured():
+        return None
+    job = jobs.track("dungeon", f"Maps of {name}", place=place_id, branch=branch)
+    store = _store()
+
+    def work() -> None:
+        from dungeon.service import to_vtt
+        try:
+            to_vtt(store, place_id, branch, push,
+                   progress=lambda f, msg: jobs.update(job, {"progress": f, "message": msg}))
+            jobs.update(job, {"status": "done", "message": "On the VTT: denizens hidden on each level"})
+        except Exception as e:  # noqa: BLE001 - shown in the tray
+            jobs.update(job, {"status": "failed", "error": str(e)})
+    auth.spawn(work, f"dungeon-{job['id']}")
+    return job["id"]
+
+
+@router.get("/dungeons/{uid}")
+def dungeon_get(uid: str, branch: str = MAIN) -> dict[str, Any]:
+    """A dungeon's plan: levels, rooms with their keys, and the VTT maps made of it."""
+    from dungeon.service import load
+    try:
+        return load(_store(), f"Location/{uid}", branch)
+    except (KeyError, ValueError) as e:
+        raise HTTPException(404, "No plan for that dungeon") from e
+
+
+class DungeonTable(BaseModel):
+    level: int = Field(default=0, ge=0, le=3)
+    redraw: bool = False
+    branch: str = MAIN
+
+
+@router.post("/dungeons/{uid}/table")
+def dungeon_table(uid: str, body: DungeonTable) -> dict[str, Any]:
+    """Put a level on the table (fog hides it until the DM reveals it); ``redraw`` (or no maps yet) draws them first,
+    in the background."""
+    from dungeon.service import load, table_level
+    from vtt_link.client import VTTError
+    try:
+        p = load(_store(), f"Location/{uid}", body.branch)
+    except (KeyError, ValueError) as e:
+        raise HTTPException(404, "No plan for that dungeon") from e
+    if body.redraw or not p.get("maps"):
+        return {"job": _dungeon_maps_job(p["id"], p["name"], body.branch, body.level)}
+    try:
+        return table_level(_store(), p["id"], body.level, body.branch)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    except VTTError as e:
+        raise HTTPException(502, str(e)) from e
+
 def _sync_added() -> None:
     """The DM's own towns, villages and castles onto the parchment map (atlas.added)."""
     from atlas import added

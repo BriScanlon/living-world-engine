@@ -222,6 +222,18 @@ async def place_token(body: TokenPlace) -> dict:
     return token
 
 
+@app.put("/api/maps/{map_id}/tokens")
+async def set_map_tokens(map_id: str, body: list[TokenPlace]) -> dict:
+    """Lay out a library map's tokens (replacing them), whether or not it is on the table."""
+    asset = svc.db.get_asset(map_id)
+    if not asset or asset.get("asset_type") != "map":
+        raise HTTPException(404, "No such map")
+    if len(body) > 200:
+        raise HTTPException(400, "Too many tokens")
+    tokens = await svc.table.set_map_tokens(map_id, [t.model_dump(exclude_none=True) for t in body])
+    return {"tokens": len(tokens)}
+
+
 @app.delete("/api/table/tokens")
 async def clear_tokens() -> dict:
     await svc.table.clear_tokens()

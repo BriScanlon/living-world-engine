@@ -294,6 +294,22 @@ class TableService:
         await self.broadcast_tokens()
         return token
 
+    async def set_map_tokens(self, map_id: str, raws: list[Any]) -> list[dict[str, Any]]:
+        """Replace the tokens of a map in the library (shown or not): an engine laying out a dungeon level's denizens
+        before the map is put on the table. Built like placed tokens (library pictures only)."""
+        out = []
+        for raw in raws[:tk.MAX_TOKENS]:
+            t = tk.new_token(raw, count=len(out), asset_lookup=self.db.get_asset)
+            if t:
+                out.append(t)
+        if self._map_key() == map_id:
+            self.tokens = out
+            self._save_tokens_now()
+            await self.broadcast_tokens()
+        else:
+            self.db.set_tokens(map_id, tk.stored(out))
+        return out
+
     async def clear_tokens(self) -> None:
         self.tokens = []
         self._save_tokens_now()

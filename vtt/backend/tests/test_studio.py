@@ -137,3 +137,14 @@ def test_store_paint_a_mask_and_export_to_the_table(client):
     assert client.delete(f"/api/studio/{doc_id}").json()["ok"]
     assert client.get(f"/api/studio/{doc_id}").status_code == 404
     assert client.get(f"/api/maps/{asset['id']}").status_code == 200  # the library map stays
+
+
+
+def test_dungeon_stamps_draw_at_their_footprint():
+    from app.studio import stamps
+    for name, (w, h) in {"stairs.down": (1, 2), "table": (2, 1), "sarcophagus": (1, 2), "chest": (0.9, 0.6)}.items():
+        img = stamps.draw(name, 100, 3)
+        assert img.size == (int(100 * (w + 0.2)), int(100 * (h + 0.2)))
+        assert img.getchannel("A").getbbox()  # something drawn
+    for name in ("bones", "altar", "bed", "statue", "pillar", "rubble", "brazier", "decal.trap", "stairs.up"):
+        assert name in stamps.STAMPS and stamps.draw(name, 60, 1).getchannel("A").getbbox()

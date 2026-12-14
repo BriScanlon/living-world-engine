@@ -287,6 +287,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
             continue
         if "local-map" in (loc.get("tags") or []) and not (pv and pv.where == loc["@id"]):
             continue  # a battle map's spot: its footprint marks it (a dot per map made grids of them), unless the party is there
+        if loc.get("location_type") == "room":
+            continue  # a dungeon's rooms: its card shows them, the globe the dungeon
         xy = _coords(w, loc["@id"])
         if not xy:
             continue

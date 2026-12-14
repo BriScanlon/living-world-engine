@@ -33,8 +33,10 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
     - ``places``: ``[{"name", "location_type", "description"}]`` inside it
     - ``people``: ``[{"name", "role", "description", "at": <index into places>|None, "faction"}]``, new characters
     - ``creatures``: ``[{"name", "srd_ref", "count", "at"}]``, new monsters
+    - ``things``: ``[{"name", "srd_ref", "item_type", "rarity", "value", "description", "at"}]``, new items
     - ``move``: ids of characters, monsters and items already in the world that are here from the day
-    - ``locals_know``: everyone here (and the holder) knows of the place and the places inside it
+    - ``locals_know``: everyone here (and the holder) knows of the place and the places inside it (only of the place
+      itself with ``known_inside: false``); ``known_from``: a place whose people know of it too (a dungeon's nearby town)
     - ``party``: ``"visited"`` | ``"heard"`` | None, what the players know of it
     """
     docs = store.all_documents(branch)
@@ -98,6 +100,14 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
             if c.get(k):
                 mf[k] = c[k]
         add("Monster", mf)
+    for t in spec.get("things") or []:
+        if not (t.get("name") or "").strip():
+            continue
+        tf = {"name": t["name"], "location": where(t.get("at"))}
+        for k in ("srd_ref", "item_type", "rarity", "value", "description"):
+            if t.get(k) not in (None, ""):
+                tf[k] = t[k]
+        add("Item", tf)
 
     moved = 0
     for i in spec.get("move") or []:
@@ -113,9 +123,11 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
     knowers: list[str] = []
     if spec.get("locals_know", True):
         knowers = _locals(w, place["@id"])
+        if spec.get("known_from") and w.get(spec["known_from"]):
+            knowers += [k for k in _locals(w, spec["known_from"]) if k not in knowers]
         if holder and holder not in knowers:
             knowers.append(holder)
-        made = [place["@id"], *inside]
+        made = [place["@id"], *inside] if spec.get("known_inside", True) else [place["@id"]]
         out += [b.knows(a, f, start=day, note="A local: knows the places of their own town.")
                 for a in knowers for f in made]
     party = spec.get("party")
@@ -124,9 +136,11 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
                            confidence=1.0 if party == "visited" else 0.6, start=day, session=f"dm/{branch}",
                            note="The party has been here" if party == "visited" else "The DM marked this on the atlas"))
     people = sum(1 for d in out if d["@type"] in ("Character", "Monster") and d["@id"] not in (spec.get("move") or []))
+    things = sum(1 for d in out if d["@type"] == "Item")
     parts = [f"{len(inside)} places" if inside else "", f"{people} people and creatures" if people else "",
-             f"{moved} moved in" if moved else ""]
+             f"{things} things" if things else "", f"{moved} moved in" if moved else ""]
     detail = ", ".join(p for p in parts if p)
     store.upsert(out, branch, f"[dm] Founded {place['name']}" + (f" ({detail})" if detail else ""))
     return {"id": place["@id"], "day": day, "places": inside, "known_by": len(knowers), "moved": moved,
-            "ruler": ruler, "holder": holder}
+            "ruler": ruler, "holder": holder,
+            "made": [d["@id"] for d in out if d["@type"] in ("Monster", "Item")]}

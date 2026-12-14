@@ -507,6 +507,42 @@ export interface OwnPlanJob {
   spec: { population: number; layout: string; walls: string; wharves: number; landmarks: string[]; districts: string[]; streets?: string } | null;
 }
 
+/** The dungeon wizard (backend dungeon/): what a spot suggests, the plan its choices make, and the saved plan. */
+export interface DungeonKind {
+  id: string; label: string; blurb: string; cave: boolean; name: string; hooks: string[]; denizens: string[]; bosses: string[];
+}
+export interface DungeonSuggest {
+  lon: number; lat: number; day: number; seed: string;
+  biome: { index: number; name: string } | null; nearest: { id: string; name: string; km: number; direction: string } | null;
+  town: string | null; province: { id: string; name: string } | null;
+  party: { level: number; size: number; name: string | null };
+  kinds: DungeonKind[];
+  creatures: { id: string; name: string; km: number; challenge: string | null; where: string }[];
+  levels: number; rooms: number;
+}
+export interface DungeonSpec {
+  lon: number; lat: number; kind: string; name?: string | null; levels: number; rooms: number;
+  party_level?: number | null; party_size?: number | null; denizens?: string[]; boss?: string | null;
+  lair_of?: string | null; story?: string | null; seed?: string | null; town?: string | null;
+  locals_know?: boolean; party?: "visited" | "heard" | null; to_vtt?: boolean;
+}
+export interface DungeonRoom {
+  id: string; n: number; role: string; title: string; key: string; pts: [number, number][]; cx: number; cy: number;
+  hidden: boolean; place_id?: string; master?: string;
+  monsters: { ref: string; name: string; cr: string; xp: number; count: number }[];
+  trap: { name: string } | null; treasure: { gp: number; items: { name: string; rarity: string }[] } | null; secret: string | null;
+}
+export interface DungeonLevel {
+  index: number; size: [number, number]; cave: boolean; rooms: DungeonRoom[];
+  ways: { a: string; b: string; pts: [number, number][]; width: number; secret: boolean }[];
+  stairs: { up: string | null; down: string | null };
+}
+export interface DungeonPlan {
+  id?: string; kind: string; name: string; seed: string; story: string; party_level: number; party_size: number;
+  tier: number; xp: number; rooms: number; levels: DungeonLevel[];
+  maps?: { level: number; studio_id: string; asset_id: string; title: string }[];
+}
+
 /** A settlement or stronghold founded whole (POST /world/found; backend graph/found.py). `at`: index into places. */
 export interface FoundSpec {
   place: Record<string, unknown>;
@@ -672,6 +708,15 @@ export const api = {
   found: (body: FoundSpec & { branch: string; day: number | null }) =>
     req<{ id: string; day: number; places: string[]; known_by: number; moved: number; ruler: string | null; holder: string | null }>(
       "/world/found", json(body)),
+  dungeonSuggest: (lon: number, lat: number, branch: string, day: number | null) =>
+    req<DungeonSuggest>(`/dungeons/suggest?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  dungeonPlan: (body: DungeonSpec & { branch: string }) => req<DungeonPlan>("/dungeons/plan", json(body)),
+  dungeonSave: (body: DungeonSpec & { branch: string; day: number | null }) =>
+    req<{ id: string; name: string; rooms: number; levels: number; known_by: number; xp: number; job?: string | null }>(
+      "/dungeons", json(body)),
+  dungeon: (id: string, branch: string) => req<DungeonPlan>(`/dungeons/${id.replace(/^Location\//, "")}?branch=${enc(branch)}`),
+  dungeonTable: (id: string, body: { level: number; redraw?: boolean; branch: string }) =>
+    req<{ job?: string | null; asset_id?: string }>(`/dungeons/${id.replace(/^Location\//, "")}/table`, json(body)),
   spot: (lon: number, lat: number, branch: string, day: number | null) =>
     req<Spot>(`/atlas/spot?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   march: (body: { id: string; to: string; branch: string; day: number | null; pace?: string | null }) =>
