@@ -280,7 +280,8 @@ function NewCompany({ at, branch, onDone, onCancel }: { at: NamedDoc; branch: st
     setBusy(true); setErr(null);
     try {
       const n = parseInt(troops, 10);
-      await api.addDoc({ type: "Company", branch, day: null, locals_know: true, fields: {
+      // spies are a secret: nobody where they are knows of them (their own faction does)
+      await api.addDoc({ type: "Company", branch, day: null, locals_know: kind !== "spies", fields: {
         name: name.trim(), company_kind: kind, location: at.id, ...(faction ? { faction } : {}), ...(leader ? { leader } : {}),
         ...(Number.isFinite(n) && n > 0 ? { troops: n } : {}), ...(description.trim() ? { description: description.trim() } : {}) } });
       onDone();

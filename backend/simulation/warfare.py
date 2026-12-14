@@ -252,7 +252,8 @@ def intercepts(m, trav, world, lo: int, hi: int, apply, report: list) -> None:
     for step in range(lo * STEPS + 1, hi * STEPS + 1):  # a few times a day: closing at speed, they'd pass between days
         t = step / STEPS
         day = math.floor(t)
-        cs = [c for c in companies(m, day) if (c.get("troops") or 0) > 0 and c["@id"] not in fought]
+        cs = [c for c in companies(m, day) if (c.get("troops") or 0) > 0 and c["@id"] not in fought
+              and c.get("company_kind") != "spies"]  # spies slip past
         moving = {c["@id"] for c in cs if journey_at(m, c["@id"], t)}
         if not moving:
             continue

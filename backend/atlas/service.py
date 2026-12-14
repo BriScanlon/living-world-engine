@@ -499,6 +499,13 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
         from simulation.strength import force, unit
         band = [d, *[c for c in w.of_type("Character") if c.get("company") == me]]
         out["strength"] = force([unit(w, x) for x in band])
+        if d.get("company_kind") == "spies" and d.get("location") and d.get("faction"):
+            from atlas.travel import for_world
+            t = for_world(w)
+            town = t.settlement(d["location"])
+            seat = (w.get(d["faction"]) or {}).get("headquarters")
+            out["watching"] = {"town": ref(town), "faction": ref(d["faction"]),
+                               "late": t.days(town, seat, "horse") if seat else 0}
     if d.get("on_road"):
         r = d["on_road"]
         out["on_road"] = {"to": ref(r["to"]), "from": ref(r["from"]), "set_out": r["set_out"], "arrives": r["arrives"],

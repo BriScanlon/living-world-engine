@@ -105,6 +105,12 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   day, the stronger wins, a `conflict` event) and `upkeep` (`UPKEEP_TROOPS`, `DESERT`). `warfare.march` also writes
   sightings (`SIGHT_KM`). `Mutator.move` never moves a Company: companies only march. Node `_data.companies`;
   briefing `shifts.companies`.
+  Spies (`simulation/spies.py`, after `intercepts` each round): `watching` = `spies` companies standing in a
+  settlement; `report` makes the faction KNOW each of the round's events there (not its own) at event day + horse days
+  to its seat (members at once); `hunt` rolls `rng_for(seed, round, "spies", id)` against `CATCH` (+busy, or
+  `CATCH_KNOWN` if the holder (`_holder`: settlement's or its province's controller's side) knows the ring): an event,
+  the company ended, members lose `company`, holder KNOWS ring + faction, trust `SOURED`. Spies don't fight
+  (`intercepts`, `Forces.side`); the card has `watching`.
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in

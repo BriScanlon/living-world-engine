@@ -1316,6 +1316,13 @@ export default function Atlas({ branches, route }: {
                     <span className="text-ink-400"> · set out d{detail.on_road.set_out}, arrives d{detail.on_road.arrives}{detail.on_road.pace ? ` (${detail.on_road.pace} pace)` : ""}</span>
                   </p>
                 )}
+                {detail.watching && (
+                  <p className="mt-1 text-sm text-violet-300">
+                    Watching <Follow id={detail.watching.town.id} name={detail.watching.town.name} go={follow} />: what happens there
+                    reaches {detail.watching.faction.name} {detail.watching.late ? `${detail.watching.late} day${detail.watching.late === 1 ? "" : "s"} later` : "the same day"}.
+                    <span className="text-ink-400"> The town's holder may catch them.</span>
+                  </p>
+                )}
                 {detail.strength && detail.type === "Company" && (
                   <p className="mt-1 text-xs text-ink-400" title={detail.strength.units.join(", ")}>
                     Strength <span className="font-mono text-ink-200">{detail.strength.strength}</span> · {detail.strength.units.slice(0, 3).join(", ")}
