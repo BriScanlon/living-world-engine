@@ -446,6 +446,8 @@ export interface PlaceDetail {
   known_by_total?: number;
   /** what a person or realm wants, needs and fears, most pressing first */
   desires?: { id?: string; kind: DesireKind; priority: number | null; target: Ref | null; text: string | null }[];
+  /** DM: how it can be ended (died, left, disbanded, destroyed...); empty for what can't */
+  endings?: string[];
   /** the DM's newest edit to it (Undo takes just that edit back) */
   last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;
@@ -626,6 +628,9 @@ export const api = {
       "/world/found", json(body)),
   spot: (lon: number, lat: number, branch: string, day: number | null) =>
     req<Spot>(`/atlas/spot?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  endDoc: (body: { id: string; how: string; note?: string | null; record?: boolean; branch: string; day: number | null }) =>
+    req<{ ended: string[]; edges: number; moved: number; event: string | null; day: number; commit: string | null }>(
+      "/world/end", json(body)),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),

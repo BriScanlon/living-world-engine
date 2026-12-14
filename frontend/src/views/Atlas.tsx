@@ -8,6 +8,7 @@ import { navigate, WorldRoute } from "../route";
 import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
 import MotivesEditor, { MotiveDraft, MotiveLine, motiveOf, NO_MOTIVE } from "./Motives";
 import { askNewFaction, newFaction } from "./NewFaction";
+import EndIt, { Ended } from "./EndIt";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
 let protocolAdded = false;
@@ -947,7 +948,10 @@ export default function Atlas({ branches, route }: {
     },
     [branch, day, view],
   );
-  const closeDetail = () => { wanted.current = null; setDetail(null); };
+  const closeDetail = () => { wanted.current = null; setDetail(null); setEnding(false); };
+  const [ending, setEnding] = useState(false);
+  const [ended, setEnded] = useState<(Ended & { undoing?: boolean; error?: string }) | null>(null);
+  useEffect(() => setEnding(false), [detail?.id]);
   openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
   // The link and the atlas follow each other. A link opened (Back, Forward, a bookmark, the job tray's Open)
   // switches to its forecast and opens its place once that forecast has loaded; opening or closing a card here
@@ -1176,6 +1180,20 @@ export default function Atlas({ branches, route }: {
         </div>
 
         <div className="scroll-thin space-y-4 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:pr-1">
+          {ended && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-ink-200" role="status">
+              <span className="min-w-0 flex-1">{ended.text}</span>
+              {ended.commit && (
+                <Button variant="ghost" className="py-0.5" disabled={ended.undoing} onClick={async () => {
+                  setEnded({ ...ended, undoing: true });
+                  try { await api.undoEdit(ended.commit!, ended.branch); setEnded(null); load(); }
+                  catch (e) { setEnded({ ...ended, undoing: false, error: (e as Error).message }); }
+                }}>Undo</Button>
+              )}
+              <button type="button" aria-label="Dismiss" className="text-ink-400 hover:text-ink-100" onClick={() => setEnded(null)}>✕</button>
+              {ended.error && <span className="w-full text-xs text-rose-300">{ended.error}</span>}
+            </div>
+          )}
           {detail ? (
             <div className="fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none">
             <div className="sticky top-0 z-10 flex justify-center rounded-t-2xl bg-ink-900 pt-2 xl:hidden" aria-hidden>
@@ -1198,9 +1216,17 @@ export default function Atlas({ branches, route }: {
                       mapRef.current?.easeTo({ center: [lon, lat], zoom: Math.max(mapRef.current.getZoom(), PLACE_ICONS_FROM) });
                     }}>Move</Button>
                 )}
+                {detail.view !== "party" && !!detail.endings?.length && !editing && (
+                  <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
+                    onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
+                )}
                 <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
               {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
+              {ending && (
+                <EndIt key={detail.id} detail={detail} branch={branch} day={day} onCancel={() => setEnding(false)}
+                  onEnded={(e) => { setEnded(e); closeDetail(); setTrail([]); load(); }} />
+              )}
               {editing && detail.editable && (
                 <EditDoc detail={detail} branch={branch} day={day} onCancel={() => setEditing(false)}
                   bar={<WriteBar branch={branch} day={day} today={today} onToday={toToday} />}

@@ -504,6 +504,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
   need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
   know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
+* **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
+  is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
+  the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it
+  is gone with its ties, motives, holdings and goals (earlier days keep it), optionally recorded as an event on the day
+  with a note. A notice offers **Undo** (`POST /api/world/end`: `{id, how, note, record, branch, day}`).
 * **Motives** — a person's or faction's card has a **Motives** tab: what they **want**, **need** and **fear** (someone
   or something in the world, or a few words, and how much), and their **goals**, each with a progress clock (segments,
   how many are done, how often it ticks off-screen) and what it is aimed at. ✎ changes one; *No longer* ends a motive,
@@ -919,6 +924,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
+| POST | `/api/world/end` | end something from a day: `{id, how (died\|left\|vanished\|disbanded\|destroyed\|abandoned\|slain\|gone\|lost), note, record, branch, day}` |
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |
 | POST | `/api/world/goal` | a new goal with a clock, or a change to one (`goal`): `{owner, name, target, segments, progress, every, priority, description}`; `{goal, end: achieved\|failed\|abandoned}` ends it |
 | POST | `/api/world/knows` | an agent knows / believes something from a day, or forgets it (`kind: null`): `{agent, fact, kind, branch, day}` |

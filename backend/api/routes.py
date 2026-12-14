@@ -526,6 +526,28 @@ def world_goal(body: GoalBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
+class EndBody(BaseModel):
+    id: str
+    how: str                     # died, left, disbanded, destroyed... (graph.ending.ENDINGS)
+    note: str | None = None
+    record: bool = True          # as an event on the day
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/end")
+def world_end(body: EndBody) -> dict[str, Any]:
+    """End something from ``day``: a death, a departure, a faction disbanded, a place destroyed, a thing lost."""
+    from graph.ending import end_doc
+    try:
+        out = end_doc(_store(), body.id, body.how, body.branch, body.day, body.note, body.record)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if body.id.startswith("Location/") and body.branch == MAIN:
+        _sync_added()
+    return out
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}
