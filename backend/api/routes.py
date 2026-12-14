@@ -468,6 +468,61 @@ def world_knows(body: KnowsBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
+class DesireBody(BaseModel):
+    agent: str
+    kind: str = Field(default="WANTS", pattern="^(WANTS|NEEDS|FEARS)$")
+    target: str | None = None    # someone or something in the world
+    text: str | None = None      # or in words
+    priority: float | None = None
+    replace: str | None = None   # the desire this one takes the place of
+    end: str | None = None       # a desire to end instead
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/desire")
+def world_desire(body: DesireBody) -> dict[str, Any]:
+    """A person or faction wants, needs or fears something from ``day`` (a DesireEdge), or no longer does."""
+    from graph.motives import end_desire, set_desire
+    try:
+        if body.end:
+            return end_desire(_store(), body.end, body.branch, body.day)
+        return set_desire(_store(), body.agent, body.kind, body.target, body.text, body.priority, body.branch,
+                          body.day, replace=body.replace)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+class GoalBody(BaseModel):
+    owner: str
+    goal: str | None = None      # change this one; none: a new goal
+    name: str = ""
+    target: str | None = None
+    segments: int = 6
+    progress: int = 0
+    every: int = 3
+    priority: float | None = None
+    description: str | None = None
+    end: str | None = Field(default=None, pattern="^(achieved|failed|abandoned)$")  # end ``goal`` so
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.post("/world/goal")
+def world_goal(body: GoalBody) -> dict[str, Any]:
+    """A new goal with a progress clock for a person or faction, a change to one, or one ended."""
+    from graph.motives import end_goal, set_goal
+    try:
+        if body.end:
+            if not body.goal:
+                raise ValueError("Which goal ends?")
+            return end_goal(_store(), body.goal, body.end, body.branch, body.day)
+        return set_goal(_store(), body.owner, body.name, body.target, body.segments, body.progress, body.every,
+                        body.priority, body.description, body.branch, body.day, goal=body.goal)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 # =========================================================================== atlas
 ATLAS_FILES = {"land.geojson", "biomes.geojson", "provinces.geojson", "rivers.geojson", "roads.geojson",
                "burgs.geojson", "waters.geojson", "villages.geojson", "tiles.pmtiles"}

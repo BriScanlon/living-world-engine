@@ -443,6 +443,15 @@ agent's marks of things, not events; capped `KNOWN_SHOWN`) and `known_by` to eve
 only in the party view. `AtPlace` rows are `draggable` (`DRAG_DOC`); the map's wrapper `dropOnMap` finds the place
 marker under the drop (`places`/`place-icons`) and edits `location`.
 
+Motives (`graph/motives.py`): `set_desire` (WANTS/NEEDS/FEARS a target and/or `target_text`, priority 0..1; `replace`
+ends the desire it takes the place of, and the same motive at another strength is ended too; an edge made the same
+day is overwritten, since its uid has no priority) and `end_desire`; `set_goal` makes a `Goal` (uid seeded by owner,
+name, day; progress kept below `segments`: a full clock is `end_goal(..., "achieved")`) or edits one in place, like the
+forecast's `mutations` do; `end_goal` sets `status` and closes it. `motives(w, d)` gives the card `desires` (with ids)
+and `goals` (with `every`, `priority`, `description`). Frontend `views/Motives.tsx` (`MotivesEditor`, `Clock`), the
+card's `motives` tab (DM view, agents); History shows goals only in the party view. `views/cardParts.tsx` holds what
+cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, `Follow`.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of

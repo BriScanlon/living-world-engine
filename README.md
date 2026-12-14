@@ -498,6 +498,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   only believes) and ✕ to forget (`POST /api/world/knows`). Every other card has **Who knows**. Forecasts only use
   what an agent knows, so this is how a new place or person enters their plans. Changes end the old fact on the day
   shown and start the new one (the past keeps its feelings), and the card's Undo takes them back.
+* **Motives** — a person's or faction's card has a **Motives** tab: what they **want**, **need** and **fear** (someone
+  or something in the world, or a few words, and how much), and their **goals**, each with a progress clock (segments,
+  how many are done, how often it ticks off-screen) and what it is aimed at. ✎ changes one; *No longer* ends a motive,
+  and a goal ends as *Achieved*, *Failed* or *Abandoned* (`POST /api/world/desire`, `POST /api/world/goal`). These are
+  what forecasts plan from, so this is how you set an NPC's agenda; a motive's target counts as known to them.
 * **Drag to move** — on a desktop, drag someone from a place's *Who's here* (or a creature or thing) onto another
   place's marker on the map to move them there.
 * **Where a change lands** — every atlas card (and the Local map panel) says where its changes save: *canon* or a
@@ -908,6 +913,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
+| POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |
+| POST | `/api/world/goal` | a new goal with a clock, or a change to one (`goal`): `{owner, name, target, segments, progress, every, priority, description}`; `{goal, end: achieved\|failed\|abandoned}` ends it |
 | POST | `/api/world/knows` | an agent knows / believes something from a day, or forgets it (`kind: null`): `{agent, fact, kind, branch, day}` |
 | GET | `/api/catalogue/search?q=&kind=monster\|species\|item` | SRD and this campaign's homebrew entries by name, homebrew first (with `cr`, `rarity`) |
 | GET | `/api/atlas/spot?lon=&lat=&branch=&day=` | where a new place there would be: province, town, district, the building under it, what it could be inside |
