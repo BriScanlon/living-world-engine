@@ -2,7 +2,7 @@
 // who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, Branch, CodexKind, CodexRow, NamedDoc, WROTE_EVENT } from "../api";
+import { api, Branch, CodexKind, CodexRow, COMPANY_KINDS, NamedDoc, WROTE_EVENT } from "../api";
 import { CodexTab, navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite, RefPicker, setConfirmWrite } from "./cardParts";
@@ -11,7 +11,7 @@ import { askNewFaction } from "./NewFaction";
 
 const TABS: { tab: CodexTab; label: string }[] = [
   { tab: "people", label: "People" }, { tab: "factions", label: "Factions" },
-  { tab: "places", label: "Places" }, { tab: "things", label: "Creatures & things" },
+  { tab: "places", label: "Places" }, { tab: "things", label: "Creatures & things" }, { tab: "companies", label: "Companies" },
 ];
 type Ref = { id: string; name: string } | null;
 type Col = { key: string; label: string; get: (r: CodexRow) => string | number | null; show?: (r: CodexRow) => React.ReactNode;
@@ -50,9 +50,20 @@ const COLS: Record<CodexKind, Col[]> = {
     { key: "where", label: "Where", get: (r) => refName(r.where) },
     { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
   ],
+  companies: [
+    { key: "kind", label: "Kind", get: (r) => r.kind ?? null },
+    { key: "faction", label: "Faction", get: (r) => refName(r.faction) },
+    { key: "leader", label: "Led by", get: (r) => refName(r.leader) },
+    { key: "troops", label: "Troops", get: (r) => r.troops ?? 0, num: true },
+    { key: "members", label: "Named", get: (r) => r.members ?? 0, num: true },
+    { key: "where", label: "Where", get: (r) => (r.bound_for ? `→ ${r.bound_for.name} (d${r.arrives})` : refName(r.where)) },
+    { key: "strength", label: "Strength", get: (r) => r.strength ?? 0, num: true },
+    { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
+  ],
 };
 /** what a filter box offers per tab: a column whose values you pick from */
-const FILTERS: Record<CodexKind, string[]> = { people: ["faction", "where"], factions: [], places: ["kind", "inside"], things: ["type", "where"] };
+const FILTERS: Record<CodexKind, string[]> = { people: ["faction", "where"], factions: [], places: ["kind", "inside"], things: ["type", "where"],
+  companies: ["kind", "faction"] };
 
 function needs(kind: CodexKind, r: CodexRow): string | null {
   if (kind === "people" || kind === "factions") {
@@ -133,7 +144,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name === "main" ? "Canon" : b.name}</option>)}
             </select>
           )}
-          <Button variant="primary" className="py-1" onClick={make}>＋ New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : "creature or thing"}</Button>
+          <Button variant="primary" className="py-1" onClick={make}>＋ New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : tab === "companies" ? "company" : "creature or thing"}</Button>
         </div>
       </nav>
       <Card>
@@ -219,7 +230,7 @@ function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: strin
       <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl"
         onMouseDown={(e) => e.stopPropagation()} role="dialog">
         <h2 className="mb-2 font-display text-lg text-ink-100">
-          {tab === "people" ? "A new person" : tab === "places" ? "A new place" : "A new creature or thing"}
+          {tab === "people" ? "A new person" : tab === "places" ? "A new place" : tab === "companies" ? "A new company" : "A new creature or thing"}
         </h2>
         {tab === "things" && (
           <div className="mb-2 inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700">
@@ -235,7 +246,8 @@ function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: strin
           : "The place they are"}>
           <RefPicker value={at} choices={places} onChange={setAt} placeholder="Pick a place" />
         </Field>
-        {place && tab !== "places" && (
+        {place && tab === "companies" && <NewCompany at={place} branch={branch} onDone={onDone} onCancel={onClose} />}
+        {place && tab !== "places" && tab !== "companies" && (
           <NewAtPlace key={`${place.id}-${kind}`} kind={kind} place={place} name="" srd={null} branch={branch} day={null}
             onBack={onClose} onDone={onDone} />
         )}
@@ -244,6 +256,58 @@ function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: strin
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** An army, war band, adventuring party, caravan or spy ring: who it serves, who leads it, how many, where it stands. */
+function NewCompany({ at, branch, onDone, onCancel }: { at: NamedDoc; branch: string; onDone: () => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<string>("army");
+  const [faction, setFaction] = useState("");
+  const [leader, setLeader] = useState("");
+  const [troops, setTroops] = useState("100");
+  const [description, setDescription] = useState("");
+  const [factions, setFactions] = useState<NamedDoc[]>([]);
+  const [people, setPeople] = useState<NamedDoc[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.names(["Faction"], branch, null).then(setFactions).catch(() => undefined);
+    api.names(["Character"], branch, null).then(setPeople).catch(() => undefined);
+  }, [branch]);
+  const save = async () => {
+    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    setBusy(true); setErr(null);
+    try {
+      const n = parseInt(troops, 10);
+      await api.addDoc({ type: "Company", branch, day: null, locals_know: true, fields: {
+        name: name.trim(), company_kind: kind, location: at.id, ...(faction ? { faction } : {}), ...(leader ? { leader } : {}),
+        ...(Number.isFinite(n) && n > 0 ? { troops: n } : {}), ...(description.trim() ? { description: description.trim() } : {}) } });
+      onDone();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="mt-2 space-y-2">
+      <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Kind">
+          <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value)}>
+            {COMPANY_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </Field>
+        <Field label="Rank and file" hint="Unnamed troops (guards, by default)">
+          <input className={inputCls} type="number" min={0} value={troops} onChange={(e) => setTroops(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Serves"><RefPicker value={faction} choices={factions} onChange={setFaction} placeholder="No faction" /></Field>
+      <Field label="Led by" hint="Joins the company"><RefPicker value={leader} choices={people} onChange={setLeader} placeholder="Nobody named" /></Field>
+      <Field label="Description"><textarea className={inputCls} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <ErrorBox error={err} />
+      <div className="flex gap-2">
+        <Button variant="primary" disabled={!name.trim() || busy} onClick={save}>{busy ? "Adding…" : "Add"}</Button>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
   );
 }
 

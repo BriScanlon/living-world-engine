@@ -602,6 +602,8 @@ export default function Atlas({ branches, route }: {
     map.addSource("places", { type: "geojson", data: empty });
     map.addSource("events", { type: "geojson", data: empty });
     map.addSource("rumors", { type: "geojson", data: empty });
+    map.addSource("companies", { type: "geojson", data: empty });
+    map.addSource("marches", { type: "geojson", data: empty });
     map.addSource("footprints", { type: "geojson", data: empty });
     map.addSource("route", { type: "geojson", data: empty });
     // Province names: one label per province (a point at its centre, not per-tile polygon labels, which repeat), faint,
@@ -691,6 +693,32 @@ export default function Atlas({ branches, route }: {
       id: "rumors", type: "circle", source: "rumors",
       paint: { "circle-radius": 3, "circle-color": "#a78bfa", "circle-stroke-color": "#0d0f12", "circle-stroke-width": 1, "circle-translate": [8, -8] },
     });
+    // companies on the move: the road still to go dashed in their colour, the road behind them faint
+    map.addLayer({
+      id: "marches", type: "line", source: "marches",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"], "line-width": ["case", ["==", ["get", "part"], "ahead"], 2.5, 1.5],
+        "line-opacity": ["case", ["==", ["get", "part"], "ahead"], 0.9, 0.35],
+        "line-dasharray": [2, 1.5],
+      },
+    });
+    map.addLayer({
+      id: "companies", type: "circle", source: "companies",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 5, 10, 8],
+        "circle-color": ["get", "color"],
+        "circle-stroke-color": ["case", ["get", "marching"], "#f5c77e", "#0d0f12"], "circle-stroke-width": 2,
+      },
+    });
+    map.addLayer({
+      id: "label-company", type: "symbol", source: "companies", minzoom: 4,
+      layout: {
+        "text-field": ["case", ["get", "marching"], ["concat", ["get", "name"], " → ", ["get", "to"]], ["get", "name"]],
+        "text-font": ["Noto Sans Italic"], "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top", "text-optional": true,
+      },
+      paint: { "text-color": "#f5e6c8", "text-halo-color": "#0d0f12", "text-halo-width": 1.4 },
+    });
     addPlaceIcons(map);
     map.addLayer({
       id: "place-icons", type: "symbol", source: "places", minzoom: PLACE_ICONS_FROM,
@@ -763,7 +791,9 @@ export default function Atlas({ branches, route }: {
       if (layer === "province-fill" && map.getLayer("footprint-hit")
         && map.queryRenderedFeatures(e.point, { layers: ["footprint-hit"] }).length) return;  // the map's place instead
       if (layer === "footprint-hit"
-        && map.queryRenderedFeatures(e.point, { layers: ["places", "events", "villages"].filter((l) => map.getLayer(l)) }).length) return;
+        && map.queryRenderedFeatures(e.point, { layers: ["places", "events", "villages", "companies"].filter((l) => map.getLayer(l)) }).length) return;
+      if (layer !== "companies" && map.getLayer("companies")
+        && map.queryRenderedFeatures(e.point, { layers: ["companies"] }).length) return;  // the company's card instead
       const id = layer === "province-fill" ? `Province/${f.id ?? f.properties?.pid}`
         : layer === "footprint-hit" ? f.properties?.place : f.properties?.id;
       if (id && layer !== "events") openRef.current(id);
@@ -774,7 +804,7 @@ export default function Atlas({ branches, route }: {
           .addTo(map);
       }
     };
-    for (const l of ["province-fill", "places", "place-icons", "events", "villages", "footprint-hit"]) {
+    for (const l of ["province-fill", "places", "place-icons", "events", "villages", "footprint-hit", "companies"]) {
       map.on("click", l, pick(l));
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
@@ -920,6 +950,8 @@ export default function Atlas({ branches, route }: {
     const evs = showSecret ? state.events : { ...state.events, features: state.events.features.filter((f) => f.properties?.visibility !== "secret") };
     (map.getSource("events") as GeoJSONSource).setData(evs);
     (map.getSource("rumors") as GeoJSONSource).setData(state.rumors);
+    (map.getSource("companies") as GeoJSONSource).setData(state.companies ?? { type: "FeatureCollection", features: [] });
+    (map.getSource("marches") as GeoJSONSource).setData(state.marches ?? { type: "FeatureCollection", features: [] });
     // Linked VTT battle maps, drawn at true scale (visible once zoomed into a town)
     const fps = state.maps ?? [];
     (map.getSource("footprints") as GeoJSONSource).setData({
@@ -965,6 +997,7 @@ export default function Atlas({ branches, route }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branch, day, view]);
   const [ending, setEnding] = useState(false);
+  const [marching, setMarching] = useState(false);
   const [ended, setEnded] = useState<(Ended & { undoing?: boolean; error?: string }) | null>(null);
   useEffect(() => setEnding(false), [detail?.id]);
   openRef.current = (id: string) => { setTrail([]); setEditing(false); openDetail(id); };
@@ -1240,6 +1273,10 @@ export default function Atlas({ branches, route }: {
                       mapRef.current?.easeTo({ center: [lon, lat], zoom: Math.max(mapRef.current.getZoom(), PLACE_ICONS_FROM) });
                     }}>Move</Button>
                 )}
+                {detail.view !== "party" && MARCHERS.includes(detail.type) && !editing && (
+                  <Button variant="ghost" title="Send it along the roads to a place: it arrives days later, at its pace"
+                    onClick={() => setMarching((m) => !m)}>{marching ? "Stay" : "March…"}</Button>
+                )}
                 {detail.view !== "party" && !!detail.endings?.length && !editing && (
                   <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
                     onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
@@ -1247,6 +1284,10 @@ export default function Atlas({ branches, route }: {
                 <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
               {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
+              {marching && (
+                <MarchTo key={detail.id} detail={detail} branch={branch} day={day} onCancel={() => setMarching(false)}
+                  onDone={() => { setMarching(false); openDetail(detail.id); load(); }} />
+              )}
               {ending && (
                 <EndIt key={detail.id} detail={detail} branch={branch} day={day} onCancel={() => setEnding(false)}
                   onEnded={(e) => { setEnded(e); closeDetail(); setTrail([]); load(); }} />
@@ -1268,6 +1309,18 @@ export default function Atlas({ branches, route }: {
                   <LastEdit edit={detail.last_edit} branch={branch} onUndone={() => { openDetail(detail.id); load(); }} />
                 )}
                 {detail.description && <p className="text-sm text-ink-300">{detail.description}</p>}
+                {detail.on_road && (
+                  <p className="mt-1 text-sm text-amber-200">
+                    On the road to <Follow id={detail.on_road.to.id} name={detail.on_road.to.name} go={follow} />
+                    {detail.on_road.from && <> from <Follow id={detail.on_road.from.id} name={detail.on_road.from.name} go={follow} /></>}
+                    <span className="text-ink-400"> · set out d{detail.on_road.set_out}, arrives d{detail.on_road.arrives}{detail.on_road.pace ? ` (${detail.on_road.pace} pace)` : ""}</span>
+                  </p>
+                )}
+                {detail.strength && detail.type === "Company" && (
+                  <p className="mt-1 text-xs text-ink-400" title={detail.strength.units.join(", ")}>
+                    Strength <span className="font-mono text-ink-200">{detail.strength.strength}</span> · {detail.strength.units.slice(0, 3).join(", ")}
+                  </p>
+                )}
                 {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
                 <div className="mt-2 space-y-1 text-sm">
                   {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
@@ -3332,6 +3385,7 @@ function zoomFor(type: string, kind?: string | null): number {
   if (type === "Province") return 7;
   if (type === "Faction") return 7;
   if (type === "Character" || type === "Monster" || type === "Item") return 12;
+  if (type === "Company") return 9;  // on the road anywhere: wide enough to see its way
   return ({ capital: 10.5, city: 10.5, town: 11.5, village: 12.5 } as Record<string, number>)[kind ?? ""] ?? 13;
 }
 
@@ -3508,6 +3562,48 @@ function branchLabel(branch: string) {
 
 /** Where a change made here lands: canon or a forecast, from which day. Amber, with a way back, when the day slider
  * isn't on today (a change then rewrites the world from that past day on). */
+const MARCHERS = ["Company", "Character"];
+const PACE_LABEL: Record<string, string> = { army: "Army (slowest: baggage and foot)", foot: "On foot", horse: "Mounted" };
+
+/** Send a company (its people go with it) or a person to a place: the road, the days, the arrival (POST /world/march). */
+function MarchTo({ detail, branch, day, onDone, onCancel }: {
+  detail: PlaceDetail; branch: string; day: number | null; onDone: () => void; onCancel: () => void;
+}) {
+  const [places, setPlaces] = useState<NamedDoc[]>([]);
+  const [to, setTo] = useState("");
+  const [pace, setPace] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.names(["Location"], branch, day).then(setPlaces).catch(() => undefined); }, [branch, day]);
+  const go = async () => {
+    if (!to || !(confirmWrite(`Sending ${detail.name} on the march`))) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.march({ id: detail.id, to, branch, day, pace: pace || null });
+      onDone();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-3 space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+      <Field label={detail.on_road ? "Turn about: march instead to" : "March to"}
+        hint={detail.type === "Company" ? "Its people with it go too. Along the roads where there are any." : "Along the roads where there are any."}>
+        <RefPicker value={to} choices={places.filter((p) => p.id !== detail.id)} onChange={setTo} placeholder="Pick a place" />
+      </Field>
+      <Field label="Pace">
+        <select className={inputCls} value={pace} onChange={(e) => setPace(e.target.value)}>
+          <option value="">{detail.type === "Company" ? "As suits it" : "On foot"}</option>
+          {Object.entries(PACE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </Field>
+      <ErrorBox error={err} />
+      <div className="flex gap-2">
+        <Button variant="primary" disabled={!to || busy} onClick={go}>{busy ? "Setting out…" : "Set out"}</Button>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
 function WriteBar({ branch, day, today, onToday, compact }: {
   branch: string; day: number | null; today: number | null; onToday: () => void; compact?: boolean;
 }) {

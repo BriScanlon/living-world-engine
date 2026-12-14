@@ -13,8 +13,8 @@
 //   #/machines                  helper machines (admins)
 
 export type LibraryTab = "ingest" | "homebrew";
-export type CodexTab = "people" | "factions" | "places" | "things";
-const CODEX_TABS: CodexTab[] = ["people", "factions", "places", "things"];
+export type CodexTab = "people" | "factions" | "places" | "things" | "companies";
+const CODEX_TABS: CodexTab[] = ["people", "factions", "places", "things", "companies"];
 export type WorldRoute = { page: "world"; place?: string; day?: number; forecast?: string; look?: string };
 export type Route =
   | { page: "play"; forecast?: string }

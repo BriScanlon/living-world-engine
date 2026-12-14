@@ -16,7 +16,7 @@ from typing import Any
 from graph import builders as b
 from graph.world import WorldView
 
-MOVABLE = ("Character", "Monster", "Item")
+MOVABLE = ("Character", "Monster", "Item", "Company")
 
 
 def stays_of(docs: dict[str, dict[str, Any]] | list[dict[str, Any]], who: str) -> list[dict[str, Any]]:

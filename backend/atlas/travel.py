@@ -205,6 +205,8 @@ def coords(w: WorldView, doc_id: str | None, depth: int = 0) -> tuple[float, flo
         return None
     if d.get("lon") is not None and d.get("lat") is not None:
         return d["lon"], d["lat"]
+    if d.get("on_road"):  # on a journey that day: where along the road (graph.companies)
+        return d["on_road"]["lon"], d["on_road"]["lat"]
     for k in ("parent", "location", "headquarters", "province"):
         c = coords(w, d.get(k), depth + 1)
         if c:
