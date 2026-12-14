@@ -493,6 +493,26 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   (suggested by kind, with names); people (one to run each place, with the usual role) and creatures (from the
   bestiary); anyone already in the world to move there; and who knows of it (the locals and holder, and whether the
   players have heard of it or been there). `POST /api/world/found` (`graph/found.py`).
+* **Dungeons** (`backend/dungeon/`) — right-click the globe, **⛏ Dungeon here…**: a wizard of five steps. **Kind**
+  (a creature's lair, goblin warren, bandit hideout, crypt or barrow, cult's sunken temple, abandoned mine, wizard's
+  tower; the ones that suit the spot's biome and nearness to a town come first, each with a name); **Denizens** (whose
+  lair it is: a new master fitted to a hard fight for the party, or a creature of the world nearby that moves into the
+  deepest room; who else lives there, from the bestiary and your homebrew, only what the party can face); **Size** (1-4
+  levels, 3-15 rooms a level, the party's level and number, from the party's members); **Story** (a hook to pick or
+  write; whether the nearest town knows the way in, and the party); **Preview** of every level (a sketch with the
+  stairs, traps and secret ways, and the DM's key of every room; *Another layout* rerolls the seed). Layouts are built
+  rooms joined by corridors and doors, or rough caves joined by passages, with loops, some secret; a room reached only
+  by a secret way is hidden; each level's stairs up sit under the stairs down of the level above. Rooms are stocked by
+  the 2024 encounter budgets (harder deeper down; a master with its followers, a treasure vault with a hoard of the
+  party's tier), traps with DCs and damage by tier, coins, magic items and secrets (`dungeon/kinds.py`,
+  `layout.py`, `stock.py`). **Make it** writes it in one `[dm] Founded` commit: the dungeon (`location_type`
+  `dungeon`), a place per room (its key as the description), its denizens and treasure as creatures and things in
+  their rooms, and the way in known to the nearby town (not the rooms); the plan is kept in `<atlas>/dungeons/`.
+  Each level becomes a Map Studio document (`dungeon/maps.py`: floors, walls, doors, furniture by room role, braziers'
+  light; secret ways, hidden rooms, trap marks and room numbers on DM-only layers, a secret door drawn as wall on the
+  table), exported to the VTT library with the denizens laid out on it as hidden tokens (`PUT /api/maps/{id}/tokens`
+  on the VTT), in the job tray. The dungeon's card shows each level's sketch and key, **▶ on the table** (under fog)
+  and **↻ Redraw** (tokens are whoever is in each room in the world now: the slain are gone).
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;
@@ -980,6 +1000,11 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
+| GET | `/api/dungeons/suggest?lon=&lat=` | the dungeon wizard's choices for a spot: kinds (names, hooks, denizens, masters), the party, creatures nearby |
+| POST | `/api/dungeons/plan` | preview a dungeon from the wizard's spec (nothing saved): levels, rooms, keys |
+| POST | `/api/dungeons` | make it in the world; `to_vtt` draws its levels for the VTT (a job) |
+| GET | `/api/dungeons/{uid}` | a dungeon's plan and the VTT maps made of it |
+| POST | `/api/dungeons/{uid}/table` | put a level on the table (`{level, redraw}`; draws first if needed) |
 | POST | `/api/world/march` | send a company (with its people) or a person to a place: `{id, to, branch, day, pace (army\|foot\|horse)}` -> days, arrival, km |
 | POST | `/api/world/end` | end something from a day: `{id, how (died\|left\|vanished\|disbanded\|destroyed\|abandoned\|slain\|gone\|lost), note, record, branch, day}` |
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |

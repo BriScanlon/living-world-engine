@@ -184,6 +184,25 @@ def upload_map(data: bytes, filename: str, *, title: str, tags: list[str] | None
     return out["asset"]
 
 
+
+def studio_create(doc: dict[str, Any]) -> dict[str, Any]:
+    """A new Map Studio document (a dungeon level, ...): its row, with ``id``."""
+    return _call("POST", "/api/studio", json={"doc": doc})
+
+
+def studio_put(doc_id: str, doc: dict[str, Any]) -> dict[str, Any]:
+    return _call("PUT", f"/api/studio/{doc_id}", json={"doc": doc})
+
+
+def studio_export(doc_id: str, push: bool = False) -> dict[str, Any]:
+    """Render the document's table copy into the library at true scale: ``{"asset", "view"}``."""
+    return _call("POST", f"/api/studio/{doc_id}/export", json={"push": push}, timeout=300)
+
+
+def set_map_tokens(map_id: str, tokens: list[dict[str, Any]]) -> int:
+    """Lay out a library map's tokens (``name``, ``x``/``y`` 0..1, ``size`` squares, ``hidden``, ``color``)."""
+    return _call("PUT", f"/api/maps/{map_id}/tokens", json=tokens)["tokens"]
+
 def delete_map(map_id: str) -> None:
     _call("DELETE", f"/api/maps/{map_id}")
 

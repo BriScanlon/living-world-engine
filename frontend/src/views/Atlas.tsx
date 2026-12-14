@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { DungeonCard, DungeonWizard } from "./DungeonWizard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
@@ -111,7 +112,7 @@ const PLACE_ICONS: Record<string, string> = {
   warehouse: "📦", hideout: "🗝️", park: "🌳", landmark: "🗿", ruin: "🏚️", camp: "⛺", cave: "🕳️", mine: "⛏️",
   mill: "🌾", watermill: "🌾", windmill: "🌾", granary: "🌾", stables: "🐎", bathhouse: "♨️", brewery: "🍺",
   playhouse: "🎭", theatre: "🎭", fightpit: "🥊", arena: "🥊", graveyard: "🪦", library: "📚", school: "📚",
-  workshop: "🔨", tannery: "🔨", pottery: "🔨", house: "🏠", building: "🏠", farm: "🐄", bridge: "🌉", lair: "🐉",
+  workshop: "🔨", tannery: "🔨", pottery: "🔨", house: "🏠", building: "🏠", farm: "🐄", bridge: "🌉", lair: "🐉", dungeon: "⛏",
 };
 /** The kinds offered as buttons when adding a place (any other can be typed). */
 const KIND_CHIPS = ["tavern", "inn", "temple", "shrine", "shop", "smithy", "guildhall", "manor", "house", "barracks",
@@ -323,6 +324,7 @@ export default function Atlas({ branches, route }: {
   // right-click or long-press on the globe: a small menu there; "Add a place here" and moving a place's pin
   const [menu, setMenu] = useState<{ lon: number; lat: number; x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<{ lon: number; lat: number } | null>(null);
+  const [dungeonAt, setDungeonAt] = useState<{ lon: number; lat: number } | null>(null);
   const [localAt, setLocalAt] = useState<{ lon: number; lat: number; n: number; battle: boolean } | null>(null);  // "Local map here"
   const [moving, setMoving] = useState<{ id: string; name: string; lon: number; lat: number } | null>(null);
   const viewRef = useRef(view);
@@ -1191,12 +1193,17 @@ export default function Atlas({ branches, route }: {
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
+              onDungeon={() => { setMenu(null); setAdding(null); setMoving(null); setDungeonAt({ lon: menu.lon, lat: menu.lat }); }}
               onLocalMap={(battle) => {
                 setMenu(null); setAdding(null); setMoving(null);
                 setLocalAt({ lon: menu.lon, lat: menu.lat, n: (localAt?.n ?? 0) + 1, battle });
                 mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
               }} />
           )}
+          {dungeonAt && createPortal(
+            <DungeonWizard at={dungeonAt} branch={branch} day={day} onClose={() => setDungeonAt(null)}
+              onMade={(id) => { setDungeonAt(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />,
+            document.body)}
           {adding && (
             <AddHere key={`${adding.lon},${adding.lat}`} at={adding} mapRef={mapRef} branch={branch} day={day}
               onClose={() => setAdding(null)}
@@ -1350,6 +1357,7 @@ export default function Atlas({ branches, route }: {
                 ))}</Section>}
                 {!!detail.relationships?.length && detail.view === "party" && <Relationships rel={detail.relationships} name={detail.name} go={follow} />}
                 {detail.view !== "party" && detail.type === "Location" ? <>
+                  {detail.kind === "dungeon" && <DungeonCard id={detail.id} branch={branch} />}
                   <AtPlace kind="Character" title="Who's here" place={detail} branch={branch} day={day} go={follow}
                     onChanged={() => { openDetail(detail.id); load(); }}
                     rows={detail.people.map((p) => ({ id: p.id, name: p.name, here: p.here,
@@ -2162,8 +2170,9 @@ function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
 }
 
 /** Right-click or long-press on the globe: what to do at that spot. */
-function SpotMenu({ at, onAdd, onLocalMap, onClose }: {
-  at: { x: number; y: number }; onAdd: () => void; onLocalMap: (battle: boolean) => void; onClose: () => void;
+function SpotMenu({ at, onAdd, onLocalMap, onDungeon, onClose }: {
+  at: { x: number; y: number }; onAdd: () => void; onLocalMap: (battle: boolean) => void; onDungeon: () => void;
+  onClose: () => void;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -2175,8 +2184,10 @@ function SpotMenu({ at, onAdd, onLocalMap, onClose }: {
     <>
       <div className="absolute inset-0 z-20" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <div role="menu" className="absolute z-30 w-48 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-xl shadow-black/60"
-        style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 9.5rem))` }}>
+        style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 12rem))` }}>
         <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
+        <button role="menuitem" className={item} onClick={onDungeon}
+          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for the VTT">⛏ Dungeon here…</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(true)}
           title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)">⚔️ Battle map here</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(false)}

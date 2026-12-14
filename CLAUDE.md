@@ -58,6 +58,9 @@ backend/
             homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
+  dungeon/  kinds.py (kinds, XP budgets, traps, hoards), layout.py (levels of rooms + ways, seeded), stock.py (denizens
+            by budget, traps, treasure), maps.py (a level -> Map Studio document), service.py (suggest, plan, save via
+            found(), to_vtt: studio docs + hidden tokens; plan in <atlas>/dungeons/<uid>.json)
   jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
   agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
@@ -525,6 +528,20 @@ forecast's `mutations` do; `end_goal` sets `status` and closes it. `motives(w, d
 and `goals` (with `every`, `priority`, `description`). Frontend `views/Motives.tsx` (`MotivesEditor`, `Clock`), the
 card's `motives` tab (DM view, agents); History shows goals only in the party view. `views/cardParts.tsx` holds what
 cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, `Follow`.
+
+## Dungeons (`backend/dungeon/`)
+
+Atlas right-click *⛏ Dungeon here…* -> `views/DungeonWizard.tsx` (5 steps) -> `GET /api/dungeons/suggest`,
+`POST /api/dungeons/plan` (pure: `service.plan(spec)`; the same spec + `seed` is the same dungeon, so the preview is
+what `POST /api/dungeons` saves). `layout.make(seed, kind, levels, rooms)`: rooms placed `GAP` apart, Prim tree +
+`LOOPS` (some `SECRET`), roles by distance from the way in (far end = stairs down / boss), `hidden` = reached only by
+a secret way; the next level's stairs up are placed at the stairs down. `stock.stock` (inside `catalogue.homebrew`):
+`group` fills a room's XP budget with the `GROUP` multiplier. `service.save` uses `graph.found.found` (which gained
+`things`, `known_inside`, `known_from`); room Locations are `location_type: room`, children of the dungeon.
+`maps.level_document`: layer order matters (DM-only `secret` first, then corridors, then rooms: a room's floor covers
+the corridor ends that reach `REACH` into it, and its door cut opens onto them). `to_vtt` reuses `studio_id`s on a
+redraw and lays out tokens from the world's Monsters in each room (`tokens_for`), so the map follows what happened
+there. VTT: `PUT /api/maps/{id}/tokens` (`TableService.set_map_tokens`), dungeon stamps in `studio/stamps.py`.
 
 ## Map Studio (VTT, epic #76; phases #77-#84)
 

@@ -116,6 +116,162 @@ def barrel(pps: int, seed: int) -> Image.Image:
     return img
 
 
+# -- dungeon furniture (#dungeons): drawn for a footprint in squares (``w`` x ``h``) before the renderer turns them
+
+def _rect_canvas(pps: int, w: float, h: float, pad: float = 0.1) -> tuple[Image.Image, ImageDraw.ImageDraw, float, float, float, float]:
+    W, H = int(pps * (w + 2 * pad)), int(pps * (h + 2 * pad))
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    return img, ImageDraw.Draw(img, "RGBA"), pps * pad, pps * pad, pps * w, pps * h
+
+
+def stairs(pps: int, seed: int, down: bool = True) -> Image.Image:
+    """Two squares by one: steps going down (darker away from the top) or up (lighter)."""
+    img, d, x0, y0, w, h = _rect_canvas(pps, 1, 2)
+    steps = 7
+    lw = max(1, pps // 45)
+    for k in range(steps):
+        t = k / (steps - 1)
+        g = int(150 - 95 * t) if down else int(95 + 60 * t)
+        d.rectangle([x0, y0 + h * k / steps, x0 + w, y0 + h * (k + 1) / steps], fill=(g, g - 4, g - 10, 255),
+                    outline=INK, width=lw)
+    d.rectangle([x0, y0, x0 + w, y0 + h], outline=INK, width=lw * 2)
+    return img
+
+
+def chest(pps: int, seed: int) -> Image.Image:
+    r = random.Random(seed)
+    img, d, x0, y0, w, h = _rect_canvas(pps, 0.9, 0.6)
+    lw = max(1, pps // 45)
+    d.rounded_rectangle([x0, y0, x0 + w, y0 + h], radius=pps * 0.08, fill=(r.randint(118, 140), 80, 44, 255),
+                        outline=INK, width=lw)
+    for f in (0.18, 0.82):
+        d.rectangle([x0 + w * f - pps * 0.04, y0, x0 + w * f + pps * 0.04, y0 + h], fill=(170, 150, 90, 255))
+    d.rectangle([x0 + w * 0.45, y0 + h * 0.7, x0 + w * 0.55, y0 + h], fill=(200, 176, 96, 255), outline=INK)
+    return img
+
+
+def bones(pps: int, seed: int) -> Image.Image:
+    r = random.Random(seed)
+    size = int(pps * 1.2)
+    img, d = _canvas(size)
+    c = size / 2
+    bone = (222, 214, 192, 255)
+    lw = max(2, pps // 22)
+    for _ in range(r.randint(4, 7)):
+        a = r.uniform(0, math.pi)
+        x, y = c + r.uniform(-0.3, 0.3) * pps, c + r.uniform(-0.3, 0.3) * pps
+        L = r.uniform(0.15, 0.35) * pps
+        p, q = (x - math.cos(a) * L, y - math.sin(a) * L), (x + math.cos(a) * L, y + math.sin(a) * L)
+        d.line([p, q], fill=bone, width=lw)
+        for e in (p, q):
+            d.ellipse([e[0] - lw, e[1] - lw, e[0] + lw, e[1] + lw], fill=bone)
+    sx, sy = c + r.uniform(-0.2, 0.2) * pps, c + r.uniform(-0.2, 0.2) * pps
+    rad = pps * 0.12
+    d.ellipse([sx - rad, sy - rad, sx + rad, sy + rad], fill=bone, outline=INK, width=max(1, pps // 70))
+    for ex in (-0.4, 0.4):
+        d.ellipse([sx + ex * rad - rad * 0.22, sy - rad * 0.1, sx + ex * rad + rad * 0.22, sy + rad * 0.3], fill=INK)
+    return img
+
+
+def table(pps: int, seed: int) -> Image.Image:
+    img, d, x0, y0, w, h = _rect_canvas(pps, 2, 1)
+    lw = max(1, pps // 45)
+    d.rectangle([x0, y0, x0 + w, y0 + h], fill=(128, 90, 54, 255), outline=INK, width=lw)
+    for k in range(1, 4):
+        d.line([(x0, y0 + h * k / 4), (x0 + w, y0 + h * k / 4)], fill=(100, 70, 40, 255), width=lw)
+    return img
+
+
+def bed(pps: int, seed: int) -> Image.Image:
+    r = random.Random(seed)
+    img, d, x0, y0, w, h = _rect_canvas(pps, 1, 2)
+    lw = max(1, pps // 45)
+    d.rectangle([x0, y0, x0 + w, y0 + h], fill=(112, 82, 52, 255), outline=INK, width=lw)
+    d.rectangle([x0 + w * 0.08, y0 + h * 0.06, x0 + w * 0.92, y0 + h * 0.94],
+                fill=(r.randint(120, 160), r.randint(96, 120), 80, 255))
+    d.rounded_rectangle([x0 + w * 0.15, y0 + h * 0.08, x0 + w * 0.85, y0 + h * 0.22], radius=pps * 0.06,
+                        fill=(214, 204, 180, 255), outline=INK, width=lw)
+    return img
+
+
+def altar(pps: int, seed: int) -> Image.Image:
+    img, d, x0, y0, w, h = _rect_canvas(pps, 2, 1)
+    lw = max(1, pps // 40)
+    d.rectangle([x0, y0, x0 + w, y0 + h], fill=(150, 146, 140, 255), outline=INK, width=lw)
+    d.rectangle([x0 + w * 0.1, y0 + h * 0.15, x0 + w * 0.9, y0 + h * 0.85], outline=(90, 86, 82, 255), width=lw)
+    d.ellipse([x0 + w * 0.42, y0 + h * 0.3, x0 + w * 0.58, y0 + h * 0.7], fill=(120, 30, 30, 230))
+    return img
+
+
+def sarcophagus(pps: int, seed: int) -> Image.Image:
+    img, d, x0, y0, w, h = _rect_canvas(pps, 1, 2)
+    lw = max(1, pps // 40)
+    outline = [(x0 + w * 0.2, y0), (x0 + w * 0.8, y0), (x0 + w, y0 + h * 0.3), (x0 + w * 0.85, y0 + h),
+               (x0 + w * 0.15, y0 + h), (x0, y0 + h * 0.3)]
+    d.polygon(outline, fill=(146, 140, 128, 255), outline=INK, width=lw)
+    d.ellipse([x0 + w * 0.3, y0 + h * 0.08, x0 + w * 0.7, y0 + h * 0.28], outline=(80, 76, 70, 255), width=lw)
+    d.line([(x0 + w / 2, y0 + h * 0.3), (x0 + w / 2, y0 + h * 0.9)], fill=(80, 76, 70, 255), width=lw)
+    return img
+
+
+def statue(pps: int, seed: int) -> Image.Image:
+    r = random.Random(seed)
+    img, d, x0, y0, w, h = _rect_canvas(pps, 1, 1)
+    lw = max(1, pps // 45)
+    d.rectangle([x0, y0, x0 + w, y0 + h], fill=(120, 118, 112, 255), outline=INK, width=lw)
+    c = (x0 + w / 2, y0 + h / 2)
+    g = r.randint(160, 186)
+    d.ellipse([c[0] - w * 0.32, c[1] - h * 0.2, c[0] + w * 0.32, c[1] + h * 0.2], fill=(g, g, g - 6, 255),
+              outline=INK, width=lw)
+    d.ellipse([c[0] - w * 0.13, c[1] - h * 0.13, c[0] + w * 0.13, c[1] + h * 0.13], fill=(g + 14, g + 14, g + 8, 255),
+              outline=INK, width=lw)
+    return img
+
+
+def pillar(pps: int, seed: int) -> Image.Image:
+    size = int(pps * 1.1)
+    img, d = _canvas(size)
+    c, rad = size / 2, pps * 0.4
+    lw = max(1, pps // 40)
+    d.ellipse([c - rad, c - rad, c + rad, c + rad], fill=(136, 132, 124, 255), outline=INK, width=lw)
+    d.ellipse([c - rad * 0.7, c - rad * 0.7, c + rad * 0.7, c + rad * 0.7], fill=(158, 154, 146, 255))
+    return img
+
+
+def rubble(pps: int, seed: int) -> Image.Image:
+    r = random.Random(seed)
+    size = int(pps * 1.6)
+    img, d = _canvas(size)
+    for _ in range(r.randint(6, 10)):
+        cx, cy = size / 2 + r.uniform(-0.45, 0.45) * pps, size / 2 + r.uniform(-0.45, 0.45) * pps
+        rad = pps * r.uniform(0.08, 0.22)
+        g = r.randint(96, 140)
+        d.polygon(_blob(r, cx, cy, rad, 3, 0.25), fill=(g, g - 4, g - 10, 255), outline=INK, width=max(1, pps // 80))
+    return img
+
+
+def brazier(pps: int, seed: int) -> Image.Image:
+    size = int(pps * 1.0)
+    img, d = _canvas(size)
+    c, rad = size / 2, pps * 0.3
+    lw = max(1, pps // 40)
+    d.ellipse([c - rad, c - rad, c + rad, c + rad], fill=(60, 54, 50, 255), outline=INK, width=lw)
+    d.ellipse([c - rad * 0.7, c - rad * 0.7, c + rad * 0.7, c + rad * 0.7], fill=(236, 140, 40, 255))
+    d.ellipse([c - rad * 0.35, c - rad * 0.35, c + rad * 0.35, c + rad * 0.35], fill=(255, 226, 120, 255))
+    return img
+
+
+def trap_mark(pps: int, seed: int) -> Image.Image:
+    """The DM's mark for a trap (only on the DM's copy)."""
+    size = int(pps * 1.0)
+    img, d = _canvas(size)
+    c, rad = size / 2, pps * 0.38
+    d.regular_polygon((c, c, rad), 3, fill=(200, 40, 40, 170), outline=(90, 10, 10, 255))
+    d.line([(c, c - rad * 0.4), (c, c + rad * 0.1)], fill=(255, 255, 255, 255), width=max(2, pps // 20))
+    d.ellipse([c - pps * 0.03, c + rad * 0.22, c + pps * 0.03, c + rad * 0.32], fill=(255, 255, 255, 255))
+    return img
+
+
 STAMPS: dict[str, Callable[[int, int], Image.Image]] = {
     "tree.oak": lambda pps, s: tree(pps, s, "oak"),
     "tree.pine": lambda pps, s: tree(pps, s, "pine"),
@@ -124,6 +280,19 @@ STAMPS: dict[str, Callable[[int, int], Image.Image]] = {
     "rock": rock,
     "crate": crate,
     "barrel": barrel,
+    "stairs.down": lambda pps, s: stairs(pps, s, True),
+    "stairs.up": lambda pps, s: stairs(pps, s, False),
+    "chest": chest,
+    "bones": bones,
+    "table": table,
+    "bed": bed,
+    "altar": altar,
+    "sarcophagus": sarcophagus,
+    "statue": statue,
+    "pillar": pillar,
+    "rubble": rubble,
+    "brazier": brazier,
+    "decal.trap": trap_mark,
 }
 
 

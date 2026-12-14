@@ -259,6 +259,25 @@ def test_tokens_per_map_and_hidden_ones_never_reach_the_table():
         assert t["img"] is None and t["asset_id"] is None and t["name"] == "Sela Marrow"
 
 
+
+def test_an_engine_lays_out_a_maps_tokens_before_it_is_shown():
+    with TestClient(app) as client:
+        shown = client.get(f"/api/maps/{_wait_job(client, client.post('/api/generate', json={'description': 'crypt', 'animate': False}).json()['id'])['result_asset_id']}").json()
+        later = client.get(f"/api/maps/{_wait_job(client, client.post('/api/generate', json={'description': 'crypt 2', 'animate': False}).json()['id'])['result_asset_id']}").json()
+        client.post(f"/api/maps/{shown['id']}/push")
+        r = client.put(f"/api/maps/{later['id']}/tokens", json=[
+            {"name": "Ghoul 1", "x": 0.2, "y": 0.3, "hidden": True}, {"name": "Wight", "x": 0.5, "y": 0.5, "size": 2, "hidden": True}])
+        assert r.json() == {"tokens": 2}
+        assert all(t["name"] not in ("Ghoul 1", "Wight") for t in client.get("/api/table/tokens").json()["tokens"])
+        assert client.put("/api/maps/nope/tokens", json=[]).status_code == 404
+        with client.websocket_connect("/ws?role=table") as table:
+            client.post(f"/api/maps/{later['id']}/push")
+            assert _until(table, "tokens")["tokens"] == []  # hidden: the players see none of them
+        dm = client.get("/api/table/tokens").json()["tokens"]
+        assert {(t["name"], t["size"], t["hidden"]) for t in dm} == {("Ghoul 1", 1, True), ("Wight", 2, True)}
+        client.put(f"/api/maps/{later['id']}/tokens", json=[{"name": "Wight", "hidden": True}])  # shown: live
+        assert [t["name"] for t in client.get("/api/table/tokens").json()["tokens"]] == ["Wight"]
+
 def test_uploads_keep_tags_and_overland_maps_fit_the_screen():
     with TestClient(app) as client:
         r = client.post("/api/upload", files={"file": ("party-map.png", _png_bytes((640, 360)), "image/png")},
