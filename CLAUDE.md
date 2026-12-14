@@ -111,6 +111,12 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `CATCH_KNOWN` if the holder (`_holder`: settlement's or its province's controller's side) knows the ring): an event,
   the company ended, members lose `company`, holder KNOWS ring + faction, trust `SOURED`. Spies don't fight
   (`intercepts`, `Forces.side`); the card has `watching`.
+  Adventurers (`simulation/quests.py`, `adventure` before `intercepts`): an idle `adventurers` company standing at a
+  lair (`lairs`: places with living monsters) fights at `lo + 1`; else `choose` (known via faction, members and the
+  town's characters' `known_ids`; strength <= `BRAVE` x its own; <= `QUEST_DAYS` on foot; feared ones x `BOUNTY`)
+  and `march`, fighting on arrival if within the round. `fight`: p = logistic((mine - theirs) / `SPREAD`), seeded
+  roll; won = monsters `killed_ids`, items there OWNS to the leader; lost = losses, `DEATH` chance of the weakest
+  member dying, march home.
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in
