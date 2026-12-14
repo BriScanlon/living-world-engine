@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { DungeonCard, DungeonWizard } from "./DungeonWizard";
 import { ShopsPanel } from "./Shops";
+import { MapKey } from "./MapKey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
@@ -1191,6 +1192,7 @@ export default function Atlas({ branches, route }: {
           onDrop={dropOnMap}>
           {dropNote && <div className="pointer-events-none absolute inset-x-0 top-12 z-20 mx-auto w-fit rounded-lg bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100">{dropNote}</div>}
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
+          <MapKey look={look} view={view} />
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
