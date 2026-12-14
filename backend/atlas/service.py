@@ -273,6 +273,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
             "color": (factions.get(ctl) or {}).get("color") or (_colour(ctl) if ctl else "#9aa3ad"),
             "changed": bool(cw) and before != ctl, "previous": w.name(before) if cw and before != ctl else None,
             "known": known, "fortunes": (fortunes.get(p["@id"]) or {}).get("band"),
+            "known_for": (fortunes.get(p["@id"]) or {}).get("known_for"),
         }
     held: dict[str, int] = {}
     for p in provinces.values():
@@ -484,6 +485,11 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
     if d["@type"] == "Character":
         add("At", d.get("location"))
         add("Member of", d.get("faction"))
+    if d["@type"] == "Province":
+        from simulation.economy import output_of
+        made = output_of(w, d)
+        if made["made"] or made["deposits"]:
+            out["output"] = made
     if d["@type"] == "Faction":
         from simulation.economy import ledger
         purse = ledger(w)["factions"].get(me)

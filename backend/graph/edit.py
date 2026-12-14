@@ -11,9 +11,10 @@ from typing import Any
 from graph import builders as b
 from graph.schema import COMPANY_KINDS
 
-BURDENS = ("light", "normal", "heavy", "war")  # Faction.tax_burden: simulation.economy.BURDENS
 from graph.store import GraphStore
 from graph.world import WorldView
+
+BURDENS = ("light", "normal", "heavy", "war")  # Faction.tax_burden: simulation.economy.BURDENS
 
 TEXT, INT, FLOAT, BOOL, LIST = "text", "int", "float", "bool", "list"
 CATALOGUE = "catalogue"  # an SRD or homebrew entry id (``srd:goblin``, ``home:...``)
@@ -29,7 +30,7 @@ EDITABLE: dict[str, dict[str, Any]] = {
     "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "other_income": INT, "influence": INT,
                 "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
-    "Location": {**COMMON, "location_type": TEXT, "population": INT, "prosperity": INT, "parent": ("Location",),
+    "Location": {**COMMON, "location_type": TEXT, "population": INT, "prosperity": INT, "produces": TEXT, "parent": ("Location",),
                  "province": ("Province",), "lon": FLOAT, "lat": FLOAT},  # lon/lat: its own spot on the globe
     "Province": {**COMMON, "population": INT, "prosperity": INT},
     "Monster": {**COMMON, "challenge": TEXT, "count": INT, "threat": INT, "location": ("Location",),
@@ -58,6 +59,11 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
         v = str(value).strip()
         if field == "tax_burden" and v not in BURDENS:
             raise ValueError(f"A tax burden is one of: {', '.join(BURDENS)}")
+        if field == "produces" and v:
+            from atlas.resources import MATERIALS
+            v = v.lower()
+            if v not in MATERIALS:
+                raise ValueError(f"A place produces one of: {', '.join(MATERIALS)}")
         return v
     if kind == INT:
         v = int(value)

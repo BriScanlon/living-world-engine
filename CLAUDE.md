@@ -58,7 +58,8 @@ backend/
             homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
-  simulation/economy.py prosperity, taxes, per-day upkeep, caravans, selling loot (docs/economy.md); atlas/shops.py shop sheets
+  simulation/economy.py prosperity, taxes, per-day upkeep, caravans, selling loot (docs/economy.md); atlas/shops.py shop sheets;
+            atlas/resources.py raw materials per province from the land (yields, deposits, royalties, supply)
   dungeon/  kinds.py (kinds, XP budgets, traps, hoards), layout.py (levels of rooms + ways, seeded), stock.py (denizens
             by budget, traps, treasure), maps.py (a level -> Map Studio document), service.py (suggest, plan, save via
             found(), to_vtt: studio docs + hidden tokens; plan in <atlas>/dungeons/<uid>.json)
@@ -561,6 +562,20 @@ province's countryside, at most `COUNTRYSIDE_SHARE` x), at least one per plan bu
 (`plan_buildings`), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
 catalogue else `PRICES` x the band's `economy.PRICES`; `real` founds one via `graph.found.found` (a `shop` Location,
 keeper as ruler, workers, stock Items).
+Raw materials (`atlas/resources.py`, phase 2 step 1): `build(folder)` sums every relief cell's `cell_yield(lon, lat, h, b,
+coast, water)` (`BIOME_YIELD`, `STONE_GP` and `DEPOSITS` from `HILLS`/`MOUNTAINS`, seeded by `_seed(lon, lat, metal)`;
+`COAST_FISH`/`RIVER_FISH` by distance to the land outline / rivers and lakes, `PORT_FISH` a port burg) into its province
+(`provinces.geojson` `pid` = `Province.uid`), vectorised (`shapely.contains_xy`, cKDTree); `of_atlas` caches it in
+`<atlas>/resources.json` keyed by the layers' mtimes + `VERSION`. `economy.production(w, provinces)` = `output(rec, people,
+RATE[band])` (worked share = people / (cells x `WORKERS_PER_CELL`)) + `workings` (Locations of a `WORKINGS` kind with
+`produces`, `WORKING_GP`, found up their parents to a province); empty without an atlas. `economy.royalties` (in `step`,
+`ROYALTY` by material) to the province's holder; `ledger` puts `output`/`royalty_gp_day`/`known_for` on provinces and
+`royalties_gp_day`/`output` on factions (income includes them); `output_of` is the Province card's `output`;
+`WorldView._output()` (cached per view) gives agents `produces` on provinces they know and hold. Shops: `supply_at` ->
+`resources.supply` (plentiful/usual/scarce by `PER_THOUSAND` gp a day a 1,000 people, towns included) -> `MADE_OF` kinds'
+`SUPPLY` price and stock factors; `fishmonger` (last in `SHOPS`, so other kinds' seeded counts didn't move) only where fish
+isn't scarce; no atlas = no supply data (usual prices, no fishmonger). Atlas `RESOURCE_COLORS` (`MATERIALS` lives in
+`MapKey.tsx`), `OutputLine`, `WORKINGS` kinds in `AddHere` with a *Produces* picker.
 
 ## Dungeons (`backend/dungeon/`)
 

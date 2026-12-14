@@ -539,6 +539,21 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   explains the colours); a faction's card shows its **treasury**, taxes in and wages out a day, and how long it
   lasts if it's losing money; the Codex adds **Treasury** and **gp a day** to Factions and **Fortunes** and
   **Taxes** to Places (`simulation.economy.ledger`, the same rules as a forecast round).
+* **Raw materials** (`backend/atlas/resources.py`, economy phase 2, step 1) — every province produces from its own
+  land, read from the atlas with no entry by hand: **timber** from forests, **grain** and **livestock** from open and
+  farmed land, **stone** from hills and mountains, ore deposits there (**iron** and stone common, **copper** and **tin**
+  less so, **silver** rare, **gold** and **gems** very rare; seeded by place, so they never move), and **fish** on the
+  coast, rivers and lakes and from its ports. Output is worked by the province's people and scaled by its fortunes (a
+  ruined province makes little). Its holder takes a **royalty** every day of a forecast: a fifth of metals and gems, a
+  twentieth of timber, stone and fish (grain and livestock already pay the head tax). Mark a **mine, quarry, lumber
+  camp, fishery or farm** on the map (*Add a place here*, with what it *produces*) to add 200 gp a day of it: worth
+  seizing or raiding. **Shops follow local supply**: a smithy in an iron province is cheaper and fuller, one far from
+  any dearer and thinner, and a town only has a **fishmonger** where fish is landed (the Shops tab says what's
+  plentiful or scarce). Agents see what the provinces they know of and hold produce. **Seeing it:** a province's card
+  shows what it produces a day, its holder's royalty and its deposits; a faction's money line adds royalties and what
+  its lands produce; the atlas's **Resources** switch (DM view) colours provinces by what they're known for (the Key
+  lists the colours); the Codex's Factions add *Its lands produce*. The table is built once per atlas into
+  `resources.json` (about 1.5 s) and rebuilt when the atlas changes.
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

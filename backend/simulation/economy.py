@@ -254,6 +254,53 @@ def fortunes(m, world, lo: int, hi: int, delta: dict[str, int], apply, hosts: li
             apply(draft)
 
 
+# ------------------------------------------------------------------ raw materials (atlas.resources)
+def production(w, provinces: list[dict[str, Any]] | None = None) -> dict[str, dict[str, float]]:
+    """Each province's output a day, gp of each material: its land's yields as worked by its people at its
+    fortunes' rate, plus the places marked as workings in it. Empty without an atlas (or if it can't be read)."""
+    from atlas import resources
+    try:
+        table = resources.of_atlas(resources.atlas_dir_of(w))
+    except Exception:  # noqa: BLE001 - a world whose atlas is missing or broken still runs, without production
+        table = {}
+    marked = resources.workings(w)
+    out: dict[str, dict[str, float]] = {}
+    for p in provinces if provinces is not None else w.of_type("Province"):
+        rate = RATE[band(p.get("prosperity"))]
+        made = resources.output(table.get(p["@id"].split("/", 1)[1]), int(p.get("population") or 0), rate)
+        for k, gp in marked.get(p["@id"], {}).items():
+            made[k] = round(made.get(k, 0) + gp * rate, 1)
+        if made:
+            out[p["@id"]] = made
+    return out
+
+
+def output_of(w, province: dict[str, Any]) -> dict[str, Any]:
+    """A province's card: what it makes a day, the holder's royalty, its deposits and what it's known for."""
+    from atlas import resources
+    made = production(w, [province]).get(province["@id"], {})
+    try:
+        rec = resources.of_atlas(resources.atlas_dir_of(w)).get(province["@id"].split("/", 1)[1]) or {}
+    except Exception:  # noqa: BLE001
+        rec = {}
+    return {"made": made, "gp_day": round(sum(made.values()), 1), "royalty_gp_day": round(resources.royalty(made), 1),
+            "deposits": rec.get("deposits") or {}, "known_for": resources.known_for(made)}
+
+
+def royalties(m, world, lo: int, hi: int) -> dict[str, float]:
+    """Gold each faction takes this round as its share of its provinces' output (metals a fifth)."""
+    from atlas.resources import royalty
+    holders = _holders(m, world, hi)
+    days = max(1, hi - lo)
+    provinces = [s for s in (stored(m, p["@id"]) for p in _all(m, "Province") if p) if s and active_at(s, hi)]
+    out: dict[str, float] = {}
+    for pid, made in production(world, provinces).items():
+        side = holder_of(m, holders, stored(m, pid))
+        if side:
+            out[side] = out.get(side, 0) + royalty(made) * days
+    return out
+
+
 # ------------------------------------------------------------------ taxes
 def taxes(m, world, lo: int, hi: int) -> dict[str, float]:
     """Gold each faction takes this round from the places it holds (towns, and provinces for their countryside)."""
@@ -272,7 +319,7 @@ def taxes(m, world, lo: int, hi: int) -> dict[str, float]:
 
 
 def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: list, apply, hosts: list) -> None:
-    """The round's economy, after its fights: caravan trips, fortunes, then taxes in and upkeep out."""
+    """The round's economy, after its fights: caravan trips, fortunes, then taxes and royalties in, upkeep out."""
     from simulation import warfare
     trade_gp, lift = trips(m, lo, hi, hosts)
     delta = shocks(m, reports)
@@ -280,7 +327,7 @@ def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: li
         delta[k] = delta.get(k, 0) + v
     fortunes(m, world, lo, hi, delta, apply, hosts)
     income = taxes(m, world, lo, hi)
-    for f, gp in trade_gp.items():
+    for f, gp in list(trade_gp.items()) + list(royalties(m, world, lo, hi).items()):
         income[f] = income.get(f, 0) + gp
     for f in _all(m, "Faction"):
         s = stored(m, f["@id"]) if f else None
@@ -294,7 +341,7 @@ def ledger(w) -> dict[str, Any]:
     """The economy as it stands in a ``WorldView`` (the DM's Codex, faction cards, the fortunes map): each
     settlement's and province's fortunes and taxes a day, and each faction's purse, income, wages and how long it
     lasts. The same rules as a forecast round (``taxes``, ``warfare.upkeep``); caravans' takings aren't counted,
-    since they come by the trip."""
+    since they come by the trip. Provinces carry their ``output`` (atlas.resources) and the royalty their holder takes."""
     from simulation.engine import side_of
     best: dict[str, tuple[int, str]] = {}
     for e in w.of_type("ControlEdge"):
@@ -324,6 +371,22 @@ def ledger(w) -> dict[str, Any]:
         places[p["@id"]] = {"prosperity": prosperity_of(p), "band": b, "prices": PRICES[b],
                             "tax_gp_day": round(tax, 1), "holder": side,
                             "settles_at": BASELINE + BURDENS[burden(side)][1]}
+    from atlas.resources import known_for, royalty
+    made_in = production(w)
+    royal: dict[str, float] = {}
+    goods: dict[str, dict[str, float]] = {}
+    for pid, made in made_in.items():
+        side = places.get(pid, {}).get("holder")
+        r = royalty(made)
+        places.setdefault(pid, {})["output"] = made
+        places[pid]["output_gp_day"] = round(sum(made.values()), 1)
+        places[pid]["royalty_gp_day"] = round(r, 1)
+        places[pid]["known_for"] = known_for(made)
+        if side:
+            royal[side] = royal.get(side, 0.0) + r
+            g = goods.setdefault(side, {})
+            for k, v in made.items():
+                g[k] = round(g.get(k, 0) + v, 1)
     troops: dict[str, int] = {}
     wages: dict[str, float] = {}
     caravans: dict[str, int] = {}
@@ -343,14 +406,16 @@ def ledger(w) -> dict[str, Any]:
         me = f["@id"]
         taxes_ = income.get(me, 0.0)
         other = int(f.get("other_income") or 0)
-        inc, pay = taxes_ + other, wages.get(me, 0.0)
+        roy = royal.get(me, 0.0)
+        inc, pay = taxes_ + roy + other, wages.get(me, 0.0)
         gp = treasury_of(f, inc)
         net = inc - pay
         factions[me] = {"treasury_gp": gp, "means": means(gp), "set": f.get("treasury") is not None,
                         "burden": burden_of(f), "taxes_gp_day": round(taxes_, 1), "other_gp_day": other,
+                        "royalties_gp_day": round(roy, 1), "output": goods.get(me, {}),
                         "income_gp_day": round(inc, 1), "wages_gp_day": round(pay, 1), "net_gp_day": round(net, 1),
                         "troops": troops.get(me, 0), "caravans": caravans.get(me, 0),
-                        "taxed_places": sum(1 for v in places.values() if v["holder"] == me),
+                        "taxed_places": sum(1 for v in places.values() if v.get("holder") == me),
                         "days_left": int(gp / -net) if net < 0 else None}
     return {"places": places, "factions": factions}
 

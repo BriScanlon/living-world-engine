@@ -354,7 +354,7 @@ export interface AtlasState {
   day: number;
   max_day: number;
   factions: { id: string; name: string; color: string; provinces: number; party: boolean }[];
-  provinces: Record<string, { id: string; name: string | null; lon: number | null; lat: number | null; controller: string | null; controller_name: string | null; color: string; changed: boolean; previous: string | null; known: PartyKnows; fortunes?: Fortunes | null }>;
+  provinces: Record<string, { id: string; name: string | null; lon: number | null; lat: number | null; controller: string | null; controller_name: string | null; color: string; changed: boolean; previous: string | null; known: PartyKnows; fortunes?: Fortunes | null; known_for?: Material | null }>;
   view?: AtlasView;
   party?: { name: string | null; where: string | null; where_id?: string | null; visited: number; heard: number; provinces: number } | null;
   places: GeoJSON.FeatureCollection;
@@ -440,7 +440,7 @@ export interface CodexRow {
   type?: "Monster" | "Item"; count?: number | null; rarity?: string | null; srd?: string | null;
   leader?: Ref | null; troops?: number; bound_for?: Ref | null; arrives?: number | null; strength?: number;
   /** places: simulation.economy.ledger */
-  fortunes?: Fortunes | null; tax_gp_day?: number | null;
+  fortunes?: Fortunes | null; tax_gp_day?: number | null; produces?: string | null; royalties_gp_day?: number | null;
   /** factions: their purse (not the party's) */
   treasury_gp?: number; income_gp_day?: number; wages_gp_day?: number; net_gp_day?: number; days_left?: number | null;
 }
@@ -450,6 +450,15 @@ export interface Purse {
   treasury_gp: number; means: number; set: boolean; burden: "light" | "normal" | "heavy" | "war";
   taxes_gp_day: number; other_gp_day: number; income_gp_day: number; wages_gp_day: number; net_gp_day: number;
   troops: number; caravans: number; taxed_places: number; days_left: number | null;
+  /** royalties on its provinces' raw materials (atlas/resources.py), and their output, gp a day */
+  royalties_gp_day: number; output: Record<string, number>;
+}
+/** raw materials (backend atlas/resources.py MATERIALS) */
+export type Material = "grain" | "livestock" | "timber" | "fish" | "stone" | "iron" | "copper" | "tin" | "silver" | "gold" | "gems";
+/** a province's raw materials on its card: gp a day of each, the holder's royalty, metal deposits (cells) */
+export interface Output {
+  made: Partial<Record<Material, number>>; gp_day: number; royalty_gp_day: number;
+  deposits: Partial<Record<Material, number>>; known_for: Material | null;
 }
 /** the kinds of company (graph.schema.COMPANY_KINDS) */
 export const COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"] as const;
@@ -462,7 +471,7 @@ export interface ShopSheet {
   place: string; name: string; day: number;
   /** ruined | poor | steady | thriving (simulation/economy.py) */
   fortunes: string; prosperity: number | null; catchment: number; buildings: Record<string, number>;
-  price_change: number; kinds: { kind: string; label: string; count: number; shops: Shop[] }[];
+  price_change: number; supply?: Partial<Record<Material, "plentiful" | "usual" | "scarce">>; kinds: { kind: string; label: string; count: number; shops: Shop[] }[];
 }
 export interface SaleResult {
   event: string; day: number; gp: number; prosperity: { before: number; after: number };
@@ -514,6 +523,7 @@ export interface PlaceDetail {
   endings?: string[];
   /** a faction's money (DM view; not the party's) */
   purse?: Purse;
+  output?: Output;
   /** where a person, creature or thing has been, oldest first (``to`` null = there now); empty until it moves */
   whereabouts?: { id: string; name: string; from: number; to: number | null }[];
   /** on a journey on the day: bound where, set out from where, arriving when */

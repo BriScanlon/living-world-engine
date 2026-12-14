@@ -232,8 +232,16 @@ class WorldView:
                 known.add(g["target"])
         return {k for k in known if k in self.docs}
 
+    def _output(self) -> dict[str, dict[str, float]]:
+        """Each province's output a day (simulation.economy.production), worked out once per view."""
+        if getattr(self, "_made", None) is None:
+            from simulation.economy import production
+            self._made = production(self)
+        return self._made
+
     def agent_context(self, agent_id: str) -> dict[str, Any]:
         """The *only* slice of the world an agent's LLM prompt may see."""
+        from atlas.resources import summary
         from simulation.economy import band  # how a place is faring, once its fortunes have moved
         me = self.get(agent_id)
         known = self.known_ids(agent_id)
@@ -249,6 +257,8 @@ class WorldView:
                 out["day"] = d.get("in_world_start")
             if d.get("prosperity") is not None:
                 out["fortunes"] = band(d["prosperity"])
+            if d["@type"] == "Province" and self._output().get(i):
+                out["produces"] = summary(self._output()[i])
             if i in beliefs:
                 out["epistemic"] = beliefs[i]["kind"]
                 out["confidence"] = beliefs[i].get("confidence")
@@ -271,7 +281,8 @@ class WorldView:
             "controls": [
                 {"kind": e["kind"], "target_id": e["target_id"], "target_name": self.name(e["target_id"]),
                  **({"fortunes": band(self.docs[e["target_id"]]["prosperity"])}
-                    if (self.docs.get(e["target_id"]) or {}).get("prosperity") is not None else {})}
+                    if (self.docs.get(e["target_id"]) or {}).get("prosperity") is not None else {}),
+                 **({"produces": summary(self._output()[e["target_id"]])} if self._output().get(e["target_id"]) else {})}
                 for e in self.controls_of(agent_id)
             ],
             "relationships": [

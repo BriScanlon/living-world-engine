@@ -43,7 +43,7 @@ def _known_by(w: WorldView) -> Counter:
     return Counter(thing for agent, thing in pairs if agent != thing and w.get(agent))
 
 
-PURSE = ("treasury_gp", "income_gp_day", "wages_gp_day", "net_gp_day", "days_left")  # simulation.economy.ledger
+PURSE = ("treasury_gp", "income_gp_day", "royalties_gp_day", "wages_gp_day", "net_gp_day", "days_left")  # simulation.economy.ledger
 
 
 def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
@@ -63,6 +63,7 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
                          "motives": len(w.desires_of(me)), "goals": goals[me], "known_by": known[me]})
     elif kind == "factions":
         from simulation.economy import ledger
+        from atlas.resources import summary
         purse = ledger(w)["factions"]
         held = Counter(e["from_id"] for e in w.of_type("ControlEdge") if e["kind"] == "CONTROLS")
         members = Counter(c.get("faction") for c in w.of_type("Character"))
@@ -72,7 +73,8 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
                          "color": f.get("color"), "seat": ref(f.get("headquarters")), "members": members[me],
                          "holds": held[me], "motive": _motive(w, me), "motives": len(w.desires_of(me)),
                          "goals": goals[me], "known_by": known[me], **{k: v for k, v in (purse.get(me) or {}).items()
-                                                                       if k in PURSE}})
+                                                                       if k in PURSE},
+                         "produces": ", ".join(summary((purse.get(me) or {}).get("output") or {}, 3)) or None})
     elif kind == "places":
         from simulation.economy import ledger
         fortunes = ledger(w)["places"]

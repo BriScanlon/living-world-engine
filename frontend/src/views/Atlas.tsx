@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { DungeonCard, DungeonWizard } from "./DungeonWizard";
 import { ShopsPanel } from "./Shops";
-import { MapKey } from "./MapKey";
+import { MapKey, MATERIALS } from "./MapKey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
@@ -107,6 +107,26 @@ function syncFootprints(map: MlMap, fps: Footprint[], shown: { current: string[]
 
 /** Fortunes (simulation.economy bands) on the map and in the key. */
 export const FORTUNE_COLORS: Record<string, string> = { thriving: "#34d399", steady: "#e6c07b", poor: "#f97316", ruined: "#b91c1c" };
+export const RESOURCE_COLORS: Record<string, string> = Object.fromEntries(MATERIALS.map(([m, , c]) => [m, c]));
+const ICON_OF: Record<string, string> = Object.fromEntries(MATERIALS.map(([m, i]) => [m, i]));
+const madeText = (made: Record<string, number>, top = 6) => Object.entries(made).sort((a, b) => b[1] - a[1]).slice(0, top)
+  .filter(([, v]) => v >= 1).map(([k, v]) => `${ICON_OF[k] ?? ""} ${k} ${gpText(v)}`).join(" · ");
+
+/** A province's raw materials on its card: what its land yields a day as worked, and its holder's royalty. */
+function OutputLine({ output }: { output: import("../api").Output }) {
+  const deposits = Object.entries(output.deposits);
+  return (
+    <div className="mt-1 rounded-lg bg-ink-900/70 px-2.5 py-1.5 text-xs text-ink-300 ring-1 ring-ink-800"
+      title="From the land: forests, farmland, hills and mountains, coast and rivers; worked by the province's people at its fortunes. Mines, quarries, lumber camps, fisheries and farms you mark add more.">
+      <span className="text-ink-400">Produces a day</span> <span className="font-mono text-ink-100">{gpText(output.gp_day)}</span>
+      {output.known_for && <span className="text-ink-500"> · known for its {output.known_for}</span>}
+      {output.royalty_gp_day > 0 && <span className="text-emerald-300"> · holder's royalty +{gpText(output.royalty_gp_day)}</span>}
+      <div className="mt-0.5">{madeText(output.made, 11) || "Nothing worked yet"}</div>
+      {deposits.length > 0 && <div className="mt-0.5 text-ink-400">Deposits: {deposits.map(([k, n]) => `${ICON_OF[k] ?? ""} ${k} (${n})`).join(", ")}</div>}
+    </div>
+  );
+}
+
 const gpText = (gp: number) => {
   const a = Math.abs(gp);
   return `${a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M` : a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : Math.round(a)} gp`;
@@ -118,7 +138,7 @@ function PurseLine({ purse }: { purse: import("../api").Purse }) {
   const BURDEN: Record<string, string> = { light: "light taxes", heavy: "heavy taxes", war: "war-footing taxes" };
   return (
     <div className="mt-1 rounded-lg bg-ink-900/70 px-2.5 py-1.5 text-xs text-ink-300 ring-1 ring-ink-800"
-      title="Taxes from the places it holds (by their people, fortunes and its tax burden) and other income, less its troops' wages. Caravans' takings come by the trip.">
+      title="Taxes from the places it holds (by their people, fortunes and its tax burden), royalties on their raw materials and other income, less its troops' wages. Caravans' takings come by the trip.">
       <span className="text-ink-400">Treasury</span> <span className="font-mono text-ink-100">{gpText(purse.treasury_gp)}</span>
       {!purse.set && <span className="text-ink-500" title="No treasury set: worked out from its resources"> (estimated)</span>}
       <span className="text-ink-500"> · means {purse.means}</span>
@@ -126,11 +146,13 @@ function PurseLine({ purse }: { purse: import("../api").Purse }) {
       <div className="mt-0.5">
         <span className="text-ink-400">A day:</span>{" "}
         <span className="font-mono text-emerald-300">+{gpText(purse.taxes_gp_day)}</span> taxes ({purse.taxed_places} place{purse.taxed_places === 1 ? "" : "s"})
+        {purse.royalties_gp_day > 0 && <>, <span className="font-mono text-emerald-300">+{gpText(purse.royalties_gp_day)}</span> royalties</>}
         {purse.other_gp_day > 0 && <>, <span className="font-mono text-emerald-300">+{gpText(purse.other_gp_day)}</span> other</>}
         {purse.wages_gp_day > 0 && <>, <span className="font-mono text-rose-300">−{gpText(purse.wages_gp_day)}</span> wages ({purse.troops.toLocaleString()} troops)</>}
         {" = "}<span className={cx("font-mono", net < 0 ? "text-rose-300" : "text-emerald-300")}>{net < 0 ? "−" : "+"}{gpText(net)}</span>
         {purse.caravans > 0 && <>, {purse.caravans} caravan{purse.caravans === 1 ? "" : "s"} trading</>}
       </div>
+      {Object.keys(purse.output ?? {}).length > 0 && <div className="mt-0.5 text-ink-400">Its lands produce: {madeText(purse.output, 5)}</div>}
       {purse.days_left !== null && <div className={cx("mt-0.5", purse.days_left < 30 ? "text-rose-300" : "text-amber-300")}>
         Runs dry in about {purse.days_left.toLocaleString()} day{purse.days_left === 1 ? "" : "s"}; then troops desert.</div>}
     </div>
@@ -147,10 +169,13 @@ const PLACE_ICONS: Record<string, string> = {
   mill: "🌾", watermill: "🌾", windmill: "🌾", granary: "🌾", stables: "🐎", bathhouse: "♨️", brewery: "🍺",
   playhouse: "🎭", theatre: "🎭", fightpit: "🥊", arena: "🥊", graveyard: "🪦", library: "📚", school: "📚",
   workshop: "🔨", tannery: "🔨", pottery: "🔨", house: "🏠", building: "🏠", farm: "🐄", bridge: "🌉", lair: "🐉", dungeon: "⛏",
+  quarry: "🪨", "lumber camp": "🪓", fishery: "🐟",
 };
+/** Workings that add a material to their province (atlas/resources.py WORKINGS): what each makes unless told. */
+const WORKINGS: Record<string, string> = { mine: "iron", quarry: "stone", "lumber camp": "timber", fishery: "fish", farm: "grain" };
 /** The kinds offered as buttons when adding a place (any other can be typed). */
 const KIND_CHIPS = ["tavern", "inn", "temple", "shrine", "shop", "smithy", "guildhall", "manor", "house", "barracks",
-  "docks", "hideout", "landmark", "ruin", "camp", "cave", "tower", "lair"];
+  "docks", "hideout", "landmark", "ruin", "camp", "cave", "tower", "lair", "mine", "quarry", "lumber camp", "fishery", "farm"];
 const PLACE_ICONS_FROM = 13;
 /** Settlements and strongholds the DM can found: they stand on their own, have people and a holder, and are drawn on
  * the parchment map (atlas/added.py). */
@@ -390,6 +415,7 @@ export default function Atlas({ branches, route }: {
   const [playing, setPlaying] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const [fortunesOn, setFortunesOn] = useState(false);  // colour towns and provinces by their fortunes (DM view)
+  const [resourcesOn, setResourcesOn] = useState(false);  // colour provinces by what they're known for (DM view)
   const compareTo = branch !== "main" && compare ? "main" : null;
   const today = state?.max_day ?? null;
   const toToday = () => setDay(null);
@@ -973,7 +999,8 @@ export default function Atlas({ branches, route }: {
     for (const [uid, p] of Object.entries(state.provinces)) {
       map.setFeatureState(
         tiled ? { source: "base", sourceLayer: "provinces", id: uid } : { source: "l-provinces", id: uid },
-        { color: fortunesOn && state.view !== "party" ? (p.fortunes ? FORTUNE_COLORS[p.fortunes] : "rgba(0,0,0,0)") : p.color,
+        { color: fortunesOn && state.view !== "party" ? (p.fortunes ? FORTUNE_COLORS[p.fortunes] : "rgba(0,0,0,0)")
+            : resourcesOn && state.view !== "party" ? (p.known_for ? RESOURCE_COLORS[p.known_for] : "rgba(0,0,0,0)") : p.color,
           changed: p.changed, fog: p.known === "visited" ? 0 : p.known === "heard" ? 1 : 2 },
       );
     }
@@ -1009,7 +1036,7 @@ export default function Atlas({ branches, route }: {
     for (const t of towns) addTown(map, townSource(t.url), `${location.origin}${t.url}`, lookRef.current);
     footprintsRef.current = fps;
     syncFootprints(map, fps, footprintIds, true);
-  }, [ready, state, showSecret, fortunesOn]);  // ready too: the world can arrive before the globe has loaded, and the layers
+  }, [ready, state, showSecret, fortunesOn, resourcesOn]);  // ready too: the world can arrive before the globe has loaded, and the layers
   // effect above adds the sources only once it has; without it the places, events and battle maps stayed empty
 
   const openDetail = useCallback(
@@ -1215,8 +1242,12 @@ export default function Atlas({ branches, route }: {
                   Secret events
                 </label>
                 <label className="flex items-center gap-1.5" title="Colour towns and provinces by their fortunes: thriving, steady, poor, ruined">
-                  <input type="checkbox" className="accent-amber-500" checked={fortunesOn} onChange={(e) => setFortunesOn(e.target.checked)} />
+                  <input type="checkbox" className="accent-amber-500" checked={fortunesOn} onChange={(e) => { setFortunesOn(e.target.checked); if (e.target.checked) setResourcesOn(false); }} />
                   Fortunes
+                </label>
+                <label className="flex items-center gap-1.5" title="Colour provinces by what they're known for: timber, fish, stone, a metal, or their farms">
+                  <input type="checkbox" className="accent-amber-500" checked={resourcesOn} onChange={(e) => { setResourcesOn(e.target.checked); if (e.target.checked) setFortunesOn(false); }} />
+                  Resources
                 </label>
               </>
             )}
@@ -1233,7 +1264,7 @@ export default function Atlas({ branches, route }: {
           onDrop={dropOnMap}>
           {dropNote && <div className="pointer-events-none absolute inset-x-0 top-12 z-20 mx-auto w-fit rounded-lg bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100">{dropNote}</div>}
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
-          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} />
+          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} resources={resourcesOn && view === "dm"} />
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
@@ -1380,6 +1411,7 @@ export default function Atlas({ branches, route }: {
                   </p>
                 )}
                 {detail.purse && view === "dm" && <PurseLine purse={detail.purse} />}
+                {detail.output && view === "dm" && <OutputLine output={detail.output} />}
                 {detail.summary && <p className="text-sm text-ink-300">{detail.day != null && <span className="mr-1 font-mono text-xs text-ink-400">d{detail.day}</span>}{detail.summary}</p>}
                 <div className="mt-2 space-y-1 text-sm">
                   {detail.controller && <div><span className="text-ink-400">Held by</span> <Follow id={detail.controller.id} name={detail.controller.name} go={follow} /></div>}
@@ -2284,6 +2316,8 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
   const [err, setErr] = useState<string | null>(null);
   const chose = useRef({ kind: false, inside: false, holder: false, port: false });  // the DM's picks stay when the pin moves
   const held = HELD_KINDS.includes(kind.trim()), settlement = SETTLEMENT_KINDS.includes(kind.trim());
+  const working = WORKINGS[kind.trim()];
+  const [produces, setProduces] = useState("");
   useEffect(() => {
     if (held && !holders.length) api.names(["Faction", "Character"], branch, day).then(setHolders).catch(() => undefined);
   }, [held, branch, day]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2318,6 +2352,7 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
       const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim() || "place", lon: pos.lon, lat: pos.lat };
       if (inside) fields.parent = inside;
       if (description.trim()) fields.description = description.trim();
+      if (working) fields.produces = produces || working;
       if (held) {
         if (population.trim()) fields.population = population.trim();
         if (holder) fields.controller = holder;
@@ -2372,6 +2407,14 @@ function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
         </Field>
         {held && spot && !spot.on_land && (
           <p className="text-[11px] text-amber-300">The pin is at sea: drag it onto land.</p>
+        )}
+        {working && (
+          <Field label="Produces">
+            <select className={inputCls} value={produces || working} onChange={(e) => setProduces(e.target.value)}
+              title="It adds 200 gp a day of this to its province's output (at the province's fortunes); the holder takes a royalty">
+              {MATERIALS.map(([m, icon]) => <option key={m} value={m}>{icon} {m}</option>)}
+            </select>
+          </Field>
         )}
         {settlement && spot?.settlement && (
           <p className="text-[11px] text-amber-300">This spot is already in {spot.settlement.name}: a new {kind} here would sit on top of it.</p>
@@ -3172,11 +3215,13 @@ const LONG_FIELDS = new Set(["description", "personality", "summary", "consequen
 const FIELD_CHOICES: Record<string, [string, string][]> = {
   tax_burden: [["light", "Light: half the taxes, its places prosper"], ["normal", "Normal"],
     ["heavy", "Heavy: 1.5x the taxes, its places slip"], ["war", "War footing: 2x the taxes, its places grow poor"]],
+  produces: [["", "Nothing"], ...MATERIALS.map(([m, icon]) => [m, `${icon} ${m}`] as [string, string])],
 };
 const FIELD_HINTS: Record<string, string> = {
   treasury: "Gold pieces. Left empty, it's worked out from Resources.",
   resources: "Means, 0-100, a log scale of the treasury (prompts and battles read it). Set the treasury instead.",
   other_income: "gp a day besides taxes: mines, tribute, tolls, a patron.",
+  produces: "For a mine, quarry, lumber camp, fishery or farm: it adds 200 gp a day of this to its province (at its fortunes).",
   wage: "gp a trooper a day: 0.2 untrained (the default), 2 trained, more for an elite guard.",
 };
 const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, " ");
