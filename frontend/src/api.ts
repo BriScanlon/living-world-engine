@@ -405,6 +405,8 @@ export interface WizardVersion {
   places: Ref[]; people: Ref[]; factions: Ref[]; goals: Ref[]; rumors: Ref[];
 }
 
+export type DesireKind = "WANTS" | "NEEDS" | "FEARS";
+
 export interface PlaceDetail {
   id: string;
   type: string;
@@ -432,7 +434,9 @@ export interface PlaceDetail {
   fields?: Record<string, unknown>;
   /** What it's tied to: a character's place and realm, a realm's seat, lands and members, an event's people */
   links?: { label: string; id: string; name: string; note: string | null }[];
-  goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null }[];
+  /** a person's or realm's active goals, most pressing first; ``every``: the clock ticks every N days off-screen */
+  goals?: { id: string; name: string; progress: number | null; segments: number | null; target: Ref | null;
+    every?: number | null; priority?: number | null; description?: string | null }[];
   /** a person's or realm's ties: how it feels about others ("out") and others about it ("in"), strongest first */
   relationships?: { id: string; name: string; way: "out" | "in"; label: string | null; trust: number | null }[];
   /** DM: what a person or faction is told of, and who knows of this (the DM's KNOWS / BELIEVES marks) */
@@ -441,7 +445,7 @@ export interface PlaceDetail {
   known_by?: { id: string; name: string; type: string | null; kind: "KNOWS" | "BELIEVES" }[];
   known_by_total?: number;
   /** what a person or realm wants, needs and fears, most pressing first */
-  desires?: { kind: "WANTS" | "NEEDS" | "FEARS"; priority: number | null; target: Ref | null; text: string | null }[];
+  desires?: { id?: string; kind: DesireKind; priority: number | null; target: Ref | null; text: string | null }[];
   /** the DM's newest edit to it (Undo takes just that edit back) */
   last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;
@@ -693,6 +697,13 @@ export const api = {
       `/srd/search?q=${enc(q)}${kind ? `&kind=${kind}` : ""}`),
   tie: (body: { a: string; b: string; trust: number; label: string; both: boolean; end: boolean; branch: string; day: number | null }) =>
     req<{ changed: boolean; day: number }>("/world/tie", json(body)),
+  desire: (body: { agent: string; kind?: DesireKind; target?: string | null; text?: string | null; priority?: number;
+    replace?: string | null; end?: string | null; branch: string; day: number | null }) =>
+    req<{ changed: boolean; day: number; id?: string }>("/world/desire", json(body)),
+  goal: (body: { owner: string; goal?: string | null; name?: string; target?: string | null; segments?: number;
+    progress?: number; every?: number; priority?: number; description?: string | null;
+    end?: "achieved" | "failed" | "abandoned" | null; branch: string; day: number | null }) =>
+    req<{ changed: boolean; day: number; id?: string }>("/world/goal", json(body)),
   knows: (body: { agent: string; fact: string; kind: "KNOWS" | "BELIEVES" | null; branch: string; day: number | null }) =>
     req<{ changed: boolean; day: number }>("/world/knows", json(body)),
   catalogue: (q: string, kind: "monster" | "species" | "item") =>

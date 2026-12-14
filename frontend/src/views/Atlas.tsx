@@ -5,13 +5,12 @@ import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
+import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
+import MotivesEditor from "./Motives";
 import { accuracyTone, Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../ui";
 
 let protocolAdded = false;
 
-/** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
- * the world from that past day on. Set by the (one) Atlas on every render, used by every form in its cards. */
-let confirmWrite: (what: string) => boolean = () => true;
 function ensurePmtiles() {
   if (protocolAdded) return;
   maplibregl.addProtocol("pmtiles", new Protocol().tile);
@@ -354,11 +353,11 @@ export default function Atlas({ branches, route }: {
   const compareTo = branch !== "main" && compare ? "main" : null;
   const today = state?.max_day ?? null;
   const toToday = () => setDay(null);
-  confirmWrite = (what) => {
+  setConfirmWrite((what) => {
     if (day === null || today === null || day >= today) return true;
     return window.confirm(`${what} changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} `
       + `before today (day ${today}). Go ahead?`);
-  };
+  });
 
   // ------------------------------------------------------------------ data
   const load = useCallback(async () => {
@@ -1257,6 +1256,10 @@ export default function Atlas({ branches, route }: {
                 {!!detail.rumors.length && <Section title="Rumours heard here">{detail.rumors.map((r, i) => <li key={i} className="italic">{r.dialogue} {r.accuracy && <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>}</li>)}</Section>}
                 {detail.travel && <TravelInfo t={detail.travel} />}
               </>}
+              {cardTab === "motives" && (
+                <MotivesEditor detail={detail} branch={branch} day={day} go={follow}
+                  onChanged={() => { openDetail(detail.id); load(); }} />
+              )}
               {cardTab === "places" && <>
                 {!!detail.places.length
                   ? <Section title={`Places in ${detail.name}`}>{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>
@@ -1274,7 +1277,7 @@ export default function Atlas({ branches, route }: {
               </>}
               {cardTab === "history" && <>
                 {!!detail.events.length && <Section title="What happened">{detail.events.map((e) => <li key={e.id}><span className="font-mono text-xs text-ink-400">d{e.day}</span> <Follow id={e.id} name={e.title} go={follow} /></li>)}</Section>}
-                {!!detail.goals?.length && <Section title="Goals">{detail.goals.map((g) => (
+                {!!detail.goals?.length && detail.view === "party" && <Section title="Goals">{detail.goals.map((g) => (
                   <li key={g.id}>{g.name} <span className="text-ink-400">{g.progress ?? 0}/{g.segments ?? "?"}</span>{g.target && <> · <Follow id={g.target.id} name={g.target.name} go={follow} /></>}</li>
                 ))}</Section>}
               </>}
@@ -2779,34 +2782,6 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
 
 /** A searchable choice of something in the world, for the edit sheet (a plain select of hundreds of places was
  * unusable, worst on a phone). */
-function RefPicker({ value, choices, onChange }: { value: string; choices: NamedDoc[]; onChange: (id: string) => void }) {
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
-  const cur = choices.find((c) => c.id === value);
-  const needle = q.trim().toLowerCase();
-  const list = choices.filter((c) => !needle || c.name.toLowerCase().includes(needle)).slice(0, 30);
-  return (
-    <div className="relative">
-      <input className={inputCls} value={open ? q : cur?.name ?? value} placeholder="—"
-        onFocus={() => { setQ(""); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => setQ(e.target.value)} />
-      {open && (
-        <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-ink-600 bg-ink-900 shadow-xl">
-          <button type="button" className="block w-full px-2 py-1 text-left text-sm text-ink-400 hover:bg-ink-800"
-            onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(""); setOpen(false); }}>— none</button>
-          {list.map((c) => (
-            <button key={c.id} type="button" className="block w-full px-2 py-1 text-left text-sm text-ink-100 hover:bg-ink-800"
-              onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(c.id); setOpen(false); }}>
-              {c.name}{c.kind ? <span className="text-ink-400"> ({c.kind})</span> : null}
-            </button>
-          ))}
-          {!list.length && <div className="px-2 py-1 text-sm text-ink-500">Nothing called that</div>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** A stat block from the SRD or the homebrew, for the edit sheet. */
 function CataloguePicker({ value, kind, onChange }: { value: string; kind: "monster" | "item"; onChange: (id: string) => void }) {
   const [q, setQ] = useState("");
@@ -3007,11 +2982,6 @@ function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
       {total > rows.length && <p className="mt-1 text-[11px] text-ink-500">and {total - rows.length} more</p>}
     </div>
   );
-}
-
-/** A name in a detail card that opens its own card. */
-function Follow({ id, name, go }: { id: string; name: string; go: (id: string) => void }) {
-  return <button className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -3446,7 +3416,7 @@ function ZoomHint({ mapRef, zoom, towns, dm }: {
   );
 }
 
-type CardTab = "about" | "places" | "ties" | "history" | "maps" | "tools";
+type CardTab = "about" | "motives" | "places" | "ties" | "history" | "maps" | "tools";
 const DESIRE: Record<string, string> = { WANTS: "Wants", NEEDS: "Needs", FEARS: "Fears" };
 const TOWNISH = ["capital", "city", "town", "village"];
 
@@ -3454,9 +3424,10 @@ const TOWNISH = ["capital", "city", "town", "village"];
 function cardTabs(d: PlaceDetail): { id: CardTab; label: string }[] {
   const dm = d.view !== "party", place = d.type === "Location";
   const out: { id: CardTab; label: string }[] = [{ id: "about", label: "About" }];
+  if (dm && (d.type === "Character" || d.type === "Faction")) out.push({ id: "motives", label: "Motives" });
   if (place && (d.places.length || dm)) out.push({ id: "places", label: d.places.length ? `Places (${d.places.length})` : "Places" });
   if (dm && d.type !== "Event" && d.known_by) out.push({ id: "ties", label: d.type === "Character" || d.type === "Faction" ? "Ties" : "Who knows" });
-  if (d.events.length || d.goals?.length) out.push({ id: "history", label: "History" });
+  if (d.events.length || (!dm && d.goals?.length)) out.push({ id: "history", label: "History" });
   if (place && (d.town_plan || dm)) out.push({ id: "maps", label: "Maps & tabletop" });
   if (dm && (d.party || TOWNISH.includes(d.kind ?? ""))) out.push({ id: "tools", label: "DM tools" });
   return out;

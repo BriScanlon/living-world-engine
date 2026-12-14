@@ -1,0 +1,48 @@
+// Pieces the World's cards share with views outside Atlas.tsx (the motives editor, the codex): asking before a
+// write to the past, a searchable picker of the world's things, and a name that opens its own card.
+import { useState } from "react";
+import { NamedDoc } from "../api";
+import { inputCls } from "../ui";
+
+/** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
+ * the world from that past day on. Set by the (one) Atlas on every render (``setConfirmWrite``); a view without the
+ * slider (the codex) always writes on the latest day, so the default lets it through. */
+let ask: (what: string) => boolean = () => true;
+export const confirmWrite = (what: string) => ask(what);
+export function setConfirmWrite(fn: (what: string) => boolean) { ask = fn; }
+
+/** A searchable choice among the world's things (``choices`` from ``api.names``); "" is none. */
+export function RefPicker({ value, choices, onChange, placeholder = "—" }: {
+  value: string; choices: NamedDoc[]; onChange: (id: string) => void; placeholder?: string;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const cur = choices.find((c) => c.id === value);
+  const needle = q.trim().toLowerCase();
+  const list = choices.filter((c) => !needle || c.name.toLowerCase().includes(needle)).slice(0, 30);
+  return (
+    <div className="relative">
+      <input className={inputCls} value={open ? q : cur?.name ?? value} placeholder={placeholder}
+        onFocus={() => { setQ(""); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => setQ(e.target.value)} />
+      {open && (
+        <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-ink-600 bg-ink-900 shadow-xl">
+          <button type="button" className="block w-full px-2 py-1 text-left text-sm text-ink-400 hover:bg-ink-800"
+            onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(""); setOpen(false); }}>— none</button>
+          {list.map((c) => (
+            <button key={c.id} type="button" className="block w-full px-2 py-1 text-left text-sm text-ink-100 hover:bg-ink-800"
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(c.id); setOpen(false); }}>
+              {c.name}{c.kind ? <span className="text-ink-400"> ({c.kind})</span> : null}
+            </button>
+          ))}
+          {!list.length && <div className="px-2 py-1 text-sm text-ink-500">Nothing called that</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A name in a card that opens its own card. */
+export function Follow({ id, name, go }: { id: string; name: string; go: (id: string) => void }) {
+  return <button type="button" className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
+}

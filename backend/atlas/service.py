@@ -468,10 +468,8 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
             if other and ref(other):
                 rel.append({**ref(other), "way": way, "label": e.get("label"), "trust": e.get("trust_score")})
         out["relationships"] = sorted(rel, key=lambda r: -abs(r["trust"] or 0))
-        out["desires"] = [{"kind": e["kind"], "priority": e.get("priority"), "target": ref(e.get("target_id")),
-                           "text": e.get("target_text")} for e in w.desires_of(me)]
-        out["goals"] = [{"id": g["@id"], "name": g["name"], "progress": g.get("clock_progress"),
-                         "segments": g.get("clock_segments"), "target": ref(g.get("target"))} for g in w.goals_of(me)]
+        from graph.motives import motives
+        out.update(motives(w, d))  # wants, needs, fears (with ids) and active goals, for the Motives editor
     out["links"] = links
     from graph.ties import knowledge
     out.update(knowledge(w, d))  # what a person or faction is told of; who knows of it
