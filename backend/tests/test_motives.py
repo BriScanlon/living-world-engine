@@ -132,3 +132,19 @@ def test_a_new_faction_with_members_a_motive_and_known_round_its_seat(store):
         add(store, "Faction", {"name": "the salt brothers"}, "main")   # the same name twice
     with pytest.raises(ValueError):
         add(store, "Faction", {"name": "The Tide Choir"}, "main", members=[DOCKS])  # a place can't join
+
+
+def test_the_codex_lists_everyone_with_what_needs_attention(store):
+    from graph.codex import codex
+    w = world(store)
+    people = {r["id"]: r for r in codex(w, "people")}
+    sela = people[SELA]
+    assert sela["faction"]["id"] == GUILD and sela["motive"] and sela["motives"] >= 2
+    assert all(r["name"] for r in people.values()) and list(people) == sorted(people, key=lambda i: people[i]["name"].lower())
+    factions = {r["id"]: r for r in codex(w, "factions")}
+    assert factions[GUILD]["members"] >= 1
+    places = {r["id"]: r for r in codex(w, "places")}
+    assert places[DOCKS]["inside"]["id"] == "Location/greywater"
+    assert codex(w, "things") and all(r["type"] in ("Item", "Monster") for r in codex(w, "things"))
+    with pytest.raises(ValueError):
+        codex(w, "gods")

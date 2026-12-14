@@ -407,6 +407,17 @@ export interface WizardVersion {
 
 export type DesireKind = "WANTS" | "NEEDS" | "FEARS";
 
+export type CodexKind = "people" | "factions" | "places" | "things";
+/** one row of the codex; which fields are set depends on the kind */
+export interface CodexRow {
+  id: string; name: string; known_by?: number; major?: boolean; party?: boolean;
+  role?: string | null; kind?: string | null; species?: string | null; class?: string | null; level?: number | null;
+  where?: Ref | null; faction?: Ref | null; motive?: string | null; motives?: number; goals?: number;
+  color?: string | null; seat?: Ref | null; members?: number; holds?: number;
+  inside?: Ref | null; population?: number | null; held_by?: Ref | null; people?: number;
+  type?: "Monster" | "Item"; count?: number | null; rarity?: string | null; srd?: string | null;
+}
+
 export interface PlaceDetail {
   id: string;
   type: string;
@@ -631,6 +642,8 @@ export const api = {
   endDoc: (body: { id: string; how: string; note?: string | null; record?: boolean; branch: string; day: number | null }) =>
     req<{ ended: string[]; edges: number; moved: number; event: string | null; day: number; commit: string | null }>(
       "/world/end", json(body)),
+  codex: (kind: CodexKind, branch: string, day: number | null = null) =>
+    req<{ day: number; rows: CodexRow[] }>(`/world/codex?kind=${kind}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),

@@ -5,6 +5,7 @@ import { LibraryTab, navigate, parse, Route } from "./route";
 import { Button, cx } from "./ui";
 import History from "./views/History";
 import Machines from "./views/Machines";
+import Codex from "./views/Codex";
 import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
@@ -13,9 +14,10 @@ import Play from "./views/Play";
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
 
-const NAV: { page: "play" | "world" | "library"; label: string; title: string; to: Route }[] = [
+const NAV: { page: "play" | "world" | "codex" | "library"; label: string; title: string; to: Route }[] = [
   { page: "play", label: "Play", title: "Forecast a session, read the briefing, merge it into canon", to: { page: "play" } },
   { page: "world", label: "World", title: "The atlas: places, realms and people, on any day", to: { page: "world" } },
+  { page: "codex", label: "Codex", title: "Everyone and everything as lists: people, factions, places, creatures and things", to: { page: "codex", tab: "people" } },
   { page: "library", label: "Library", title: "Ingest notes and files; your homebrew catalogue", to: { page: "library", tab: "ingest" } },
 ];
 const LIBRARY: { tab: LibraryTab; label: string }[] = [
@@ -155,6 +157,7 @@ export default function App() {
             {route.tab === "ingest" ? <Ingest branches={branches} health={health} onChanged={refresh} /> : <Homebrew />}
           </div>
         )}
+        {route.page === "codex" && <Codex tab={route.tab} branches={branches} />}
         {route.page === "history" && <History onChanged={refresh} />}
         {route.page === "machines" && <Machines me={me} />}
         {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}

@@ -6,17 +6,21 @@
 //   #/play/<forecast>           that forecast's briefing (forecast = the branch name, URL-encoded)
 //   #/world/place/<id>?day=&forecast=&look=
 //   #/world?day=&forecast=&look=
+//   #/codex/<people|factions|places|things>   the world as lists
 //   #/library/ingest · #/library/homebrew
 //   #/history                   canon's history (undo)
 //   #/new                       a new world
 //   #/machines                  helper machines (admins)
 
 export type LibraryTab = "ingest" | "homebrew";
+export type CodexTab = "people" | "factions" | "places" | "things";
+const CODEX_TABS: CodexTab[] = ["people", "factions", "places", "things"];
 export type WorldRoute = { page: "world"; place?: string; day?: number; forecast?: string; look?: string };
 export type Route =
   | { page: "play"; forecast?: string }
   | WorldRoute
   | { page: "library"; tab: LibraryTab }
+  | { page: "codex"; tab: CodexTab }
   | { page: "history" }
   | { page: "new" }
   | { page: "machines" };
@@ -47,6 +51,8 @@ export function parse(hash: string): Route {
     }
     case "library":
       return { page: "library", tab: parts[1] === "homebrew" ? "homebrew" : "ingest" };
+    case "codex":
+      return { page: "codex", tab: CODEX_TABS.includes(parts[1] as CodexTab) ? parts[1] as CodexTab : "people" };
     case "history":
       return { page: "history" };
     case "new":
@@ -72,6 +78,8 @@ export function format(r: Route): string {
     }
     case "library":
       return `#/library/${r.tab}`;
+    case "codex":
+      return `#/codex/${r.tab}`;
     default:
       return `#/${r.page}`;
   }

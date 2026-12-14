@@ -62,7 +62,7 @@ backend/
   agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
-frontend/src/ App.tsx (header, world menu, Play/World/Library), route.ts (hash routes), api.ts (all types + calls),
+frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
             NewWorld}.tsx  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
@@ -451,6 +451,13 @@ agent's marks of things, not events; capped `KNOWN_SHOWN`) and `known_by` to eve
 `ties` tab (Ties for agents, Who knows for the rest) shows `TiesEditor`/`KnowsEditor`, and About shows relationships
 only in the party view. `AtPlace` rows are `draggable` (`DRAG_DOC`); the map's wrapper `dropOnMap` finds the place
 marker under the drop (`places`/`place-icons`) and edits `location`.
+
+Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
+from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
+targets, holdings, own faction/place/seat), from the edges at once. The page flags *unknown* (no knowers) and *idle*
+(no motives or goals), opens rows on the atlas, and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
+`askNewFaction`, or `NewInside` (a place with a `parent`). It `setConfirmWrite(() => true)`: it always writes on the
+latest day.
 
 Endings (`graph/ending.py`): `end_doc(id, how)` with `ENDINGS` per type (the card gets `endings` from `_about`; none
 for the party): `builders.end` on the doc (a Location: and every place inside it), its RelationshipEdges both ways,
