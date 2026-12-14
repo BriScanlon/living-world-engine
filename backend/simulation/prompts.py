@@ -24,7 +24,8 @@ controls, relationships, known_world). You do not know anything else exists.
 Choose the single most in-character action that serves your strongest desires/goals or reacts to recent
 events you know about. Be concrete. resources_spent is drawn from your faction's treasury (0-100).
 Valid actions: seize, sabotage, negotiate, threaten, bribe, ally, investigate, fortify, steal, attack,
-recruit, spread_rumor, hide, flee, observe, trade."""
+recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target place, e.g. home).
+You are where your context's location says; acting on a far place means going there first."""
 
 ARBITER_SYSTEM = """You are the impartial World Arbiter of a living fantasy world.
 You receive every agent's simultaneous intent for this round plus the relevant world state.
@@ -38,7 +39,9 @@ Give each event the agent ids whose intents produced it (from_intents); one even
 Contested intents come with "forces": each side's fighting strength from the challenge ratings of the people and
 creatures it can field there (a lair's creatures always defend it). Weigh strength heavily for attack, seize, steal and
 sabotage: a weak band does not overrun a troll's den, though cunning, spending and surprise can still turn a close one.
-visibility: public (everyone nearby sees), secret (only participants), leaked (secret but got out)."""
+visibility: public (everyone nearby sees), secret (only participants), leaked (secret but got out).
+People who act at an event's location end up there. Use moves for anyone else who ends up elsewhere (a flight, a
+return home, a prisoner taken away, a stolen thing carried off)."""
 
 REASONING_CHARS = 200  # an intent's reasoning as the arbiter sees it
 MAX_GROUP = 6  # intents resolved in one arbiter call

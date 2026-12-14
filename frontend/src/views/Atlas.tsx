@@ -779,7 +779,8 @@ export default function Atlas({ branches, route }: {
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
     }
-    if (a.centre) map.flyTo({ center: a.centre, zoom: 2.2, speed: 0.6 });
+    // the whole world, unless a link is taking the map somewhere
+    if (a.centre && !travelNext.current && !travelled.current) map.flyTo({ center: a.centre, zoom: 2.2, speed: 0.6 });
   }, [ready, state]);
 
   // ------------------------------------------------------------------ the world round the region (#74)
@@ -950,6 +951,19 @@ export default function Atlas({ branches, route }: {
     [branch, day, view],
   );
   const closeDetail = () => { wanted.current = null; setDetail(null); setEnding(false); };
+  // the open card follows the day slider (where people were, who held what) and the DM/party view
+  const firstOpen = useRef(true);
+  useEffect(() => {
+    if (firstOpen.current) { firstOpen.current = false; return; }
+    const id = detailRef.current?.id;
+    if (!id) return;
+    let live = true;  // a later day's answer wins
+    api.place(id, branch, day, view)
+      .then((d) => { if (live && detailRef.current?.id === id) { if (d?.id) setDetail(d); else closeDetail(); } })
+      .catch(() => undefined);
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branch, day, view]);
   const [ending, setEnding] = useState(false);
   const [ended, setEnded] = useState<(Ended & { undoing?: boolean; error?: string }) | null>(null);
   useEffect(() => setEnding(false), [detail?.id]);
@@ -957,11 +971,15 @@ export default function Atlas({ branches, route }: {
   // a card opened from a link or a name in another card takes the map to it once it has loaded (a click on the map or
   // a search hit has already moved it)
   const travelNext = useRef<string | null>(null);
+  const travelled = useRef(false);
   useEffect(() => {
-    if (!detail || travelNext.current !== detail.id) return;
+    if (!detail || travelNext.current !== detail.id || !mapRef.current || !ready) return;  // the map loads first
     travelNext.current = null;
-    if (detail.at) travelTo(mapRef.current, detail.at[0], detail.at[1], zoomFor(detail.type, detail.kind));
-  }, [detail]);
+    if (detail.at) {
+      travelled.current = true;
+      travelTo(mapRef.current, detail.at[0], detail.at[1], zoomFor(detail.type, detail.kind));
+    }
+  }, [detail, ready]);
   // The link and the atlas follow each other. A link opened (Back, Forward, a bookmark, the job tray's Open)
   // switches to its forecast and opens its place once that forecast has loaded; opening or closing a card here
   // adds a history entry (so Back returns to the card before), moving the day, forecast or look only updates it.
@@ -1258,6 +1276,12 @@ export default function Atlas({ branches, route }: {
                     <div key={`${l.label}-${l.id}-${i}`}><span className="text-ink-400">{l.label}</span> <Follow id={l.id} name={l.name} go={follow} />{l.note && <span className="text-ink-400"> · {l.note}</span>}</div>
                   ))}
                 </div>
+                {!!detail.whereabouts?.length && <Section title="Whereabouts">{detail.whereabouts.map((p, i) => (
+                  <li key={i} className={cx(day !== null && p.from <= day && (p.to === null || day < p.to) && "font-medium")}>
+                    <span className="font-mono text-xs text-ink-400">{p.to === null ? `since d${p.from}` : `d${p.from}–${p.to}`}</span>{" "}
+                    <Follow id={p.id} name={p.name} go={follow} />
+                  </li>
+                ))}</Section>}
                 {!!detail.desires?.length && <Section title="Wants, needs and fears">{detail.desires.map((d, i) => (
                   <li key={i}><Badge tone={d.kind === "FEARS" ? "violet" : d.kind === "NEEDS" ? "ember" : "blue"}>{DESIRE[d.kind] ?? d.kind}</Badge>{" "}
                     {d.target ? <Follow id={d.target.id} name={d.target.name} go={follow} /> : <span className="text-ink-200">{d.text}</span>}

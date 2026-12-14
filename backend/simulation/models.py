@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 ActionVerb = Literal[
     "seize", "sabotage", "negotiate", "threaten", "bribe", "ally", "investigate",
-    "fortify", "steal", "attack", "recruit", "spread_rumor", "hide", "flee", "observe", "trade",
+    "fortify", "steal", "attack", "recruit", "spread_rumor", "hide", "flee", "observe", "trade", "travel",
 ]
 
 
@@ -108,6 +108,11 @@ class KnowledgeGain(BaseModel):
     confidence: float = Field(default=1.0, ge=0, le=1)
 
 
+class Move(BaseModel):
+    who_id: str = Field(description="A person, creature or thing that ends this event somewhere else")
+    to_id: str = Field(description="The place (Location id) it ends up at")
+
+
 class WorldEventDraft(BaseModel):
     title: str
     summary: str
@@ -128,6 +133,8 @@ class WorldEventDraft(BaseModel):
     new_goals: list[NewGoal] = Field(default_factory=list)
     new_desires: list[NewDesire] = Field(default_factory=list)
     knowledge_gained: list[KnowledgeGain] = Field(default_factory=list)
+    moves: list[Move] = Field(default_factory=list, description="who ends up where (actors are moved to the event's "
+                                                                 "place anyway); e.g. someone going home, fleeing, sent off")
 
 
 class ArbiterResult(BaseModel):

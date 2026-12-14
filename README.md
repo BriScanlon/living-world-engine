@@ -521,6 +521,14 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   attention* for people and factions nobody knows of (forecasts can't use them) or that nothing drives; click a row to
   open it on the map. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
   (`GET /api/world/codex?kind=people|factions|places|things&branch=&day=`).
+* **Whereabouts** — people, creatures and things keep a dated history of where they were. Moving someone (the edit
+  sheet, dragging them onto a marker, a place ending) on a day keeps where they were before as a stay ending that day;
+  move them on an earlier day and only that stay changes. On the time slider everything that depends on where they are
+  (the card, *Who's here*, travel times, what locals know, battle strength) shows where they were that day, and the
+  card lists their **Whereabouts**. In forecasts, people who act at a place in another town **end up there** (and set
+  out from there next time), the arbiter can send others elsewhere (`moves`: fleeing, going home, a prisoner taken),
+  agents may choose to **travel**, and the party's members go where the party acted. The briefing lists **Who went
+  where**. (`graph/presence.py`, `PresenceEdge`.)
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it

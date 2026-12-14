@@ -458,6 +458,10 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
             add("Member", c["@id"], c.get("role"))
     if d["@type"] in ("Monster", "Item", "Event"):
         add("At", d.get("location"))
+    if d["@type"] in ("Character", "Monster", "Item"):
+        from graph.presence import whereabouts
+        been = whereabouts(w, me)
+        out["whereabouts"] = been if len(been) > 1 else []  # where it has been, oldest first; only once it has moved
     if d["@type"] == "Event":
         for i in d.get("actors") or []:
             add("Who", i)

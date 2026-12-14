@@ -196,6 +196,20 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         if old and old.get("resources") != f.get("resources"):
             resources.append({"faction": f["name"], "before": old.get("resources"), "after": f.get("resources")})
 
+    # who went where: people, creatures and things somewhere else at the end (graph.presence), with the day they left
+    moves = []
+    for i, d in cw.all.items():
+        if d["@type"] not in ("Character", "Monster", "Item") or d.get("in_world_end") is not None:
+            continue
+        was, now = (bw.all.get(i) or {}).get("location"), d.get("location")
+        if i in bw.all and was != now:
+            left = max((p for p in cw.all.values() if p["@type"] == "PresenceEdge" and p.get("who") == i
+                        and p["@id"] not in bw.all), key=lambda p: p["in_world_end"], default=None)
+            moves.append({"id": i, "name": d["name"], "from": {"id": was, "name": name(was)} if was else None,
+                          "to": {"id": now, "name": name(now)} if now else None,
+                          "day": left["in_world_end"] if left else None,
+                          "event": name(left.get("source_event")) if left and left.get("source_event") else None})
+    moves.sort(key=lambda m: (m["day"] or 0, m["name"]))
     deaths = [{"id": d["@id"], "name": d["name"], "day": d["in_world_end"], "event": name(d.get("ended_by_event"))}
               for d in changed if d["@type"] in ("Character", "Monster") and d.get("in_world_end") is not None
               and bw.all[d["@id"]].get("in_world_end") is None]
@@ -217,7 +231,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "ripples": ripples,
         "offscreen": offscreen,
         "shifts": {"relationships": rel_shifts, "goals": goals, "desires": desires, "controls": controls,
-                   "knowledge": knowledge_list, "resources": resources, "deaths": deaths},
+                   "knowledge": knowledge_list, "resources": resources, "deaths": deaths, "moves": moves},
         "rumors": rumors,
         "activations": activations,
         "intents": report.get("intents", []),

@@ -214,6 +214,8 @@ export interface Briefing {
     knowledge: { agent: Ref; learned: { fact: string; kind: string; confidence: number; day: number }[] }[];
     resources: { faction: string; before: number; after: number }[];
     deaths: { id: string; name: string; day: number; event: string }[];
+    /** who is somewhere else at the end, and the day they left */
+    moves?: { id: string; name: string; from: { id: string; name: string } | null; to: { id: string; name: string } | null; day: number | null; event: string | null }[];
   };
   rumors: Rumor[];
   activations: { id: string; name: string; reason: string; distance: number | null; path: string[]; round: number; goal_ticks: Record<string, number> }[];
@@ -470,6 +472,8 @@ export interface PlaceDetail {
   desires?: { id?: string; kind: DesireKind; priority: number | null; target: Ref | null; text: string | null }[];
   /** DM: how it can be ended (died, left, disbanded, destroyed...); empty for what can't */
   endings?: string[];
+  /** where a person, creature or thing has been, oldest first (``to`` null = there now); empty until it moves */
+  whereabouts?: { id: string; name: string; from: number; to: number | null }[];
   /** the DM's newest edit to it (Undo takes just that edit back) */
   last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;

@@ -83,6 +83,14 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
 - **Bi-temporal documents.** Every node/edge has `in_world_start` / `in_world_end` (valid time, in-world days) plus
   TerminusDB commit history (transaction time). Never delete facts: end them with `builders.end(doc, day)` and add a
   new doc. `WorldView(docs, day)` filters to what is active on that day; `w.max_day()` is "now" on a branch.
+- **Whereabouts** (`graph/presence.py`): an entity's `location` is where it is *now*; each earlier stay is a closed
+  `PresenceEdge` (`who`, `place`, start, end; `schema.HISTORY_TYPES`, not in `EDGE_TYPES`). `WorldView(docs, day)`
+  puts movers where a stay covering `day` says (`_where_they_were`, copies in `docs` and `all`); `w.saved(id)` is the
+  doc as stored: **write back `saved`, never a past day's view** (`edit.edit`, `ending`, the Mutator do). `plan_move`
+  (pure) changes the stay covering the day: the latest one closes it and sets `location`, an earlier one is split.
+  Forecast: `Mutator.move` (not within one settlement unless asked), actors arrive at the event's place, `draft.moves`,
+  verb `travel`, party members follow the party's actions; briefing `shifts.moves`; cards `whereabouts`; the Atlas
+  reloads the open card when the day/view changes and `travelNext` waits for the map (`ready`).
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in
