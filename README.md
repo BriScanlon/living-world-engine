@@ -545,6 +545,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   Recruiting fills out the faction's company. Towns along a march see it pass: their people and holders learn of the
   company from the day it goes by. The briefing lists **Companies**: troops before and after, and every march.
   (`simulation/warfare.py`.)
+* **Spies** — a company of kind *spies* in a town watches it. Every event there, secret ones too, reaches its faction
+  as soon as a rider could carry the news to its seat (its own people know at once), so that faction's agents can act
+  on what their spies saw. Each round the town's holder may catch them: 8% in a quiet town, up to 20% more the busier
+  it was, 50% if the holder already knows of them. Caught, the ring ends, its people go free of it, the holder learns
+  who sent it, and its trust in that faction drops by 20. Make a ring on the Codex's Companies tab (nobody in the town
+  is told of it) or march one in; its card says which town it watches and how late its news is.
+  (`simulation/spies.py`.)
 * **Ending things** — **End…** on a DM card: a person *dies*, *leaves for good* or *vanishes*; a faction *disbands* or
   is *destroyed*; a place is *destroyed* or *abandoned* (with the places inside it; people and things there move out to
   the place it was part of); a creature is *slain* or *moves on*; a thing is *destroyed* or *lost*. From the day shown it

@@ -488,6 +488,8 @@ export interface PlaceDetail {
   on_road?: { to: Ref; from: Ref | null; set_out: number; arrives: number; pace: string | null } | null;
   /** a company's battle strength (its people and rank and file) */
   strength?: { strength: number; xp: number; units: string[] } | null;
+  /** a spy ring: the town it watches, and how many days its news takes to reach its faction */
+  watching?: { town: Ref; faction: Ref; late: number } | null;
   /** the DM's newest edit to it (Undo takes just that edit back) */
   last_edit?: { commit: string; fields: string; timestamp: number } | null;
   summary?: string | null;
