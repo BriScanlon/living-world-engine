@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, ImageSource, Map as MlMap } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { api, AtlasState, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
+import { api, AtlasState, DesireKind, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
 import MotivesEditor from "./Motives";
@@ -1180,7 +1180,7 @@ export default function Atlas({ branches, route }: {
             <div className="sticky top-0 z-10 flex justify-center rounded-t-2xl bg-ink-900 pt-2 xl:hidden" aria-hidden>
               <div className="h-1 w-10 rounded-full bg-ink-600" />
             </div>
-            <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
+            <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<>
                 {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
                 {detail.view !== "party" && !!Object.keys(detail.editable ?? {}).length && (
@@ -2724,9 +2724,18 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
   const [species, setSpecies] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const person = kind === "Character";
+  const [faction, setFaction] = useState("");
+  const [factions, setFactions] = useState<NamedDoc[]>([]);
+  const [others, setOthers] = useState<NamedDoc[]>([]);
+  const [motive, setMotive] = useState<{ kind: DesireKind; target: string; text: string }>({ kind: "WANTS", target: "", text: "" });
+  const [known, setKnown] = useState(person);
   useEffect(() => {
-    if (kind === "Character") api.catalogue("", "species").then((h) => setSpecies(h.map((x) => x.name))).catch(() => undefined);
-  }, [kind]);
+    if (!person) return;
+    api.catalogue("", "species").then((h) => setSpecies(h.map((x) => x.name))).catch(() => undefined);
+    api.names(["Faction"], branch, day).then(setFactions).catch(() => undefined);
+    api.names(["Character", "Faction", "Location", "Item", "Monster"], branch, day).then(setOthers).catch(() => undefined);
+  }, [person, branch, day]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
   const save = async () => {
     if (!confirmWrite(`Adding ${v.name.trim()}`)) return;
@@ -2737,7 +2746,10 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
         ? ["count", "challenge", "description"] : ["item_type", "rarity", "description"];
       for (const k of keep) if ((v[k] ?? "").trim()) fields[k] = v[k].trim();
       if (srd) fields.srd_ref = srd.id;
-      await api.addDoc({ type: kind, fields, branch, day });
+      if (person && faction) fields.faction = faction;
+      const m = person && (motive.target || motive.text.trim())
+        ? { kind: motive.kind, target: motive.target || null, text: motive.text.trim() || null, priority: 0.75 } : null;
+      await api.addDoc({ type: kind, fields, branch, day, locals_know: known, motive: m });
       onDone();
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
@@ -2753,6 +2765,20 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
         <Field label="Species">
           <input className={inputCls} list="at-species" value={v.species ?? ""} onChange={set("species")} />
           <datalist id="at-species">{species.map((s) => <option key={s} value={s} />)}</datalist>
+        </Field>
+        <Field label="Faction"><RefPicker value={faction} choices={factions} onChange={setFaction} placeholder="None" /></Field>
+        <Field label="What drives them" hint="One want, need or fear to start; more on their Motives tab">
+          <div className="flex gap-1.5">
+            <select className={cx(inputCls, "!w-24 shrink-0")} value={motive.kind}
+              onChange={(e) => setMotive((o) => ({ ...o, kind: e.target.value as DesireKind }))}>
+              <option value="WANTS">Wants</option><option value="NEEDS">Needs</option><option value="FEARS">Fears</option>
+            </select>
+            <div className="min-w-0 flex-1"><RefPicker value={motive.target} choices={others} placeholder="someone or something"
+              onChange={(t) => setMotive((o) => ({ ...o, target: t }))} /></div>
+          </div>
+          <input className={cx(inputCls, "mt-1.5")} value={motive.text} maxLength={200}
+            onChange={(e) => setMotive((o) => ({ ...o, text: e.target.value }))}
+            placeholder={motive.target ? "why: revenge for his brother" : "…or in words: a ship of her own"} />
         </Field>
       </>}
       {kind === "Monster" && (
@@ -2770,6 +2796,11 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
       <Field label="Description">
         <textarea className={cx(inputCls, "min-h-[3.5rem]")} value={v.description ?? ""} onChange={set("description")} />
       </Field>
+      <label className="flex items-start gap-2 text-xs text-ink-300">
+        <input type="checkbox" className="mt-0.5 accent-amber-500" checked={known} onChange={(e) => setKnown(e.target.checked)} />
+        <span>Known in {place.name}{person ? " and by their faction" : ""}: its people and factions know of {person ? "them" : "it"}
+          {" "}(forecasts only use what someone knows)</span>
+      </label>
       <ErrorBox error={err} />
       <div className="flex items-center gap-2">
         <Button variant="primary" onClick={save} disabled={busy || !v.name.trim()}>Add</Button>
@@ -2780,8 +2811,6 @@ function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack, onDone
   );
 }
 
-/** A searchable choice of something in the world, for the edit sheet (a plain select of hundreds of places was
- * unusable, worst on a phone). */
 /** A stat block from the SRD or the homebrew, for the edit sheet. */
 function CataloguePicker({ value, kind, onChange }: { value: string; kind: "monster" | "item"; onChange: (id: string) => void }) {
   const [q, setQ] = useState("");

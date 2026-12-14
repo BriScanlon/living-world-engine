@@ -81,7 +81,7 @@ PLACE_KINDS = ["district", "ward", "quarter", "street", "market", "building", "t
 
 
 def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = "main",
-        day: int | None = None, locals_know: bool = False) -> dict[str, Any]:
+        day: int | None = None, locals_know: bool = False, motive: dict[str, Any] | None = None) -> dict[str, Any]:
     """A new doc from the DM, existing from ``day`` (default: the branch's latest day). A place inside another
     (``parent``) needs no position of its own: it is where its parent is (``atlas.travel.coords``), in its province;
     given ``lon``/``lat`` it stands at its own spot. ``locals_know``: the people and factions of the place it is
@@ -92,7 +92,9 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     day = day if day is not None else WorldView(docs).max_day()
     w = WorldView(docs, day)
     doc, edges, knowers = build(store, w, doc_type, fields, branch, locals_know)
-    parent = w.get(doc.get("parent"))
+    if motive:
+        edges.append(first_motive(w, doc, motive, branch))
+    parent = w.get(doc.get("parent")) or w.get(doc.get("location"))
     where = f" in {parent['name']}" if parent else ""
     store.upsert([doc, *edges], branch, f"[dm] Added {doc['name']}{where}")
     return {"id": doc["@id"], "day": w.day, "known_by": len(knowers)}
@@ -139,10 +141,33 @@ def build(store: GraphStore, w: WorldView, doc_type: str, fields: dict[str, Any]
     knowers = _locals(w, parent["@id"]) if parent and locals_know else []
     if holder and locals_know and holder not in knowers:
         knowers.append(holder)  # whoever holds a new town or castle knows of it
-    edges = [b.knows(a, doc["@id"], start=day, note="A local: knows the places of their own town.") for a in knowers]
+    if doc_type in ("Character", "Monster", "Item") and locals_know:
+        # someone new is known where they are (its people and the factions based there or holding it) and by their
+        # own faction: agents reason only over what they know, so otherwise no forecast would notice them
+        knowers = _locals(w, values["location"]) if values.get("location") else []
+        if values.get("faction") and values["faction"] not in knowers:
+            knowers.append(values["faction"])
+    note = "A local: knows the places of their own town." if doc_type == "Location" else "Known where they are."
+    edges = [b.knows(a, doc["@id"], start=day, note=note) for a in knowers]
     if holder:
         edges.append(b.control(holder, "CONTROLS", doc["@id"], start=day, note="Set by the DM."))
     return doc, edges, knowers
+
+
+def first_motive(w: WorldView, doc: dict[str, Any], motive: dict[str, Any], branch: str) -> dict[str, Any]:
+    """A new person's or faction's first want, need or fear (``{kind, target, text, priority}``), from its first day."""
+    from graph.motives import _priority, _target, _text
+    from graph.schema import DESIRE_KINDS
+    if doc["@type"] not in ("Character", "Faction"):
+        raise ValueError(f"A {doc['@type'].lower()} has no motives")
+    kind = str(motive.get("kind") or "WANTS").upper()
+    if kind not in DESIRE_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(DESIRE_KINDS)}")
+    target, text = _target(w, motive.get("target"), doc["@id"]), _text(motive.get("text"))
+    if not target and not text:
+        raise ValueError("Say what they want, need or fear")
+    return b.desire(doc["@id"], kind, priority=_priority(motive.get("priority")), target=target, text=text,
+                    start=w.day, session=f"dm/{branch}", note="Set by the DM.")
 
 
 def _catalogue(store: GraphStore, fields: dict[str, Any]):
