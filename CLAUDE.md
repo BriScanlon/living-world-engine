@@ -452,6 +452,13 @@ agent's marks of things, not events; capped `KNOWN_SHOWN`) and `known_by` to eve
 only in the party view. `AtPlace` rows are `draggable` (`DRAG_DOC`); the map's wrapper `dropOnMap` finds the place
 marker under the drop (`places`/`place-icons`) and edits `location`.
 
+Endings (`graph/ending.py`): `end_doc(id, how)` with `ENDINGS` per type (the card gets `endings` from `_about`; none
+for the party): `builders.end` on the doc (a Location: and every place inside it), its RelationshipEdges both ways,
+its DesireEdges, ControlEdges it holds or is the target of, its own EpistemicEdges (others' knowledge of it stays);
+active goals end `abandoned`; a faction's members lose `faction` (in place); a place's people, creatures and things
+move to its `parent`. `record` adds an Event (`event_type` `dm_ending`, targets it). Commit `[dm] Edited <name>: <how>`,
+so `/world/undo-edit` takes it back; the route returns the `commit` for the notice's Undo (`views/EndIt.tsx`).
+
 Motives (`graph/motives.py`): `set_desire` (WANTS/NEEDS/FEARS a target and/or `target_text`, priority 0..1; `replace`
 ends the desire it takes the place of, and the same motive at another strength is ended too; an edge made the same
 day is overwritten, since its uid has no priority) and `end_desire`; `set_goal` makes a `Goal` (uid seeded by owner,

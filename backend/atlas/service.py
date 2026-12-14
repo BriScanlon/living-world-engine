@@ -436,7 +436,8 @@ def _about(w: WorldView, d: dict[str, Any]) -> dict[str, Any]:
     from graph.edit import editable
     ref = lambda i: {"id": i, "name": w.name(i)} if i and w.get(i) else None  # noqa: E731
     fields = editable(d["@type"])
-    out: dict[str, Any] = {"editable": fields,
+    from graph.ending import endings
+    out: dict[str, Any] = {"endings": [] if d.get("is_party") else endings(d["@type"]), "editable": fields,
                            "fields": {k: d.get(k) for k in fields if k != "controller"}}
     if "controller" in fields:
         out["fields"]["controller"] = w.controller_of(d["@id"])
