@@ -61,9 +61,9 @@ def test_a_party_goes_after_a_lair_and_clears_it(world, monkeypatch):
     world.upsert([loot], "main", "test: loot in the marsh")
     lead = world_add_person(world, "Ser Odo", "Location/greywater", 5)
     party = _party(world, "The Red Hand", "Location/greywater", 150, leader=lead)
-    w2, m, trav = _round(world, day, day + 7)
+    w2, m, trav = _round(world, day, day + 14)  # the Blackfen is marsh: a slow week's walk (atlas.terrain)
     hosts = []
-    quests.adventure(m, trav, w2, day, day + 7, "s", 0, lambda d: m.apply_event(d, 0, caused_by_ok=set()), hosts)
+    quests.adventure(m, trav, w2, day, day + 14, "s", 0, lambda d: m.apply_event(d, 0, caused_by_ok=set()), hosts)
     went = next(h for h in hosts if h["kind"] == "march")
     assert went["who"] == party and went["to"] == MARSH
     q = next(h for h in hosts if h["kind"] == "quest")

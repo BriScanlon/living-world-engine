@@ -49,7 +49,7 @@ backend/
             wind-borne rain with rain shadows, Whittaker biomes, polities.py habitability, cultures, realms,
             towns + ports, balanced provinces, routes.py roads/trails/highways and sea lanes),
             service.py (atlas_state, place_detail), party.py (party knowledge/fog), party_map.py (overland image), cartography.py (its drawn look),
-            travel.py (routes, roads, sea, paces), local.py (zoom-in maps of any spot), tiles.py (the battle-map tile grid: maps snap to it and paint up to their neighbours),
+            travel.py (routes, roads, sea, paces), terrain.py (pace by ground: `slowdown` per relief cell by biome and height; `route` = scipy Dijkstra over relief cells + road junctions, `Route.effort_km`; the straight line is always a candidate), local.py (zoom-in maps of any spot), tiles.py (the battle-map tile grid: maps snap to it and paint up to their neighbours),
             buildings.py (what each building of a town plan is: temple, inn, smithy, mill...; stored in the globe plan),
             batch.py (battle maps of a whole area in waves across the farm, #160)
   wizard/   spec.py, builder.py (World Builder's Guidebook-style new-world wizard, one commit per step),

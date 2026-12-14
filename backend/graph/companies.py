@@ -92,7 +92,7 @@ def march(store, who: str, to: str, branch: str = "main", day: int | None = None
     if origin and trav.settlement(origin) and trav.settlement(origin) == trav.settlement(to):
         days, r = 0, None  # across town: no journey
     else:
-        r = route(start, end, trav.net, trav.land)
+        r = route(start, end, trav.net, trav.land, trav.ground)
         days = max(1, math.ceil(r.days(pace) - 1e-9))
     if road:
         doc = {**stored, "location": to}
