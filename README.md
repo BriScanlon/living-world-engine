@@ -175,8 +175,12 @@ until they investigate; rumors spread `BELIEVES` edges to locals.
 | Catalogue links | inside the campaign's homebrew layer: a creature or treasure that matches an SRD or **homebrew** entry gets its `srd_ref` (a creature also its challenge rating and threat, so it counts in battle strength), and a character's people becomes its `species` ("Ysolde, a Mirefolk smuggler", "two Marsh Wights", "the trolls" all match; homebrew wins over the SRD). The model is told which homebrew names the passage uses; mock mode finds them by name |
 
 Each file is one commit. **Preview** (`dry_run`) reads the notes and lists what they would add or change without
-writing anything; or ingest into a scratch branch (e.g. `ingest-session-15`), review it in the map (or Library →
-Ingest's drafts), then merge.
+writing anything, as a list to check: untick what's wrong (edges, events and aliases that need it go too), fix a new
+thing's name, change what kind of thing it is (a person read as a place), or pick who it already is in the world (it
+merges there: references move, its name becomes an alias). **Save** writes exactly that list, without reading the
+notes again (`POST /api/ingest/jobs/{id}/save`; refused with 409 if the world changed since, *Save anyway* forces it).
+A preview into a new draft name reads canon and makes the draft when saved. Or ingest into a scratch branch (e.g.
+`ingest-session-15`), review it in the map (or Library → Ingest's drafts), then merge.
 
 ### 3. Simulation (`backend/simulation/engine.py`)
 
@@ -930,6 +934,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/names?types=&branch=&day=` | everything of some types by name (edit-form choices) |
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
+| POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
 | POST | `/api/world/end` | end something from a day: `{id, how (died\|left\|vanished\|disbanded\|destroyed\|abandoned\|slain\|gone\|lost), note, record, branch, day}` |
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |

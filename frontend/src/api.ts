@@ -261,6 +261,12 @@ export interface Commit {
   timestamp: number;
 }
 
+export interface IngestRow {
+  type: string; id: string; text: string; change: "new" | "changed" | "ended"; needs?: string[];
+  name?: string | null; detail?: string | null;
+}
+export interface IngestReview { skip: string[]; rename: Record<string, string>; retype: Record<string, string>; merge: Record<string, string> }
+
 export interface IngestJob {
   id: string;
   branch: string;
@@ -278,10 +284,13 @@ export interface IngestJob {
     in_world_day: number;
     events?: { id: string; name: string; day: number }[];
     /** A dry run: what would be written, in words. */
-    preview?: { type: string; id: string; text: string; change: "new" | "changed" | "ended" }[];
+    /** a dry run: each document it would write; ``needs``: the new things it goes with; a thing has ``name`` */
+    preview?: IngestRow[];
   }[];
   error: string | null;
   dry_run?: boolean;
+  read_from?: string | null; // a preview into a new draft reads canon
+  saved?: boolean;
 }
 
 /** A forecast run as the backend remembers it (runs are kept on disk and survive restarts). */
@@ -605,6 +614,10 @@ export const api = {
   forecasts: () => req<RunSummary[]>("/forecasts"),
   resumeForecast: (id: string) => req<{ run_id: string; branch: string }>(`/forecasts/${id}/resume`, { method: "POST" }),
   seed: () => req<any>("/admin/seed?reset=true", { method: "POST" }),
+  /** save a preview as reviewed (409: the world changed since; ``force`` saves anyway) */
+  ingestSave: (jobId: string, body: IngestReview & { force?: boolean }) =>
+    req<{ written: number; branch: string; results: { source: string; documents_written: number }[] }>(
+      `/ingest/jobs/${jobId}/save`, json(body)),
   ingestText: (body: { title: string; text: string; branch: string; is_session: boolean; in_world_day: number | null; dry_run?: boolean }) =>
     req<IngestJob>("/ingest/text", json(body)),
   ingestFiles: (files: File[], branch: string, isSession: boolean, day: number | null, dryRun = false) => {

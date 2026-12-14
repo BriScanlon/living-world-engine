@@ -53,9 +53,16 @@ class Job:
     error: str | None = None
     created_at: float = field(default_factory=time.time)
     dry_run: bool = False
+    # a preview's plan, kept to save as reviewed (``commit_reviewed``): per source, the documents it would write; the
+    # branch's head when it was read; the campaign it read; and whether it has been saved
+    plans: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    base: str | None = None
+    read_from: str | None = None  # a preview into a new draft reads canon; saving it makes the draft
+    db: str | None = None
+    saved: bool = False
 
     def dump(self) -> dict[str, Any]:
-        return self.__dict__.copy()
+        return {k: v for k, v in self.__dict__.items() if k not in ("plans", "db")}
 
 
 JOBS: dict[str, Job] = {}
@@ -322,6 +329,7 @@ def _ingest_source(store: GraphStore, src: Source, branch: str, day: int | None,
            "aliases_merged": gb.merged, "edges": gb.edges, "catalogue_links": gb.linked, "in_world_day": gb.day}
     if dry_run:
         out["preview"] = [describe(gb, d) for d in docs]
+        out["_docs"] = docs  # kept on the job (``start_job``), not sent
     return out
 
 
@@ -346,7 +354,14 @@ def describe(gb: "GraphBuilder", d: dict[str, Any]) -> dict[str, Any]:
     old = gb.w.all.get(d["@id"])
     change = "new" if old is None else ("ended" if d.get("in_world_end") is not None and old.get("in_world_end") is None
                                         else "changed")
-    return {"type": t, "id": d["@id"], "text": text, "change": change}
+    from ingestion.review import LIST_REFS, REF_FIELDS
+    refs = [d[k] for k in REF_FIELDS if isinstance(d.get(k), str)] + [v for k in LIST_REFS for v in d.get(k) or []]
+    out = {"type": t, "id": d["@id"], "text": text, "change": change,
+           "needs": sorted({r for r in refs if r in gb.pending and r != d["@id"]})}  # new things it goes with
+    if t in ("Character", "Faction", "Location", "Item", "Monster"):
+        out["name"] = d.get("name")
+        out["detail"] = d.get("role") or d.get("location_type") or d.get("item_type") or None
+    return out
 
 
 def plan_source(world: WorldView, src: Source, text: str, day: int | None) -> tuple["GraphBuilder", int]:
@@ -441,12 +456,20 @@ def start_job(sources: list[Source], branch: str, day: int | None, store: GraphS
     def work() -> None:
         job.status = "running"
         try:
+            read = branch
             if not store.branch_exists(branch):
                 if dry_run:
-                    raise ValueError(f"No branch {branch} to preview against")
-                store.create_branch(branch, "main")
+                    read = "main"  # a new draft: read against canon, made when the preview is saved
+                else:
+                    store.create_branch(branch, "main")
+            if dry_run:
+                job.db, job.read_from = store.db, read
+                job.base = (store.log(read, 1) or [{}])[0].get("commit")
             for s in sources:
-                job.results.append(ingest_source(store, s, branch, day, dry_run))
+                r = ingest_source(store, s, read, day, dry_run)
+                if dry_run:
+                    job.plans[s.name] = r.pop("_docs", [])
+                job.results.append(r)
             job.status = "complete"
         except Exception as e:  # noqa: BLE001
             log.exception("Ingest job failed")
@@ -455,3 +478,32 @@ def start_job(sources: list[Source], branch: str, day: int | None, store: GraphS
 
     auth.spawn(work, f"ingest-{job.id}")  # as whoever started it
     return job
+
+
+def commit_reviewed(store: GraphStore, job: Job, review: dict[str, Any], force: bool = False) -> dict[str, Any]:
+    """Save what a preview planned, as the DM reviewed it (``ingestion.review.apply``: skip, rename, retype, merge),
+    one commit per source. Refuses if the branch has moved since the preview, unless ``force``: the plan was worked
+    out against the world as it was then."""
+    from ingestion import review as rv
+    if not job.dry_run or job.status != "complete":
+        raise ValueError("Only a finished preview can be saved")
+    if job.saved:
+        raise ValueError("This preview has been saved already")
+    if store.db != job.db:
+        raise ValueError("You've switched worlds since this preview: preview the notes again")
+    read = job.read_from or job.branch
+    head = (store.log(read, 1) or [{}])[0].get("commit")
+    if head != job.base and not force:
+        raise LookupError("The world has changed since this preview; preview again, or save anyway")
+    if not store.branch_exists(job.branch):
+        store.create_branch(job.branch, read)
+    world = WorldView.load(store, job.branch)
+    written, results = 0, []
+    for r in job.results:
+        docs = rv.apply(job.plans.get(r["source"], []), world, **{k: review.get(k) for k in ("skip", "rename", "retype", "merge")})
+        if docs:
+            store.upsert(docs, job.branch, f"[ingest] {r['source']} (reviewed): {len(docs)} documents")
+        written += len(docs)
+        results.append({"source": r["source"], "documents_written": len(docs)})
+    job.saved = True
+    return {"written": written, "results": results, "branch": job.branch}

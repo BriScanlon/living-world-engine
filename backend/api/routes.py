@@ -1746,6 +1746,30 @@ def ingest_job(job_id: str) -> dict[str, Any]:
     return job.dump()
 
 
+class IngestReviewBody(BaseModel):
+    skip: list[str] = Field(default_factory=list)          # documents not to write (a new thing takes its edges)
+    rename: dict[str, str] = Field(default_factory=dict)   # new thing id -> name
+    retype: dict[str, str] = Field(default_factory=dict)   # new thing id -> Character | Faction | Location | ...
+    merge: dict[str, str] = Field(default_factory=dict)    # new thing id -> what in the world it is
+    force: bool = False                                    # save even though the world changed since the preview
+
+
+@router.post("/ingest/jobs/{job_id}/save")
+def ingest_save(job_id: str, body: IngestReviewBody) -> dict[str, Any]:
+    """Save a preview as the DM reviewed it: exactly what it showed, less what was unticked, with new things renamed,
+    retyped or merged into what is already in the world. 409 when the world changed since (``force`` saves anyway)."""
+    from ingestion.pipeline import commit_reviewed
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job (previews are kept until the engine restarts)")
+    try:
+        return commit_reviewed(_store(), job, body.model_dump(exclude={"force"}), force=body.force)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @router.get("/ingest/jobs")
 def ingest_jobs() -> list[dict[str, Any]]:
     return [j.dump() for j in sorted(JOBS.values(), key=lambda j: -j.created_at)]
