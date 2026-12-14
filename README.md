@@ -222,6 +222,12 @@ forecast branch, so the branch log is an audit trail of the simulation.
 
 A MapLibre GL **globe** of the campaign planet that shows the simulation for any branch and in-world day.
 
+* **Key** (`views/MapKey.tsx`): the **🗝 Key** button in the map's bottom-left corner opens a panel explaining the
+  dots, lines, colours and pictures on the globe: places by size, villages, the place pictures, highways, roads,
+  trails, sea lanes and rivers, biomes and realm tints, events by kind and rumours, companies and their marches, the
+  party's fog, and overland pace by ground. It follows the look (data or parchment) and the view (DM or party), and
+  remembers whether it was open.
+
 * **World source:** [Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator) (MIT). Step-by-step: [docs/azgaar-field-guide.md](docs/azgaar-field-guide.md).
   Export with *Export → Export to JSON → **Full*** (Save keeps a separate `.map` for editing in Azgaar), then
   `python scripts/import_azgaar.py MyWorld_Full.json [--branch import-1] [--place-greywater]`
