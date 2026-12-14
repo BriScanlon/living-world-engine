@@ -131,8 +131,11 @@ def test_events_are_kept_dated_and_known_by_those_in_them(world, model):
     assert deal["in_world_start"] == -3 and deal["actors"] == []  # no one invented
     knows = [(d["agent_id"], d["fact_or_event_id"]) for d in _written(gb, "EpistemicEdge")]
     assert knows == [(GUILD["@id"], burned["@id"])]
-    assert describe(gb, burned) == {"type": "Event", "id": burned["@id"], "change": "new",
-                                    "text": "The burning of Millford Bridge (day -5): The Ashen Guild burned the bridge."}
+    row = describe(gb, burned)
+    assert {k: row[k] for k in ("type", "id", "change", "text")} == {
+        "type": "Event", "id": burned["@id"], "change": "new",
+        "text": "The burning of Millford Bridge (day -5): The Ashen Guild burned the bridge."}
+    assert set(row["needs"]) <= set(gb.pending)  # the new things it goes with, for the review's unticking
 
 
 def test_lore_from_before_day_0_starts_then(world, model):

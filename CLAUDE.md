@@ -39,7 +39,7 @@ backend/
             strength.py (battle strength from challenge ratings: Forces.side/lair/contest)
   llm/      client.py (OpenAI-compatible structured client), mock.py (deterministic stand-ins for every call)
   ingestion/ markdown (Obsidian), documents (pypdf/docling), audio (whisper), extract.py (LLM -> graph: nodes, edges,
-            events; `ground` drops roles, ideas and sheet abilities), resolution.py (aliases, realms, short names
+            events; `ground` drops roles, ideas and sheet abilities), review.py (a preview as the DM corrected it), resolution.py (aliases, realms, short names
             and titles among the note's own entities via `near`), pipeline.py (`plan_source` = everything a note
             would write, `dry_run`; never revives what the DM ended, `put_new`), catalogue_link.py (mentions ->
             SRD/homebrew srd_ref, challenge, species)
@@ -451,6 +451,14 @@ agent's marks of things, not events; capped `KNOWN_SHOWN`) and `known_by` to eve
 `ties` tab (Ties for agents, Who knows for the rest) shows `TiesEditor`/`KnowsEditor`, and About shows relationships
 only in the party view. `AtPlace` rows are `draggable` (`DRAG_DOC`); the map's wrapper `dropOnMap` finds the place
 marker under the drop (`places`/`place-icons`) and edits `location`.
+
+Ingest review (`ingestion/review.py`, `pipeline.commit_reviewed`, `POST /api/ingest/jobs/{id}/save`): a dry run keeps
+its planned docs on the in-memory `Job` (`plans`, `base` = branch head, `db`, `read_from`: canon when the draft is new;
+`dump()` hides them), and `describe` rows carry `needs` (new things a doc references) and `name`/`detail` for nodes.
+`review.apply` skips (a skipped node takes docs whose required refs point at it), renames, retypes (new id
+`doc_id(type, uid)`, keeps the new class's fields, drops typed fields that no longer fit) and merges into existing
+nodes (refs moved, name added to `aliases`); refuses changes to non-new things. Saving checks `base` (409, `force`).
+Previews are lost on restart.
 
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire

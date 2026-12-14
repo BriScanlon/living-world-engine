@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, Branch, Health, IngestJob } from "../api";
+import { useMemo } from "react";
+import { api, ApiError, Branch, Health, IngestJob, IngestReview, IngestRow, NamedDoc } from "../api";
+import { RefPicker } from "./cardParts";
 import { navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
@@ -14,7 +16,7 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
   const [job, setJob] = useState<IngestJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
-  const [keepFiles, setKeepFiles] = useState<File[]>([]); // what a preview read, to ingest for real after
+  const [saved, setSaved] = useState<{ written: number; branch: string } | null>(null);
 
   useEffect(() => {
     if (!job || job.status === "complete" || job.status === "failed") {
@@ -30,11 +32,11 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
 
   const submit = async (dryRun = false) => {
     setError(null);
+    setSaved(null);
     try {
       if (files.length) setJob(await api.ingestFiles(files, target, isSession, dayVal, dryRun));
       else setJob(await api.ingestText({ title, text, branch: target, is_session: isSession, in_world_day: dayVal, dry_run: dryRun }));
-      if (dryRun) setKeepFiles(files);
-      else { setFiles([]); setKeepFiles([]); }
+      if (!dryRun) setFiles([]);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -98,7 +100,7 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
         </div>
       </Card>
 
-      <Card title={job?.dry_run ? "Preview: nothing written yet" : "Ingestion result"} subtitle={job ? <>job <span className="font-mono">{job.id}</span> → {job.branch}</> : "Each file becomes one commit."}>
+      <Card title={saved ? "Saved" : job?.dry_run ? "Preview: nothing written yet" : "Ingestion result"} subtitle={job ? <>job <span className="font-mono">{job.id}</span> → {job.branch}</> : "Each file becomes one commit."}>
         {!job ? <p className="text-sm text-ink-400">Entity resolution merges “The Baron” / “Lord Vane” into one canonical node via the alias table and fuzzy matching.</p> : (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
@@ -106,17 +108,13 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
               {job.status === "running" && <Spinner />}
             </div>
             <ErrorBox error={job.error} />
-            {previewed && (
-              <div className="flex items-center gap-2 text-sm">
-                <Button variant="primary" onClick={async () => {
-                  setError(null);
-                  try {
-                    if (keepFiles.length) setJob(await api.ingestFiles(keepFiles, job.branch, isSession, dayVal));
-                    else setJob(await api.ingestText({ title, text, branch: job.branch, is_session: isSession, in_world_day: dayVal }));
-                    setFiles([]); setKeepFiles([]);
-                  } catch (e) { setError((e as Error).message); }
-                }}>Looks right: ingest → {job.branch}</Button>
-                <span className="text-ink-400">The model reads the notes again, so it may differ a little.</span>
+            {previewed && !saved && (
+              <Review job={job} onSaved={(r) => { setSaved(r); setFiles([]); onChanged(); }} />
+            )}
+            {saved && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-200">
+                Saved {saved.written} {saved.written === 1 ? "document" : "documents"} to {saved.branch === "main" ? "canon" : saved.branch}.
+                <Button variant="ghost" className="ml-auto py-0.5" onClick={() => navigate({ page: "codex", tab: "people" })}>Open the codex</Button>
               </div>
             )}
             {job.results.map((r) => (
@@ -133,17 +131,6 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
                 </div>
                 {!!r.created.length && <div className="mt-2 text-xs text-ink-300">New: {r.created.map((c) => c.name).join(", ")}</div>}
                 {!!r.events?.length && <div className="mt-1 text-xs text-ink-300">Events: {r.events.map((e) => `${e.name} (day ${e.day})`).join("; ")}</div>}
-                {r.preview && (
-                  <ul className="mt-2 max-h-80 space-y-0.5 overflow-auto text-xs">
-                    {r.preview.map((p) => (
-                      <li key={p.id} className="flex gap-2">
-                        <Badge tone={p.change === "new" ? "green" : p.change === "ended" ? "red" : "blue"}>{p.change}</Badge>
-                        <span className="text-ink-400">{p.type.replace(/Edge$/, "")}</span>
-                        <span className="text-ink-200">{p.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
                 {!!r.aliases_merged.length && (
                   <div className="mt-1 text-xs text-ink-300">Resolved: {r.aliases_merged.map((a) => `“${a.surface}” → ${a.canonical}`).join("; ")}</div>
                 )}
@@ -185,5 +172,106 @@ function Drafts({ branches, onChanged }: { branches: Branch[]; onChanged: () => 
         ))}
       </ul>
     </Card>
+  );
+}
+
+const TYPES = ["Character", "Faction", "Location", "Item", "Monster"];
+const TYPE_WORD: Record<string, string> = { Character: "person", Faction: "faction", Location: "place", Item: "thing", Monster: "creature" };
+
+/** The preview as a list to check before saving: untick what's wrong (what goes with it goes too), rename a new
+ * thing, change what kind of thing it is, or say it's someone already in the world. Saves exactly this. */
+function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { written: number; branch: string }) => void }) {
+  const rows = useMemo(() => job.results.flatMap((r) => r.preview ?? []), [job]);
+  const [skip, setSkip] = useState<Set<string>>(new Set());
+  const [rename, setRename] = useState<Record<string, string>>({});
+  const [retype, setRetype] = useState<Record<string, string>>({});
+  const [merge, setMerge] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, NamedDoc[]>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const branch = job.read_from ?? job.branch;
+  useEffect(() => {
+    api.names(TYPES, branch, null).then((n) => {
+      const by: Record<string, NamedDoc[]> = {};
+      for (const d of n) (by[d.type] ??= []).push(d);
+      setNames(by);
+    }).catch(() => undefined);
+  }, [branch]);
+  const things = rows.filter((r) => r.name);
+  const rest = rows.filter((r) => !r.name);
+  const gone = (r: IngestRow): string | null => {
+    if (skip.has(r.id)) return "skipped";
+    const dep = (r.needs ?? []).find((n) => skip.has(n));
+    return dep ? `goes with ${rows.find((x) => x.id === dep)?.name ?? dep}` : null;
+  };
+  const toggle = (id: string) => setSkip((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const kept = rows.filter((r) => !gone(r) && !merge[r.id]).length;
+  const save = async (force = false) => {
+    setBusy(true); setErr(null);
+    const review: IngestReview = { skip: [...skip], rename, retype, merge };
+    try {
+      const r = await api.ingestSave(job.id, { ...review, force });
+      onSaved({ written: r.written, branch: r.branch });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setStale(true);
+      setErr((e as Error).message);
+    } finally { setBusy(false); }
+  };
+  const row = (r: IngestRow) => {
+    const why = gone(r);
+    const isNew = r.change === "new" && !!r.name;
+    const type = retype[r.id] ?? r.type;
+    return (
+      <li key={r.id} className={cx("flex flex-wrap items-center gap-x-2 gap-y-1 py-1", why && "opacity-45")}>
+        <input type="checkbox" className="accent-amber-500" checked={!skip.has(r.id)} disabled={!!why && !skip.has(r.id)}
+          onChange={() => toggle(r.id)} aria-label={`Keep ${r.name ?? r.text}`} />
+        <Badge tone={r.change === "new" ? "green" : r.change === "ended" ? "red" : "blue"}>{r.change}</Badge>
+        {isNew && !why ? (
+          <>
+            <input className={cx(inputCls, "!w-40 py-0.5 text-xs")} value={rename[r.id] ?? r.name ?? ""}
+              onChange={(e) => setRename((o) => ({ ...o, [r.id]: e.target.value }))} disabled={!!merge[r.id]} />
+            <select className={cx(inputCls, "!w-auto py-0.5 text-xs")} value={type} disabled={!!merge[r.id]}
+              onChange={(e) => { setRetype((o) => ({ ...o, [r.id]: e.target.value })); setMerge(({ [r.id]: _, ...o }) => o); }}>
+              {TYPES.map((t) => <option key={t} value={t}>{TYPE_WORD[t]}</option>)}
+            </select>
+            {r.detail && <span className="text-ink-500">{r.detail}</span>}
+            <span className="ml-auto flex items-center gap-1 text-ink-400">
+              same as
+              <span className="w-40"><RefPicker value={merge[r.id] ?? ""} choices={names[type] ?? []} placeholder="nobody: new"
+                onChange={(v) => setMerge(({ [r.id]: _, ...o }) => (v ? { ...o, [r.id]: v } : o))} /></span>
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-ink-400">{r.name ? TYPE_WORD[r.type] ?? r.type : r.type.replace(/Edge$/, "")}</span>
+            <span className="min-w-0 flex-1 text-ink-200">{r.text}</span>
+          </>
+        )}
+        {why && why !== "skipped" && <span className="w-full pl-6 text-[11px] text-ink-500">{why}</span>}
+      </li>
+    );
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-ink-700 p-3 text-xs">
+      <p className="text-sm text-ink-300">Check it before it's saved. Untick anything wrong (what goes with it goes too), fix a
+        name or kind, or pick who it already is. This exact list is saved: the notes aren't read again.</p>
+      {!!things.length && <>
+        <div className="font-medium uppercase tracking-wide text-ink-400">People, places and things</div>
+        <ul className="divide-y divide-ink-900">{things.map(row)}</ul>
+      </>}
+      {!!rest.length && <>
+        <div className="pt-1 font-medium uppercase tracking-wide text-ink-400">Ties, knowledge and events</div>
+        <ul className="max-h-72 divide-y divide-ink-900 overflow-auto">{rest.map(row)}</ul>
+      </>}
+      <ErrorBox error={err} />
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button variant="primary" disabled={busy || !kept} onClick={() => save(false)}>
+          Save {kept} → {job.branch === "main" ? "canon" : job.branch}
+        </Button>
+        {stale && <Button variant="ghost" disabled={busy} onClick={() => save(true)}>Save anyway</Button>}
+        {busy && <Spinner />}
+      </div>
+    </div>
   );
 }
