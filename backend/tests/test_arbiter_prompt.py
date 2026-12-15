@@ -153,3 +153,28 @@ def test_a_real_model_forecast_calls_the_arbiter_per_group(tmp_path, monkeypatch
     finally:
         st._root().delete_database(st.db, team=st.team, force=True)
         registry.reload()
+
+
+def test_a_big_worlds_session_catalogue_keeps_what_the_notes_name_and_stays_small():
+    from graph.world import WorldView
+
+    def doc(t, uid, name, **kw):
+        return {"@id": f"{t}/{uid}", "@type": t, "name": name, "in_world_start": 0, "in_world_end": None, **kw}
+
+    docs = [doc("Faction", "party", "The Company", is_party=True),
+            doc("Character", "bruni", "Bruni", faction="Faction/party", location="Location/nighthaven"),
+            doc("Location", "nighthaven", "Nighthaven", location_type="city"),
+            doc("Location", "curtain", "The Velvet Curtain", parent="Location/nighthaven"),
+            doc("Character", "sable", "Mistress Sable", location="Location/curtain", faction="Faction/masks"),
+            doc("Faction", "masks", "The Velvet Masks"),
+            doc("Faction", "cult", "The Cult of the Abyss")]
+    docs += [doc("Location", f"far-{i}", f"Farplace {i}") for i in range(400)]
+    w = WorldView(docs, 1)
+    summary = "Cultists of the Abyss attacked the theatre; the party and Velvet Mask members held it."
+    cat = prompts.catalogue_for(w, summary)
+    ids = {c["id"] for c in cat}
+    assert {"Faction/party", "Character/bruni", "Location/nighthaven", "Location/curtain", "Character/sable",
+            "Faction/masks", "Faction/cult"} <= ids
+    assert len(cat) <= prompts.CATALOGUE_MAX and not any(i.startswith("Location/far-") for i in ids)
+    small = WorldView(docs[:7], 1)
+    assert len(prompts.catalogue_for(small, summary)) == len(prompts.catalogue(small))  # small worlds go whole

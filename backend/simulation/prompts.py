@@ -6,6 +6,7 @@ intents at a time (``arbiter_groups``), so its prompt and reply stay well inside
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from graph.world import WorldView
@@ -61,11 +62,75 @@ def catalogue(world: WorldView) -> list[dict[str, Any]]:
             for d in world.nodes() if d["@type"] not in ("Rumor", "Event")]
 
 
+CATALOGUE_ALL = 250  # a world with at most this many nodes is sent whole to the session-delta call
+CATALOGUE_MAX = 200  # else at most this many, the most relevant to the session summary
+_STOP = {"the", "and", "with", "from", "into", "that", "this", "their", "they", "were", "been", "before", "after",
+         "against", "city", "town", "company", "members", "people", "house", "province", "outskirts"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) >= 4 and w not in _STOP}
+
+
+def catalogue_for(world: WorldView, summary: str) -> list[dict[str, Any]]:
+    """The catalogue the session-delta call needs: the whole world when it is small; otherwise what the summary names
+    (whole names first, then words of names, so "Velvet Mask members" still finds The Velvet Masks), the party and its
+    members, where they are (and what holds those places), and who and what is at the places named. A big world's
+    whole catalogue (Orelin: 766 nodes, ~22K tokens) overran the model's context before it could answer."""
+    full = catalogue(world)
+    if len(full) <= CATALOGUE_ALL:
+        return full
+    from ingestion.resolution import EntityResolver
+    docs = world.docs
+    score: dict[str, float] = {}
+
+    def add(i: str | None, s: float) -> None:
+        if i and i in docs and docs[i]["@type"] not in ("Rumor", "Event"):
+            score[i] = max(score.get(i, 0.0), s)
+
+    for m in EntityResolver(world.all.values()).find_mentions(summary):
+        add(m.doc_id, 10)
+    said = _words(summary)
+    stems = {w[:5] for w in said}  # mask/masks, cultist/cultists
+    for d in world.nodes():
+        names = [d.get("name") or ""] + list(d.get("aliases") or [])
+        ws = set().union(*(_words(n) for n in names))
+        hit = sum(1 for w in ws if w in said or w[:5] in stems)
+        if hit:
+            add(d["@id"], 2 + 3 * hit / len(ws))
+    party = world.party
+    if party:
+        add(party["@id"], 20)
+        for c in world.of_type("Character", "Company"):
+            if c.get("faction") == party["@id"]:
+                add(c["@id"], 9)
+    # places: where the party and the people named are, their parents, and who/what is there
+    places = {i for i in score if i.startswith("Location/")}
+    for i in list(score):
+        loc = docs[i].get("location") or docs[i].get("headquarters")
+        if loc in docs:
+            places.add(loc)
+            add(loc, 6)
+    for p in list(places):
+        q = docs[p].get("parent")
+        while q in docs:
+            add(q, 5)
+            q = docs[q].get("parent")
+    for d in world.nodes():
+        if d.get("location") in places or d.get("parent") in places:
+            add(d["@id"], 4)
+        if d["@id"] in score and d.get("faction"):
+            add(d["faction"], 5)
+    keep = sorted(score, key=lambda i: -score[i])[:CATALOGUE_MAX]
+    keep_set = set(keep)
+    return [c for c in full if c["id"] in keep_set]
+
+
 def session_delta_user(summary: str, world: WorldView, start_day: int, end_day: int) -> str:
     return _dump({
         "session_days": [start_day, end_day],
         "party_id": (world.party or {}).get("@id"),
-        "catalogue": catalogue(world),
+        "catalogue": catalogue_for(world, summary),
         "session_summary": summary,
     })
 
