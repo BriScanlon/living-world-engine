@@ -57,7 +57,7 @@ def march(store, who: str, to: str, branch: str = "main", day: int | None = None
     """Order ``who`` (a company or a person) to ``to`` from ``day`` (default the branch's latest): the journey along the
     roads at its pace, written in one ``[dm] Edited <name>: marches on <place>`` commit. Redirects a march under way
     from where it has got to."""
-    from atlas.travel import coords, for_world, route
+    from atlas.travel import coords, for_world
     from graph.presence import plan_move, stays_of
     docs = store.all_documents(branch)
     day = day if day is not None else WorldView(docs).max_day()
@@ -92,7 +92,7 @@ def march(store, who: str, to: str, branch: str = "main", day: int | None = None
     if origin and trav.settlement(origin) and trav.settlement(origin) == trav.settlement(to):
         days, r = 0, None  # across town: no journey
     else:
-        r = route(start, end, trav.net, trav.land, trav.ground)
+        r = trav.route(start, end)
         days = max(1, math.ceil(r.days(pace) - 1e-9))
     if road:
         doc = {**stored, "location": to}

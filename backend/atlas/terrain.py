@@ -58,6 +58,7 @@ class Ground:
     tree: Any                # cKDTree over the cells' unit vectors
     graph: Any               # csr matrix of costs (road km at foot pace)
     kind: dict               # (u, v) -> "road" | "sea" for road-network links (else overland)
+    spacing: float = 0.0     # median km between neighbouring cells
 
     def nearest(self, p: tuple[float, float]) -> tuple[int, float]:
         from atlas.travel import haversine_km
@@ -113,7 +114,7 @@ def build(relief: list[dict], net=None) -> Ground | None:
     r, c, w = (np.concatenate(x) if x else np.array([]) for x in (rows, cols, costs))
     w = np.maximum(w, 1e-6)  # zero would read as no link
     pts = np.vstack([cells, np.array(road_pts, dtype=float).reshape(-1, 2)]) if road_pts else cells
-    return Ground(pts, slow, n, tree, _cheapest(r.astype(int), c.astype(int), w, total), kind)
+    return Ground(pts, slow, n, tree, _cheapest(r.astype(int), c.astype(int), w, total), kind, float(spacing))
 
 
 def _cheapest(r, c, w, total):
