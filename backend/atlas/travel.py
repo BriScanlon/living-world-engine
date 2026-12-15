@@ -9,8 +9,11 @@ over a path 25% longer than the straight line.
 
 Paces follow the SRD's overland travel (normal pace 24 miles a day on foot, fast 30): an army marches at half that,
 and news travels with merchants and riders. Stretches over water go by ship at a sailing ship's 2 mph, around the
-clock (48 miles a day), whoever is travelling: straight across, or along the atlas's sea lanes (route group
-``searoutes``), which the road network sails rather than walks.
+clock (48 miles a day), whoever is travelling, along the atlas's sea lanes (route group ``searoutes``), which the
+road network sails rather than walks, or straight across from one harbour to another. Harbours are the atlas's port
+towns and the world's places tagged ``port`` or ``ferry`` (or of a harbour kind: dock, wharf, ferry...); a crossing
+waits ``BOARD_DAYS`` for a sailing. Where no harbour serves a shore, a boat has to be found (``STRANDED_DAYS``): a
+lost bridge or a burnt fleet is a real obstacle. Without harbours (``route(harbours=None)``) any shore will do, as before.
 """
 from __future__ import annotations
 
@@ -33,6 +36,15 @@ OFFROAD_SLOWDOWN = 2.0
 OFFROAD_WINDING = 1.25
 SNAP_KM = 5.0  # road ends this close together are one junction
 SEA_WEIGHT = PACE_KM_PER_DAY["foot"] / SHIP_KM_PER_DAY  # a km sailed, in km walked on a road
+BOARD_DAYS = 0.5     # waiting for a sailing at a harbour or ferry
+STRANDED_DAYS = 3.0  # finding a boat where no harbour serves the shore
+SAIL_WINDING = 1.15  # harbour to harbour is not quite a straight line
+HARBOURS_TRIED = 3   # the nearest harbours to each end that a crossing may use
+SAIL_WATER = 0.5     # harbour to harbour: at least this much of the straight line is water
+AFLOAT_KM = 2.0      # this far off any shore is out on the water
+HARBOUR_KINDS = {"port", "harbour", "harbor", "dock", "docks", "wharf", "wharfs", "wharves", "pier", "quay", "ferry",
+                 "ferry landing", "landing"}
+HARBOUR_TAGS = {"port", "harbour", "harbor", "ferry", "docks"}
 
 
 def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -162,55 +174,163 @@ class Route:
     path: list[tuple[float, float]]
     sea_km: float = 0.0  # of which by ship
     effort_km: float | None = None  # the off-road km as road km (atlas.terrain: by the ground); None = flat rate
+    wait_days: float = 0.0  # waiting for a boat
+
+    def effort(self) -> float:
+        """The off-road km as road km."""
+        overland = self.km - self.road_km - self.sea_km
+        return overland * OFFROAD_SLOWDOWN if self.effort_km is None else self.effort_km
 
     def days(self, pace: str = "foot") -> float:
         v = PACE_KM_PER_DAY[pace]
-        overland = self.km - self.road_km - self.sea_km
-        effort = overland * OFFROAD_SLOWDOWN if self.effort_km is None else self.effort_km
-        return self.road_km / v + effort / v + self.sea_km / SHIP_KM_PER_DAY
+        return self.road_km / v + self.effort() / v + self.sea_km / SHIP_KM_PER_DAY + self.wait_days
 
     def summary(self) -> dict[str, Any]:
         return {"km": round(self.km), "road_km": round(self.road_km), "sea_km": round(self.sea_km),
-                "straight_km": round(self.straight_km),
+                "straight_km": round(self.straight_km), "wait_days": round(self.wait_days, 1),
                 "days": {p: round(self.days(p), 1) for p in PACE_KM_PER_DAY},
                 "path": [[round(x, 4), round(y, 4)] for x, y in self.path]}
 
 
 def route(a: tuple[float, float], b: tuple[float, float], net: RoadNet | None = None, land_geom=None,
-          ground=None) -> Route:
+          ground=None, harbours: list[tuple[float, float]] | None = None) -> Route:
     """The quickest way, judged at foot pace. With the atlas's ``ground`` (atlas.terrain): over the land cells and
-    roads, each km of ground as slow as it is, or straight across when part of the way is water. Without it: the
-    quicker of straight across country (taking ship over water) or via the roads, off-road at a flat rate."""
+    roads, each km of ground as slow as it is. Without it: the quicker of straight across country or via the roads,
+    off-road at a flat rate. Water is crossed along sea lanes or from harbour to harbour (``harbours``); with
+    ``harbours=None`` straight across from any shore."""
     straight = haversine_km(a, b)
     sea = straight * sea_fraction(a, b, land_geom) if straight > 1 else 0.0
-    if ground is not None and straight > 1:
-        from atlas import terrain
-        land_km = (straight - sea) * OFFROAD_WINDING
-        best = Route(land_km + sea, 0.0, straight, [a, b], sea_km=sea,
-                     effort_km=land_km * terrain.along(ground, a, b))
-        over = terrain.route(ground, a, b)  # straight across is a candidate too: short trips, coarse cells
-        if over is not None and over.days() < best.days():
-            best = over
-        return best
-    best = Route((straight - sea) * OFFROAD_WINDING + sea, 0.0, straight, [a, b], sea_km=sea)
-    if net and net.nodes and straight > 1:
-        na, nb = net.nearest(a), net.nearest(b)
-        if na and nb:
-            found = net.shortest(na[0], nb[0])
-            if found:
-                _, ids = found
-                road_km = sea_km = 0.0
-                for u, v in zip(ids, ids[1:]):
-                    km, by_sea = net.leg(u, v)
-                    if by_sea:
-                        sea_km += km
-                    else:
-                        road_km += km
-                off = (na[1] + nb[1]) * OFFROAD_WINDING
-                via = Route(road_km + sea_km + off, road_km, straight, [a, *[net.nodes[i] for i in ids], b], sea_km=sea_km)
-                if via.days() < best.days():
-                    best = via
+    if harbours is None:  # any shore will do: the straight line is a candidate, water and all
+        return _overland(a, b, straight, sea, net, ground, sail=True)
+    wet = (afloat(a, land_geom, ground), afloat(b, land_geom, ground))  # a ship turned about at sea sails on
+    best = None if any(wet) else _overland(a, b, straight, sea, net, ground, sail=False)
+    if sea > 0 or best is None:
+        boat = _by_boat(a, b, net, land_geom, ground, harbours, wet)
+        if boat is not None and (best is None or boat.days() < best.days()):
+            best = boat
+    if best is None:  # no harbour and no way round: a boat has to be found
+        best = _overland(a, b, straight, sea, net, ground, sail=True)
+        best.wait_days += 0.0 if wet[0] else STRANDED_DAYS
     return best
+
+
+def afloat(p: tuple[float, float], land_geom, ground) -> bool:
+    """Whether a point is out on the water (a ship part way along a crossing), not just a place by the shore: no land
+    within ``AFLOAT_KM`` either way."""
+    if land_geom is not None:
+        from shapely.geometry import Point
+        d = AFLOAT_KM / 111.0
+        dl = d / max(0.05, math.cos(math.radians(p[1])))
+        return not any(land_geom.contains(Point(p[0] + x, p[1] + y))
+                       for x, y in ((0, 0), (dl, 0), (-dl, 0), (0, d), (0, -d)))
+    if ground is not None and getattr(ground, "spacing", 0):
+        from atlas import terrain
+        return ground.nearest(p)[1] > ground.spacing * terrain.REACH
+    return False
+
+
+def _overland(a, b, straight: float, sea: float, net: RoadNet | None, ground, sail: bool) -> Route | None:
+    """Over the ground and the roads (and their sea lanes). The straight line is a candidate when it stays on land,
+    or with ``sail`` taking ship where it crosses water. None: no way without crossing water."""
+    best = None
+    if sail or sea <= 0:
+        land_km = (straight - sea) * OFFROAD_WINDING
+        effort = None
+        if ground is not None and straight > 1:
+            from atlas import terrain
+            effort = land_km * terrain.along(ground, a, b)
+        best = Route(land_km + sea, 0.0, straight, [a, b], sea_km=sea, effort_km=effort)
+    if straight <= 1:
+        return best
+    if ground is not None:
+        from atlas import terrain
+        over = terrain.route(ground, a, b)  # straight across is a candidate too: short trips, coarse cells
+    else:
+        over = _via_roads(a, b, straight, net)
+    if over is not None:
+        if over.sea_km > 0:
+            over.wait_days += BOARD_DAYS
+        if best is None or over.days() < best.days():
+            best = over
+    return best
+
+
+def _via_roads(a, b, straight: float, net: RoadNet | None) -> Route | None:
+    """Off-road to the nearest road vertex, along the road network, off-road to the destination."""
+    if not net or not net.nodes:
+        return None
+    na, nb = net.nearest(a), net.nearest(b)
+    if not na or not nb:
+        return None
+    found = net.shortest(na[0], nb[0])
+    if not found:
+        return None
+    _, ids = found
+    road_km = sea_km = 0.0
+    for u, v in zip(ids, ids[1:]):
+        km, by_sea = net.leg(u, v)
+        if by_sea:
+            sea_km += km
+        else:
+            road_km += km
+    off = (na[1] + nb[1]) * OFFROAD_WINDING
+    return Route(road_km + sea_km + off, road_km, straight, [a, *[net.nodes[i] for i in ids], b], sea_km=sea_km)
+
+
+def _by_boat(a, b, net, land_geom, ground, harbours: list[tuple[float, float]],
+            wet: tuple[bool, bool] = (False, False)) -> Route | None:
+    """Overland to one of the harbours nearest a, sail to one of those nearest b, overland from there. An end
+    already out on the water (``wet``) is its own harbour, and a ship at sea needs no sailing to wait for."""
+    near_a = [a] if wet[0] else sorted(harbours, key=lambda h: haversine_km(a, h))[:HARBOURS_TRIED]
+    near_b = [b] if wet[1] else sorted(harbours, key=lambda h: haversine_km(b, h))[:HARBOURS_TRIED]
+    if not near_a or not near_b:
+        return None
+    board = 0.0 if wet[0] else BOARD_DAYS
+
+    def leg(p, q) -> Route | None:
+        km = haversine_km(p, q)
+        if km <= 1:
+            return Route(km, 0.0, km, [p, q])
+        sea = km * sea_fraction(p, q, land_geom)
+        return _overland(p, q, km, sea, net, ground, sail=False)
+
+    to = {h: leg(a, h) for h in near_a}
+    on = {h: leg(h, b) for h in near_b}
+    best = None
+    for ha, first in to.items():
+        for hb, last in on.items():
+            sail = haversine_km(ha, hb) * SAIL_WINDING
+            if first is None or last is None or sail <= 1 or sea_fraction(ha, hb, land_geom) < SAIL_WATER:
+                continue  # no sailing over a headland
+            r = Route(first.km + sail + last.km, first.road_km + last.road_km, haversine_km(a, b),
+                      [*first.path, *last.path], sea_km=first.sea_km + sail + last.sea_km,
+                      effort_km=first.effort() + last.effort(),
+                      wait_days=first.wait_days + board + last.wait_days)
+            if best is None or r.days() < best.days():
+                best = r
+    return best
+
+
+@lru_cache(maxsize=8)
+def _ports(path: str, mtime: float) -> tuple[tuple[float, float], ...]:
+    feats = json.loads(Path(path).read_text(encoding="utf-8")).get("features", [])
+    return tuple(tuple(f["geometry"]["coordinates"][:2]) for f in feats
+                 if (f.get("properties") or {}).get("port") and (f.get("geometry") or {}).get("type") == "Point")
+
+
+def atlas_ports(atlas_dir: Path | None) -> list[tuple[float, float]]:
+    """The atlas's port towns."""
+    p = atlas_dir / "burgs.geojson" if atlas_dir else None
+    if not p or not p.exists():
+        return []
+    return list(_ports(str(p), p.stat().st_mtime))
+
+
+def is_harbour(d: dict[str, Any]) -> bool:
+    """A place ships or ferries sail from: tagged port/ferry, or of a harbour kind."""
+    return (d.get("@type") == "Location"
+            and ((d.get("location_type") or "").lower() in HARBOUR_KINDS
+                 or bool(HARBOUR_TAGS & {str(t).lower() for t in d.get("tags") or []})))
 
 
 # --------------------------------------------------------------------------- places and people
@@ -249,6 +369,19 @@ class Travel:
         self.net = road_net(atlas_dir) if atlas_dir else RoadNet()
         self.land = land(atlas_dir)
         self.ground = ground(atlas_dir) if atlas_dir else None
+        self._harbours: list[tuple[float, float]] | None = None
+        self._atlas_dir = atlas_dir
+
+    @property
+    def harbours(self) -> list[tuple[float, float]] | None:
+        """The atlas's ports and the world's harbours and ferries (None without an atlas: any shore will do)."""
+        if self._harbours is None and self._atlas_dir is not None:
+            own = [coords(self.w, d["@id"]) for d in self.w.of_type("Location") if is_harbour(d)]
+            self._harbours = atlas_ports(self._atlas_dir) + [c for c in own if c]
+        return self._harbours
+
+    def route(self, a: tuple[float, float], b: tuple[float, float]) -> Route:
+        return route(a, b, self.net, self.land, self.ground, self.harbours)
 
     def settlement(self, doc_id: str | None) -> str | None:
         """The outermost place containing this one (a tavern -> its town). Within one, everything is close by:
@@ -272,7 +405,7 @@ class Travel:
         sa = self.settlement(a_id)
         if sa and sa == self.settlement(b_id):
             return Route(0.0, 0.0, 0.0, [a, b])  # across town: no journey
-        return route(a, b, self.net, self.land, self.ground)
+        return self.route(a, b)
 
     def days(self, a_id: str | None, b_id: str | None, pace: str) -> int:
         """Whole days to get from a to b (0 if the same place or unknown)."""

@@ -793,8 +793,13 @@ Distance now matters in the world:
   desert half (the SRD's difficult terrain); rainforest, taiga and fen a third to two fifths; mountains and ice a
   quarter. The quickest way through the cells and the road network is taken (sea lanes, route group `searoutes`, are
   sailed at ship speed), so a march goes round a range or through its pass instead of over the top, and takes a road
-  whenever that's quicker; stretches over water go by ship. An atlas without relief keeps the old flat rate (half pace
-  off-road, 25% longer than the straight line). Places in the same town are no journey.
+  whenever that's quicker. An atlas without relief keeps the old flat rate (half pace off-road, 25% longer than the
+  straight line). Places in the same town are no journey.
+* **Water is crossed from a harbour.** A ship sails from one of the harbours nearest the start to one of those nearest
+  the end (the atlas's port towns, and any place tagged `port` or `ferry` or of a harbour kind: docks, wharf, pier,
+  ferry…), after half a day's wait for a sailing; a straight harbour-to-harbour line has to be mostly water. Where no
+  harbour serves a shore, a boat has to be found: three days' wait. So a destroyed bridge with no ferry makes people
+  go round, and tagging a landing `ferry` opens the crossing again. A company turned about at sea sails on.
 * **Paces** follow the SRD's overland travel: 24 miles a day on foot, 30 on horseback, 12 for an army, news at 30 with
   riders and merchants; ships make 48 miles a day.
 * **In forecasts**, an actor acting on a far-off place sets out at the start of the round and acts on arrival

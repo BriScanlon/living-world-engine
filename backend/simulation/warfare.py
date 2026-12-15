@@ -73,7 +73,6 @@ def _set(m, doc: dict[str, Any], **fields) -> dict[str, Any]:
 def march(m, trav, who: str, dest: str, day: int, pace: str = "army", evt: str | None = None,
           note: str | None = None, report: list | None = None) -> dict[str, Any] | None:
     """Send ``who`` (and its people in the same settlement) to ``dest`` from ``day``. None if it's already there."""
-    from atlas.travel import route
     from graph.presence import plan_move, stays_of
     me = stored(m, who)
     dest = m.place(dest)  # a province marched on: its chief settlement
@@ -87,7 +86,7 @@ def march(m, trav, who: str, dest: str, day: int, pace: str = "army", evt: str |
     end = trav.coords(dest)
     if not start or not end:
         return None
-    r = route(start, end, trav.net, trav.land, trav.ground)
+    r = trav.route(start, end)
     days = max(1, math.ceil(r.days(pace) - 1e-9))
     band = [who] + [c["@id"] for c in _all(m, "Character") if c and active_at(c, day) and c.get("company") == who
                     and ((j and journey_at(m, c["@id"], day)) or (origin and (stored(m, c["@id"]) or {}).get("location")
