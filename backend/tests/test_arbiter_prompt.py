@@ -221,3 +221,40 @@ def test_an_event_or_a_move_given_a_province_lands_in_its_chief_settlement():
     m.apply_event(draft, 0, caused_by_ok=set())
     ev = next(d for d in m.pending.values() if d["@type"] == "Event")
     assert ev["location"] == "Location/town"  # never a Province: the schema refuses it
+
+
+def test_news_still_on_its_way_does_not_move_now():
+    from graph.world import WorldView
+
+    def doc(t, uid, **kw):
+        return {"@id": f"{t}/{uid}", "@type": t, "name": uid, "in_world_end": None, **kw}
+
+    w = WorldView([doc("Event", "e", in_world_start=2), doc("Rumor", "r", in_world_start=78),
+                   doc("EpistemicEdge", "k", in_world_start=40)])
+    assert w.max_day() == 2  # the rumor is heard on day 78, but day 2 is still "now"
+    assert WorldView(w.all.values(), 78).get("Rumor/r")  # and it is there once that day comes
+
+
+def test_rumors_are_heard_nearest_where_it_happened():
+    import json as _json
+
+    from graph.world import WorldView
+    from simulation.engine import rumor_venues
+
+    def doc(t, uid, **kw):
+        return {"@id": f"{t}/{uid}", "@type": t, "name": uid, "in_world_start": 0, "in_world_end": None, **kw}
+
+    places = {"here": (0, 0), "next": (0.1, 0), "near": (0, 0.2), "close": (0.3, 0), "far": (20, 5)}
+    w = WorldView([doc("Location", k, location_type="town", lon=x, lat=y) for k, (x, y) in places.items()]
+                  + [doc("Event", "e", location="Location/here", visibility="public")], 1)
+
+    class Trav:
+        def coords(self, i):
+            d = w.get(i)
+            return (d["lon"], d["lat"]) if d and "lon" in d else None
+
+    near = rumor_venues(w, Trav(), [w.get("Event/e")], k=3)
+    assert near["Event/e"] == ["Location/here", "Location/next", "Location/near"]
+    payload = _json.loads(prompts.rumor_user([w.get("Event/e")], w, near))
+    assert payload["events"][0]["heard_at"] == near["Event/e"]
+    assert "Location/far" not in {v["id"] for v in payload["venues"]}

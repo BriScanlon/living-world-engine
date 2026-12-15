@@ -109,3 +109,23 @@ def test_merge_ticked_can_close_the_forecast(store, monkeypatch):
     assert r.status_code == 200 and r.json()["discarded"] is True
     assert ev in {d["@id"] for d in store.all_documents("main")}
     assert not store.branch_exists(run.branch)
+
+
+def test_a_discarded_forecast_is_not_offered_for_resume(store, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.routes as routes
+    import graph.store as gs
+    from main import app
+    monkeypatch.setattr(gs, "get_store", lambda: store)
+    monkeypatch.setattr(routes, "get_store", lambda: store)
+    monkeypatch.setattr(routes, "store_for", lambda db: store)
+    run, _ = _forecast(store, session=32)
+    registry.set_status(run, "failed", error="BadRequestError: the prompt is longer than the context")
+    run.checkpoint = {**(run.checkpoint or {}), "next": "apply_session_delta"}
+    store.delete_branch(run.branch)
+    c = TestClient(app)
+    mine = next(r for r in c.get("/api/forecasts").json() if r["id"] == run.id)
+    assert mine["resumable"] is False and mine["branch_gone"] is True
+    r = c.post(f"/api/forecasts/{run.id}/resume")
+    assert r.status_code == 409 and "nothing to resume" in r.json()["detail"]

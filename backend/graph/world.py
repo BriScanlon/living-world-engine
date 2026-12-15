@@ -33,6 +33,9 @@ def _tidy(d: dict[str, Any]) -> dict[str, Any]:
     return {**d, "location_type": t.strip().lower()} if isinstance(t, str) and t != t.strip().lower() else d
 
 
+NEWS_TYPES = ("Rumor", "EpistemicEdge")  # their start is when news arrives: it doesn't make "now"
+
+
 class WorldView:
     def __init__(self, docs: Iterable[dict[str, Any]], day: int | None = None) -> None:
         self.day = day
@@ -95,8 +98,10 @@ class WorldView:
         return d.get("name", doc_id) if d else doc_id
 
     def max_day(self) -> int:
-        # a journey's end is when it is due to arrive, not something that has happened: it doesn't move "now"
-        days = [d.get("in_world_start") or 0 for d in self.all.values()] + \
+        # a journey's end is when it is due to arrive, not something that has happened: it doesn't move "now"; nor does
+        # news on its way (a rumor heard in a far town, knowledge arriving with a rider): Orelin's first forecast heard a
+        # rumor 76 days' travel away, and "now" jumped from day 2 to day 78
+        days = [d.get("in_world_start") or 0 for d in self.all.values() if d["@type"] not in NEWS_TYPES] + \
                [d.get("in_world_end") or 0 for d in self.all.values() if d["@type"] != "JourneyEdge"]
         return max(days or [0])
 
