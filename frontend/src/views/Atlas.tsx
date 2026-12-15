@@ -586,7 +586,8 @@ export default function Atlas({ branches, route }: {
       }
       map.setPaintProperty(l.id, "text-color", parchment
         ? ["case", ["==", ["get", "start"], true], "#8a4a10", "#281e14"]
-        : ["case", ["==", ["get", "start"], true], "#f5c77e", ["get", "campaign"], "#f3d9a8", "#e6eaf0"]);
+        : ["case", ["==", ["get", "start"], true], "#f5c77e", ["==", ["get", "campaign"], true], "#f3d9a8", "#e6eaf0"]);
+      // (a bare ["get", "campaign"] on a feature without it is an error, and MapLibre then draws the label black)
       map.setPaintProperty(l.id, "text-halo-color", parchment ? "#f1e8cf" : "#0b0f16");
     }
   }, [look, ready, state?.atlas?.slug, view, outerAdded]);
@@ -812,7 +813,7 @@ export default function Atlas({ branches, route }: {
             ["==", ["get", "kind"], "city"], 2, ["==", ["get", "kind"], "town"], 3, 4],
         },
         paint: {
-          "text-color": ["case", ["==", ["get", "start"], true], "#f5c77e", ["get", "campaign"], "#f3d9a8", "#e6eaf0"],
+          "text-color": ["case", ["==", ["get", "start"], true], "#f5c77e", ["==", ["get", "campaign"], true], "#f3d9a8", "#e6eaf0"],
           "text-halo-color": "#0b0f16", "text-halo-width": 1.4, "text-halo-blur": 0.4,
         },
       });
