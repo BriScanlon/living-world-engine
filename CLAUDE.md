@@ -558,8 +558,14 @@ Briefing `shifts.prosperity` and `shifts.trade` (Briefing "Trade & fortunes"). `
 refused past `liquidity` (population x `LIQUIDITY_GP` x rate, less sale Events of the last `LIQUIDITY_DAYS`; the gold
 is in the event's tags, `gp:<n>`), `SOLD` prosperity, the holder's `TOLL`. Shops (`atlas/shops.py`, card tab *Shops*,
 `views/Shops.tsx`): `sheet` = counts per kind from `SHOPS` support values over `catchment` (own people + a share of the
-province's countryside, at most `COUNTRYSIDE_SHARE` x), at least one per plan building of that kind
-(`plan_buildings`), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
+province's countryside, at most `COUNTRYSIDE_SHARE` x; temples 1 per 1,500; magic shops x `MAGIC[holder's
+Faction.magic]`: open 1, distrusted 0.25, shunned 0, via `magic_of` = `spies._holder`), at least one per plan building
+of that kind (`plan_buildings`; `SHOPS`' third field = the building kinds). `counts_for(w, place)` = the counts without
+plan floors: `session.plan_on_globe` -> `townmap.place_on_globe(shops=)` and `local`'s `ensure` pass them to
+`buildings.assign(shops=)`, which places that many taverns/inns/temples/smithies and turns houses into `SHOP_KINDS`
+(livery for stables; `fill=True` takes any free house when the good spots run out), so the plan shows the Shops tab
+(`buildings.VERSION` 4 re-assigns older plans). Watabou's plan `size` = `SIZE_K` x people ^ `SIZE_EXP` (townplan.py,
+fitted to ~6-7 people a building; Azgaar's formula gave 26), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
 catalogue else `PRICES` x the band's `economy.PRICES`; `real` founds one via `graph.found.found` (a `shop` Location,
 keeper as ruler, workers, stock Items).
 Raw materials (`atlas/resources.py`, phase 2 step 1): `build(folder)` sums every relief cell's `cell_yield(lon, lat, h, b,

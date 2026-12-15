@@ -15,6 +15,7 @@ from graph.store import GraphStore
 from graph.world import WorldView
 
 BURDENS = ("light", "normal", "heavy", "war")  # Faction.tax_burden: simulation.economy.BURDENS
+MAGIC = ("open", "distrusted", "shunned")  # Faction.magic: atlas.shops.MAGIC
 
 TEXT, INT, FLOAT, BOOL, LIST = "text", "int", "float", "bool", "list"
 CATALOGUE = "catalogue"  # an SRD or homebrew entry id (``srd:goblin``, ``home:...``)
@@ -27,7 +28,7 @@ EDITABLE: dict[str, dict[str, Any]] = {
     "Company": {**COMMON, "company_kind": TEXT, "faction": ("Faction",), "leader": ("Character",), "troops": INT,
                 "srd_ref": CATALOGUE, "location": ("Location",), "trade_with": ("Location",),
                 "wage": FLOAT},
-    "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "other_income": INT, "influence": INT,
+    "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "magic": TEXT, "other_income": INT, "influence": INT,
                 "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "prosperity": INT, "produces": TEXT, "parent": ("Location",),
@@ -59,6 +60,8 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
         v = str(value).strip()
         if field == "tax_burden" and v not in BURDENS:
             raise ValueError(f"A tax burden is one of: {', '.join(BURDENS)}")
+        if field == "magic" and v not in MAGIC:
+            raise ValueError(f"An attitude to magic is one of: {', '.join(MAGIC)}")
         if field == "produces" and v:
             from atlas.resources import MATERIALS
             v = v.lower()
