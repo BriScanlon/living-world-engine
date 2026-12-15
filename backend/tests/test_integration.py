@@ -91,3 +91,21 @@ def test_markdown_ingestion_with_entity_resolution(store):
     fears = [d for d in w.of_type("DesireEdge") if d["from_id"] == "Character/tamsin-reed" and d["kind"] == "FEARS"]
     assert fears and fears[0]["target_id"] == "Character/lord-aldric-vane"  # "The Baron" resolved
     assert w.get("Character/tamsin-reed")["faction"] == "Faction/the-ashen-guild"
+
+
+def test_merge_ticked_can_close_the_forecast(store, monkeypatch):
+    """Merge ticked with discard_rest: the ticked events become canon and the forecast branch (the rest) is gone."""
+    from fastapi.testclient import TestClient
+
+    import api.routes as routes
+    import graph.store as gs
+    from main import app
+    monkeypatch.setattr(gs, "get_store", lambda: store)
+    monkeypatch.setattr(routes, "get_store", lambda: store)
+    run, _ = _forecast(store, session=31)
+    b = build_briefing(store, "main", run.branch)
+    ev = b["offscreen"][0]["id"]
+    r = TestClient(app).post(f"/api/branches/{run.branch}/cherry-pick", json={"event_ids": [ev], "discard_rest": True})
+    assert r.status_code == 200 and r.json()["discarded"] is True
+    assert ev in {d["@id"] for d in store.all_documents("main")}
+    assert not store.branch_exists(run.branch)

@@ -690,11 +690,14 @@ export const api = {
   meta: (branch = "main") => req<Meta>(`/meta?branch=${enc(branch)}`),
   branches: () => req<Branch[]>("/branches"),
   log: (branch: string, limit = 50) => req<Commit[]>(`/branches/${branch}/log?limit=${limit}`),
-  merge: (branch: string) => req<any>(`/branches/${branch}/merge`, json({})),
+  /** the whole forecast into canon; ``discard``: the forecast branch goes afterwards */
+  merge: (branch: string, discard = false) => req<any>(`/branches/${branch}/merge`, json({ delete_after: discard })),
   /** Put canon back as it was after a save (as one new save); dry_run first lists what would change back */
   undoCanon: (commit: string, dry_run: boolean) => req<CanonUndo>("/canon/undo", json({ commit, dry_run })),
-  cherryPick: (branch: string, eventIds: string[]) =>
-    req<{ picked: string[]; count: number }>(`/branches/${branch}/cherry-pick`, json({ event_ids: eventIds })),
+  /** the ticked events (and their consequences) into canon; ``discardRest``: the rest of the forecast is dropped */
+  cherryPick: (branch: string, eventIds: string[], discardRest = false) =>
+    req<{ picked: string[]; count: number; discarded?: boolean }>(`/branches/${branch}/cherry-pick`,
+      json({ event_ids: eventIds, discard_rest: discardRest })),
   discard: (branch: string) => req<any>(`/branches/${branch}`, { method: "DELETE" }),
   rerun: (branch: string) => req<{ run_id: string; branch: string }>(`/branches/${branch}/rerun`, { method: "POST" }),
   diff: (base: string, compare: string) => req<Briefing>(`/diff?base=${enc(base)}&compare=${enc(compare)}`),
