@@ -269,8 +269,15 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "about_event": {"id": r["about_event"], "title": name(r["about_event"])} if r.get("about_event") else None,
     } for r in added if r["@type"] == "Rumor"), key=lambda r: (r["day"] or 0, r["location"]["name"]))
 
+    # what of this forecast is already canon (merged whole, or ticked events cherry-picked): its own events, by the
+    # session label they carry, that the base now holds too
+    label = (run or {}).get("session_label")
+    in_canon = sum(1 for i, d in bw.all.items() if d["@type"] == "Event" and label and d.get("source_session") == label
+                   and i in cw.all) if label else 0
+
     return {
         "base": base, "compare": compare, "run": {k: v for k, v in (run or {}).items() if k != "report"} or None,
+        "in_canon": in_canon,
         "stats": {"added": len(added), "changed": len(changed), "removed": len(removed),
                   "events": len(new_events), "rumors": len(rumors),
                   "violations": len(report.get("violations", []))},

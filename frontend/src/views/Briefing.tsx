@@ -10,11 +10,13 @@ type Tab = "ripples" | "offscreen" | "shifts" | "rumors" | "intents" | "raw";
 /** The forecast branch being briefed, when a VTT is connected: "Open in VTT" buttons show only then. */
 const VttBranch = createContext<string | null>(null);
 
-export default function Briefing({ branches, selected, onSelect, onChanged }: {
+export default function Briefing({ branches, selected, onSelect, onChanged, onInCanon }: {
   branches: Branch[];
   selected: string | null;
   onSelect: (b: string | null) => void;
   onChanged: () => void;
+  /** how many of the open forecast's events are canon now (Play moves to its step 3 once any are) */
+  onInCanon?: (branch: string, events: number) => void;
 }) {
   const forecasts = branches.filter((b) => b.is_forecast);
   const current = branches.find((b) => b.name === selected);
@@ -38,15 +40,17 @@ export default function Briefing({ branches, selected, onSelect, onChanged }: {
     setLoading(true);
     setError(null);
     try {
-      setData(await api.diff("main", selected));
+      const d = await api.diff("main", selected);
+      setData(d);
       setPicked(new Set());
+      onInCanon?.(selected, d.in_canon ?? 0);
     } catch (e) {
       setError((e as Error).message);
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [selected, running]);
+  }, [selected, running, onInCanon]);
 
   useEffect(() => {
     load();
@@ -108,7 +112,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged }: {
               disabled={!!busy || running || !data}
               title="Make the whole forecast canon (3-way apply if canon has moved since)"
               onClick={() => confirm("Merge the whole forecast? Everything in it becomes canon.") &&
-                act("merge", () => api.merge(selected!), (r) => setNotice(`Merged into canon (${r.strategy}).`))}
+                act("merge", () => api.merge(selected!), (r) => { setNotice(`Merged into canon (${r.strategy}).`); load(); })}
             >
               {busy === "merge" ? <Spinner /> : "⤵"} Merge all
             </Button>

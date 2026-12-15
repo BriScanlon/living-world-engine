@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { Branch, Health } from "../api";
 import { navigate } from "../route";
 import { Badge, Button, Card, cx, Spinner } from "../ui";
@@ -17,7 +18,11 @@ export default function Play({ branches, health, forecast, onChanged }: {
   const isRunning = (b: Branch) => b.live?.status === "running" || b.live?.status === "queued";
   const making = forecast === "new" || !forecasts.length;
   const open = making ? null : forecasts.find((b) => b.name === forecast) ?? forecasts[0];
-  const step = making || (open && isRunning(open)) ? 1 : 2;
+  // events of each forecast already merged into canon, as its briefing last reported
+  const [inCanon, setInCanon] = useState<Record<string, number>>({});
+  const reportInCanon = useCallback((b: string, n: number) => setInCanon((m) => (m[b] === n ? m : { ...m, [b]: n })), []);
+  const merged = (b: Branch) => (inCanon[b.name] ?? 0) > 0;
+  const step = making || (open && isRunning(open)) ? 1 : open && merged(open) ? 3 : 2;
   const go = (name: string | null) => navigate({ page: "play", forecast: name ?? undefined });
 
   return (
@@ -56,6 +61,7 @@ export default function Play({ branches, health, forecast, onChanged }: {
                       </span>
                       {isRunning(b)
                         ? <Badge tone="ember"><Spinner className="h-3 w-3" /> running</Badge>
+                        : merged(b) ? <Badge>merged · {inCanon[b.name]} events in canon</Badge>
                         : <Badge tone="green">ready to review</Badge>}
                     </button>
                   </li>
@@ -69,7 +75,8 @@ export default function Play({ branches, health, forecast, onChanged }: {
       {making ? (
         <Forecaster health={health} onChanged={onChanged} onOpenBriefing={(b) => go(b)} />
       ) : (
-        <Briefing branches={branches} selected={open?.name ?? null} onSelect={(b) => go(b)} onChanged={onChanged} />
+        <Briefing branches={branches} selected={open?.name ?? null} onSelect={(b) => go(b)} onChanged={onChanged}
+          onInCanon={reportInCanon} />
       )}
     </div>
   );

@@ -46,6 +46,7 @@ def test_forecast_branch_diff_cherry_pick_merge(store):
     main_before = {d["@id"] for d in store.all_documents("main")}
     b = build_briefing(store, "main", run.branch)
     assert len(b["ripples"]) == 4  # the four sentences of the demo summary
+    assert b["in_canon"] == 0
     assert b["offscreen"] and b["rumors"]
     vane = next(r for r in b["shifts"]["relationships"]
                 if r["from"]["id"] == "Character/lord-aldric-vane" and r["to"]["id"] == "Faction/the-lantern-company")
@@ -63,12 +64,14 @@ def test_forecast_branch_diff_cherry_pick_merge(store):
     res = store.cherry_pick(run.branch, [ev])
     assert ev in res["picked"]
     assert ev in {d["@id"] for d in store.all_documents("main")}
+    assert build_briefing(store, "main", run.branch)["in_canon"] == 1  # Play moves on to "Merge into canon"
 
     # merge the rest (main has diverged -> 3-way apply)
     out = store.merge(run.branch, "main", base_commit=b["run"]["base_commit"])
     assert out["strategy"] in ("apply-patch", "document-3way")
     after = build_briefing(store, "main", run.branch)
     assert after["stats"]["added"] == 0 and after["stats"]["changed"] == 0
+    assert after["in_canon"] > 1
     assert main_before < {d["@id"] for d in store.all_documents("main")}
 
 

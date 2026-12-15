@@ -203,6 +203,8 @@ export interface Briefing {
   base: string;
   compare: string;
   run: Record<string, any> | null;
+  /** this forecast's events already in canon (merged, or ticked and merged) */
+  in_canon?: number;
   stats: { added: number; changed: number; removed: number; events: number; rumors: number; violations: number };
   ripples: EventBrief[];
   offscreen: EventBrief[];
