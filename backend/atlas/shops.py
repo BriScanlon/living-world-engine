@@ -43,7 +43,12 @@ SHOPS: dict[str, tuple[str, int, tuple[str, ...], int, tuple[str, ...]]] = {
     "magic": ("Magic shop", 2800, (), 1, ("scroll_cantrip", "ink", "ink_pen", "parchment", "paper", "vial",
                                          "component_pouch", "magnifying_glass")),
     "bookseller": ("Bookseller", 6300, (), 1, ("book", "paper", "parchment", "ink", "map")),
+    "fishmonger": ("Fishmonger", 1500, (), 1, ("fish", "fish_salted")),  # only where fish isn't scarce
 }
+# what each kind's stock is made of (atlas.resources): plentiful locally is cheaper and fuller, scarce dearer and thin
+MADE_OF = {"smithy": "iron", "armourer": "iron", "baker": "grain", "tavern": "grain", "butcher": "livestock",
+           "stables": "livestock", "bowyer": "timber", "fishmonger": "fish"}
+SUPPLY = {"plentiful": (0.85, 1.15), "usual": (1.0, 1.0), "scarce": (1.3, 0.6)}  # price x, share in stock x
 # name, gp, unit; SRD 5.2.1 equipment prices (entered by hand: the catalogue's parser doesn't capture these tables
 # yet; a catalogue price of the same name wins)
 PRICES: dict[str, tuple[str, float, str]] = {
@@ -79,6 +84,7 @@ PRICES: dict[str, tuple[str, float, str]] = {
     "scroll_cantrip": ("Spell Scroll (Cantrip)", 30, "scroll"), "ink": ("Ink", 10, "bottle"), "ink_pen": ("Ink pen", 0.02, "pen"),
     "parchment": ("Parchment", 0.1, "sheet"), "paper": ("Paper", 0.2, "sheet"), "component_pouch": ("Component pouch", 25, "pouch"),
     "magnifying_glass": ("Magnifying glass", 100, "glass"), "book": ("Book", 25, "book"), "map": ("Map", 1, "map"),
+    "fish": ("Fish, fresh", 0.05, "fish"), "fish_salted": ("Fish, salted (barrel)", 3, "barrel"),
 }
 SHOWN = 3                     # shops of a kind listed in full (the rest are counted)
 COUNTRYSIDE_SHARE = 1         # a town draws market-goers from its province's countryside, up to this x its own people
@@ -160,13 +166,18 @@ def money(gp: float) -> str:
 
 
 def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_province: int, day: int,
-          atlas_dir: Path | None = None, catalogue_prices: dict[str, float] | None = None) -> dict[str, Any]:
-    """The shops of ``place`` (a settlement Location doc) on ``day``: counts by kind, the first few in full."""
+          atlas_dir: Path | None = None, catalogue_prices: dict[str, float] | None = None,
+          supply: dict[str, str] | None = None) -> dict[str, Any]:
+    """The shops of ``place`` (a settlement Location doc) on ``day``: counts by kind, the first few in full.
+    ``supply``: plentiful / usual / scarce of each material in its province (atlas.resources.supply)."""
     from simulation.economy import PRICES as BY_BAND, band
     fortunes = band(place.get("prosperity"))
     people = catchment(place, province, towns_in_province)
     buildings = plan_buildings(atlas_dir, place["@id"])
     n = counts(people, buildings, _rng("shops", place["@id"]), int(place.get("population") or 0))
+    supply = supply or {}
+    if supply.get("fish", "scarce") == "scarce":
+        n.pop("fishmonger", None)
     cat = catalogue_prices or {}
     kinds = []
     for kind, total in sorted(n.items(), key=lambda kv: list(SHOPS).index(kv[0])):
@@ -175,11 +186,12 @@ def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_provi
         for i in range(min(total, SHOWN)):
             rng = _rng("shop", place["@id"], kind, i)       # who and what: the same every day
             name, keeper = _name(kind, rng)
-            dear = 1 + BY_BAND[fortunes] + rng.uniform(-HAGGLE, HAGGLE)
+            local = SUPPLY[supply.get(MADE_OF.get(kind, ""), "usual")]
+            dear = (1 + BY_BAND[fortunes] + rng.uniform(-HAGGLE, HAGGLE)) * local[0]
             today = _rng("stock", place["@id"], kind, i, day // 7)  # what's on the shelves changes weekly
             stock = []
             for key in lines:
-                if today.random() >= IN_STOCK[fortunes]:
+                if today.random() >= IN_STOCK[fortunes] * local[1]:
                     continue
                 item, gp, unit = price_of(key, cat)
                 gp = gp * dear
@@ -190,7 +202,8 @@ def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_provi
         kinds.append({"kind": kind, "label": label, "count": total, "shops": shops})
     return {"place": place["@id"], "name": place.get("name"), "day": day, "fortunes": fortunes,
             "prosperity": place.get("prosperity"), "catchment": people, "buildings": buildings,
-            "price_change": BY_BAND[fortunes], "kinds": kinds}
+            "price_change": BY_BAND[fortunes], "kinds": kinds,
+            "supply": {MADE_OF[k["kind"]]: supply.get(MADE_OF[k["kind"]], "usual") for k in kinds if k["kind"] in MADE_OF}}
 
 
 def spec_for(shop: dict[str, Any], place: dict[str, Any], locals_know: bool = True) -> dict[str, Any]:
@@ -241,7 +254,22 @@ def for_place(store, place_id: str, branch: str = "main", day: int | None = None
     except ValueError:
         folder = None
     prices = {p["item"].lower(): float(p["gp"]) for p in catalogue.load().get("prices", []) if p.get("gp") is not None}
-    return sheet(place, province, towns, day, folder, prices)
+    return sheet(place, province, towns, day, folder, prices, supply_at(w, province))
+
+
+def supply_at(w, province: dict[str, Any] | None) -> dict[str, str]:
+    """How plentiful each material is in a province, from what it makes for its people (towns included)."""
+    from atlas.resources import supply
+    from simulation.economy import SETTLEMENTS, production
+    if not province:
+        return {}
+    made = production(w, [province]).get(province["@id"], {})
+    if not made:  # no atlas to read the land from: usual prices, and no fishmonger
+        return {}
+    people = int(province.get("population") or 0) + sum(
+        int(l.get("population") or 0) for l in w.of_type("Location")
+        if l.get("province") == province["@id"] and not l.get("parent") and l.get("location_type") in SETTLEMENTS)
+    return supply(made, people)
 
 
 def real(store, place_id: str, kind: str, index: int, branch: str = "main", day: int | None = None,

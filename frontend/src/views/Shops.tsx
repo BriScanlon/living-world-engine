@@ -71,6 +71,14 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
         {" · "}prices {pct === 0 ? "as the book" : pct > 0 ? `+${pct}%` : `${pct}%`}
         {" · "}serves about {sheet.catchment.toLocaleString()} people
       </p>
+      {sheet.supply && Object.values(sheet.supply).some((v) => v !== "usual") && (
+        <p className="text-xs text-ink-400" title="From what the province's land produces for its people: plentiful is cheaper and fuller, scarce dearer and thin">
+          Local supply:{" "}
+          {Object.entries(sheet.supply).filter(([, v]) => v !== "usual").map(([m, v], i) => (
+            <span key={m}>{i > 0 && ", "}<span className={v === "plentiful" ? "text-emerald-300" : "text-rose-300"}>{m} {v}</span></span>
+          ))}
+        </p>
+      )}
       <ErrorBox error={err} />
       <ul className="space-y-1">
         {sheet.kinds.map((k) => (

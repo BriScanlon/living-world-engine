@@ -37,9 +37,10 @@ const COLS: Record<CodexKind, Col[]> = {
     { key: "net_gp_day", label: "gp a day", get: (r) => r.net_gp_day ?? null, num: true,
       show: (r) => r.net_gp_day == null ? null : (
         <span className={r.net_gp_day < 0 ? "text-rose-300" : "text-emerald-300"}
-          title={`taxes +${r.income_gp_day} gp, wages −${r.wages_gp_day} gp a day${r.days_left != null ? `; runs dry in ~${r.days_left} days` : ""}`}>
+          title={`income +${r.income_gp_day} gp (royalties ${r.royalties_gp_day ?? 0}), wages −${r.wages_gp_day} gp a day${r.days_left != null ? `; runs dry in ~${r.days_left} days` : ""}`}>
           {r.net_gp_day > 0 ? "+" : ""}{r.net_gp_day}{r.days_left != null && <span className="text-ink-400"> ({r.days_left}d)</span>}
         </span>) },
+    { key: "produces", label: "Its lands produce (gp a day)", get: (r) => r.produces ?? null, wide: true },
     { key: "known_by", label: "Known by", get: (r) => r.known_by ?? 0, num: true },
   ],
   places: [

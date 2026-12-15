@@ -79,6 +79,19 @@ a `Location` (`location_type` `shop`) with a keeper Character, workers, and `OWN
 at war does); shocks and recovery; caravan trips, takings and plunder; liquidity refusals; shop sheets seeded
 and stable; existing warfare tests still pass with per-day upkeep.
 
+## Phase 2, step 1: raw materials from the land (done)
+
+`backend/atlas/resources.py`. Every province produces gp a day of grain, livestock, timber, fish, stone, iron, copper,
+tin, silver, gold and gems from its atlas cells (biome, height, coast, rivers and lakes, ports; ore deposits seeded by
+place), worked by its people (1,000 a cell for full output) at its fortunes' rate, plus mines, quarries, lumber camps,
+fisheries and farms the DM marks (200 gp a day each). The holder takes a royalty each forecast day (metals and gems a
+fifth; timber, stone, fish a twentieth; farming none, as the head tax covers it). Shops price and stock by local supply
+(plentiful x0.85 price, scarce x1.3 and thinner), and fishmongers appear only where fish is landed. On Orelin: Eldoria
+is a breadbasket (grain ~13k gp a day, almost no metal, ~270 gp royalties); the hill realms earn more (Rukkrag ~1,600).
+
+Step 2 (next): goods on the move: caravans carrying surpluses to towns short of them, shortages when routes are cut
+or plundered, raids aimed at mines.
+
 ## Phase 2: market towns with goods bands (after the calendar)
 
 - About 8 categories: grain/food, livestock, timber, ore/metal, cloth, tools/arms, luxuries, reagents.

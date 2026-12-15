@@ -289,10 +289,12 @@ def test_the_ledger_shows_fortunes_taxes_and_each_factions_purse(world):
     led = economy.ledger(w)
     town = led["places"][TOWN]
     assert town["band"] == economy.band(w.get(TOWN).get("prosperity")) and town["tax_gp_day"] >= 0
-    # a faction's income is the taxes of the places it holds; wages are its troops' (caravans excluded)
+    # a faction's income is the taxes of the places it holds, royalties on their output and other income; wages
+    # are its troops' (caravans excluded)
     for fid, f in led["factions"].items():
-        taxed = sum(p["tax_gp_day"] for p in led["places"].values() if p["holder"] == fid)
-        assert f["income_gp_day"] == pytest.approx(taxed, abs=0.2 * max(1, f["taxed_places"]))
+        taxed = sum(p.get("tax_gp_day", 0) for p in led["places"].values() if p.get("holder") == fid)
+        assert f["taxes_gp_day"] == pytest.approx(taxed, abs=0.2 * max(1, f["taxed_places"]))
+        assert f["income_gp_day"] == pytest.approx(f["taxes_gp_day"] + f["royalties_gp_day"] + f["other_gp_day"], abs=0.2)
         pay = sum(c["troops"] * economy.wage_of(c) for c in w.of_type("Company")
                   if c.get("faction") == fid and c.get("company_kind") != "caravan" and c.get("troops"))
         assert f["wages_gp_day"] == pytest.approx(pay, abs=0.1)
@@ -311,3 +313,37 @@ def test_the_ledger_shows_fortunes_taxes_and_each_factions_purse(world):
     party = atlas_state(world, view="party")                # the party doesn't see the books
     assert all(f["properties"].get("fortunes") is None for f in party["places"]["features"])
 
+
+
+def test_provinces_produce_from_their_land_and_holders_take_royalties(world):
+    from atlas import resources
+    from atlas.service import place_detail
+    from graph.edit import add
+    from simulation import economy
+    w = WorldView(world.all_documents("main"))
+    w = WorldView(world.all_documents("main"), w.max_day())
+    made = economy.production(w)
+    assert made, "the sample atlas's provinces should produce something"
+    pid, out = max(made.items(), key=lambda kv: sum(kv[1].values()))
+    led = economy.ledger(w)
+    holder = led["places"][pid]["holder"]
+    assert led["places"][pid]["output"] == out and led["places"][pid]["known_for"] in resources.MATERIALS
+    if holder:
+        assert led["factions"][holder]["royalties_gp_day"] >= resources.royalty(out) - 0.1
+        assert led["factions"][holder]["income_gp_day"] >= led["factions"][holder]["royalties_gp_day"]
+    card = place_detail(world, pid)
+    assert card["output"]["made"] == out
+    # a mine the DM marks adds its metal to the province, and the round pays its holder a fifth of it
+    prov = w.get(pid)
+    add(world, "Location", {"name": "The Deepdelve", "location_type": "mine", "produces": "silver",
+                            "province": pid, "lon": prov.get("lon"), "lat": prov.get("lat")}, "main")
+    w2 = WorldView(world.all_documents("main"), w.max_day())
+    assert economy.production(w2)[pid]["silver"] >= out.get("silver", 0) + resources.WORKING_GP * 0.2 - 0.1
+    _, m, _ = _round(world, w.max_day(), w.max_day() + 2)
+    paid = economy.royalties(m, w2, w.max_day(), w.max_day() + 2)
+    if holder:
+        assert paid[holder] >= 2 * resources.royalty(economy.production(w2)[pid]) - 0.5
+    # agents see what the provinces they hold produce
+    if holder:
+        held = [c for c in w2.agent_context(holder)["controls"] if c["target_id"] == pid]
+        assert held and held[0]["produces"]

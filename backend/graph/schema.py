@@ -151,6 +151,7 @@ SCHEMA: list[dict[str, Any]] = [
         "province": _opt("Province"),
         "population": _opt("xsd:integer"),
         "prosperity": _opt("xsd:integer"),  # 0-100, missing = economy.BASELINE (simulation.economy)
+        "produces": _opt("xsd:string"),  # a mine, quarry, lumber camp, fishery or farm: which material (atlas.resources)
         # where the DM pinned it on its town's saved plan: "<plan tag>:<x>,<y>" (fractions; atlas.service.plan_key)
         "plan_pin": _opt("xsd:string"),
     },

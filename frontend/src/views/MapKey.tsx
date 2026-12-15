@@ -70,6 +70,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** Raw materials (atlas/resources.py): what a province is known for, on the map and in the key (Atlas.tsx
+    colours provinces with these). */
+export const MATERIALS: [string, string, string][] = [  // name, icon, colour
+  ["grain", "🌾", "#e9d16b"], ["livestock", "🐄", "#b7d98b"], ["timber", "🪵", "#2f8f4e"], ["fish", "🐟", "#4aa3df"],
+  ["stone", "🪨", "#9aa3ad"], ["iron", "⚒️", "#6b7280"], ["copper", "🟠", "#d97706"], ["tin", "🔘", "#cbd5e1"],
+  ["silver", "🥈", "#e5e7eb"], ["gold", "🥇", "#facc15"], ["gems", "💎", "#c084fc"],
+];
+
 const OPEN_KEY = "lwe.atlasKeyOpen";
 
 const FORTUNES: [string, string, string][] = [
@@ -77,7 +85,7 @@ const FORTUNES: [string, string, string][] = [
   ["Poor", "#f97316", "prices +20%, thin stock"], ["Ruined", "#b91c1c", "prices +50%, little to buy"],
 ];
 
-export function MapKey({ look, view, fortunes = false }: { look: Look; view: "dm" | "party"; fortunes?: boolean }) {
+export function MapKey({ look, view, fortunes = false, resources = false }: { look: Look; view: "dm" | "party"; fortunes?: boolean; resources?: boolean }) {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === "1");
   const toggle = (v: boolean) => { setOpen(v); localStorage.setItem(OPEN_KEY, v ? "1" : "0"); };
   const paper = look !== "data";
@@ -102,6 +110,16 @@ export function MapKey({ look, view, fortunes = false }: { look: Look; view: "dm
           <Section title="Fortunes (towns and provinces)">
             {FORTUNES.map(([name, color, note]) => <Row key={name} mark={<Swatch color={color} opacity={0.8} />}>{name} <span className="text-ink-400">· {note}</span></Row>)}
             <li className="text-ink-400">Fights and conquest knock a place down; it recovers a little each day, and trade lifts it.</li>
+          </Section>
+        )}
+        {resources && (
+          <Section title="Resources (what a province is known for)">
+            <li className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+              {MATERIALS.map(([name, icon, color]) => (
+                <span key={name} className="flex items-center gap-1.5"><Swatch color={color} opacity={0.8} />{icon} {name}</span>
+              ))}
+            </li>
+            <li className="text-ink-400">Its biggest trade beyond farming (metals count double), else its farms. Holders take a fifth of metals, a twentieth of timber, stone and fish.</li>
           </Section>
         )}
         <Section title="Places">
