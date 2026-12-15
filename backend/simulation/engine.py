@@ -565,6 +565,24 @@ def _rumor_venue(world: WorldView, ref: str | None, ev: dict | None) -> dict | N
     return place if place and place.get("@type") == "Location" else None
 
 
+RUMOR_NEAR = 4  # an event's news is first heard in this many of the nearest settlements (and taverns) to it
+VENUE_TYPES = ("tavern", "inn", "hamlet", "village", "town", "city", "capital", "district")
+
+
+def rumor_venues(world: WorldView, trav, events: list[dict], k: int = RUMOR_NEAR) -> dict[str, list[str]]:
+    """Where each event's rumor may be heard: the ``k`` places that hear news nearest to where it happened (news
+    spreads outward from there, not to a far town). An event with no place to measure from gets none (any venue)."""
+    from atlas.travel import haversine_km
+    venues = [(l["@id"], trav.coords(l["@id"])) for l in world.of_type("Location") if l.get("location_type") in VENUE_TYPES]
+    venues = [(i, c) for i, c in venues if c]
+    out: dict[str, list[str]] = {}
+    for e in events:
+        origin = e.get("location") or next(iter(e.get("targets") or []), None) or next(iter(e.get("actors") or []), None)
+        at = trav.coords(origin) if origin else None
+        out[e["@id"]] = [i for i, c in sorted(venues, key=lambda v: (haversine_km(at, v[1]), v[0]))[:k]] if at else []
+    return out
+
+
 @node("propagate_rumors")
 def propagate_rumors(state: SimState, config) -> dict[str, Any]:
     c = _ctx(config)
@@ -576,20 +594,23 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
         ids = [p["event"] for p in state.get("party_reports", [])] + ids
     events = [world.get(i) for i in ids if world.get(i)]
     events = [e for e in events if e.get("visibility") in ("public", "leaked")]
+    trav = travel.for_world(world)
+    near = rumor_venues(world, trav, events)
     if not events:
         batch = RumorBatch(rumors=[])
     elif c.mock:
         batch = mock.rumors(events, world, seed=state["seed"], round_no=r)
     else:
-        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world), RumorBatch)
+        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world, near), RumorBatch)
 
     m = Mutator(world, state["session_label"], (state["seed"], "rumor", r))
-    trav = travel.for_world(world)
     out = []
     dropped = []
     for i, rd in enumerate(batch.rumors):
         ev = _rumor_event(world, rd.about_event, events)
         venue = _rumor_venue(world, rd.location_id, ev)
+        if ev and near.get(ev["@id"]) and (not venue or venue["@id"] not in near[ev["@id"]]):
+            venue = world.get(near[ev["@id"]][0])  # heard far off: it's heard nearest the event first
         if not ev or not venue:
             dropped.append(f"{rd.about_event} @ {rd.location_id}")
             continue

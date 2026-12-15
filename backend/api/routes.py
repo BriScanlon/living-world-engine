@@ -23,7 +23,7 @@ from atlas.service import atlas_path, atlas_state, bootstrap_sample, import_worl
 from config import get_settings
 from graph.briefing import build_briefing, load_run
 from graph.seed import DEMO_SESSION_SUMMARY, seed
-from graph.store import MAIN, GraphStoreError, get_store, to_branch_id
+from graph.store import MAIN, GraphStoreError, get_store, store_for, to_branch_id
 from graph.world import WorldView
 from ingestion import audio, documents
 from ingestion.pipeline import JOBS, Source, start_job
@@ -1818,9 +1818,27 @@ def _run_or_404(run_id: str, write: bool = False):
     return run
 
 
+def _branch_gone(run) -> bool:
+    """A run past its first step whose forecast branch was discarded (or merged and closed): nothing to resume."""
+    if run.next_step in (None, "fork_canon"):
+        return False
+    try:
+        return not store_for(run.campaign or get_settings().terminusdb_db).branch_exists(run.branch)
+    except Exception:  # noqa: BLE001 - can't tell: leave it resumable
+        return False
+
+
 @router.get("/forecasts")
 def list_forecasts() -> list[dict[str, Any]]:
-    return [r.summary() for r in registry.all() if _run_visible(r)]
+    out = []
+    for r in registry.all():
+        if not _run_visible(r):
+            continue
+        d = r.summary()
+        if d["resumable"] and _branch_gone(r):
+            d.update(resumable=False, branch_gone=True)
+        out.append(d)
+    return out
 
 
 @router.get("/forecasts/{run_id}")
@@ -1832,7 +1850,9 @@ def get_forecast(run_id: str) -> dict[str, Any]:
 @router.post("/forecasts/{run_id}/resume")
 def resume_run(run_id: str) -> dict[str, Any]:
     """Continue an interrupted (backend restarted) or failed run from its last checkpoint."""
-    _run_or_404(run_id, write=True)
+    if _branch_gone(_run_or_404(run_id, write=True)):
+        raise HTTPException(409, "This forecast was discarded (or merged and closed), so there's nothing to resume: "
+                                 "start a new forecast from the same notes instead")
     try:
         run = resume_forecast(run_id)
     except KeyError as e:

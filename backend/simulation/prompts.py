@@ -57,7 +57,8 @@ def _dump(obj: Any) -> str:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str)
 
 RUMOR_SYSTEM = """You write tavern rumors for a tabletop RPG game master.
-For each public or leaked event, write 1 rumor heard at the given venue. Mix accuracy: roughly half
+For each public or leaked event, write 1 rumor heard at one of that event's "heard_at" venues (the places nearest
+where it happened: news spreads outward from there, it doesn't jump to a distant town). Mix accuracy: roughly half
 "True", some "Exaggerated" (embellished), some "False" (wrong culprit or wrong outcome).
 `dialogue` is a ready-to-read line in an NPC's voice (in quotes); `speaker` is who says it."""
 
@@ -228,10 +229,19 @@ def arbiter_user(intents: list[dict], world: WorldView, day: int) -> str:
     return _dump(payload)
 
 
-def rumor_user(events: list[dict], world: WorldView) -> str:
-    venues = [{"id": l["@id"], "name": l["name"], "type": l.get("location_type")}
-              for l in world.of_type("Location") if l.get("location_type") in ("tavern", "town", "district")]
-    locals_ = [{"name": c["name"], "location": c.get("location")} for c in world.of_type("Character")]
-    evs = [{"id": e["@id"], "title": e["name"], "summary": e.get("summary"), "visibility": e.get("visibility"),
-            "location": e.get("location"), "actors": [world.name(a) for a in e.get("actors", [])]} for e in events]
+def rumor_user(events: list[dict], world: WorldView, near: dict[str, list[str]] | None = None) -> str:
+    """``near``: each event's nearest venues (engine.rumor_venues); only those are offered for it. Without it (or for
+    an event with no place to measure from), the world's taverns, towns and districts."""
+    near = near or {}
+    fallback = [l["@id"] for l in world.of_type("Location") if l.get("location_type") in ("tavern", "town", "district")]
+    evs, used = [], set()
+    for e in events:
+        at = near.get(e["@id"]) or fallback
+        used |= set(at)
+        evs.append({"id": e["@id"], "title": e["name"], "summary": e.get("summary"), "visibility": e.get("visibility"),
+                    "location": e.get("location"), "actors": [world.name(a) for a in e.get("actors", [])],
+                    "heard_at": at})
+    venues = [{"id": i, "name": world.name(i), "type": (world.get(i) or {}).get("location_type")} for i in sorted(used)]
+    locals_ = [{"name": c["name"], "location": c.get("location")} for c in world.of_type("Character")
+               if c.get("location") in used]
     return _dump({"events": evs, "venues": venues, "locals": locals_})
