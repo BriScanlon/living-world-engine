@@ -73,3 +73,13 @@ def test_a_river_through_town_is_found_from_the_rivers_layer(tmp_path):
     assert q(townplan.plan(town("on-river", "city", 20000), tmp_path, "w")["link"])["river"] == "1"
     far = town("dry", "city", 20000, lon=12.0)
     assert q(townplan.plan(far, tmp_path, "w")["link"])["river"] == "0"
+
+
+def test_a_plan_is_big_enough_for_its_people():
+    """Watabou's size from the population, fitted to what it draws: ~6-7 people a building (Azgaar's drew 26)."""
+    from atlas.townplan import city_link
+    from urllib.parse import parse_qs, urlparse
+    feats = {"citadel": 0, "plaza": 1, "walls": 0, "temple": 0, "shanty": 0}
+    size = lambda people: int(parse_qs(urlparse(city_link("X", people, 1, river=False, coast=False, farms=True,  # noqa: E731
+                                                                     feats=feats)).query)["size"][0])
+    assert size(9000) == 40 and size(30_000) == 68 and size(300) >= 6 and size(200_000) == 100

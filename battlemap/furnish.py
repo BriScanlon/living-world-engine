@@ -65,7 +65,11 @@ def compass(img, cx, cy, r):
 NAMES = {"church": "Temple", "chapel": "Chapel", "inn": "Inn", "tavern": "Tavern", "smithy": "Smithy",
          "guildhall": "Guildhall", "warehouse": "Warehouse", "windmill": "Windmill", "watermill": "Watermill",
          "bathhouse": "Baths", "brewery": "Brewery", "granary": "Granary", "tannery": "Tannery", "pottery": "Potter",
-         "playhouse": "Playhouse", "fightpit": "Fighting Pit"}
+         "playhouse": "Playhouse", "fightpit": "Fighting Pit",
+         # the town's shops (the engine's atlas.buildings gives its houses the kinds on its Shops tab)
+         "general": "General Store", "baker": "Baker", "butcher": "Butcher", "tailor": "Tailor",
+         "livery": "Livery Stable", "armourer": "Armourer", "bowyer": "Bowyer", "apothecary": "Apothecary",
+         "magic": "Curios", "bookseller": "Bookseller", "fishmonger": "Fishmonger"}
 
 
 def labels(img, window: dict, px_per_square: float, margin: int = 0):

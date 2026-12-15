@@ -296,8 +296,10 @@ def write(folder: Path, place_uid: str, fc: dict[str, Any]) -> Path:
     return out
 
 
-def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
-    """Georeference a town's exported plan and write it for the globe; None if the place has no position."""
+def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any],
+                   shops: dict[str, int] | None = None) -> dict[str, Any] | None:
+    """Georeference a town's exported plan and write it for the globe; None if the place has no position. ``shops``:
+    the town's shops of each kind (atlas.shops.counts_for), which its houses become."""
     from atlas.travel import land
     if place.get("lon") is None or place.get("lat") is None:
         return None
@@ -306,7 +308,7 @@ def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any]) ->
     ours = values.get("generator") == "lwe-citygen"
     fc = build(plan, lon=place["lon"], lat=place["lat"], land=land(folder), turn=0.0 if ours else None)
     from atlas.buildings import given
-    fc = given(fc, place)  # what each building is: temples, inns, smithies, mills... (atlas.buildings)
+    fc = given(fc, place, shops=shops)  # what each building is: temples, inns, smithies, mills... (atlas.buildings)
     write(folder, place["@id"].split("/", 1)[1], fc)
     from atlas.parchment import forget_plan_tiles
     shapes = [shape(f["geometry"]) for f in fc["features"]]

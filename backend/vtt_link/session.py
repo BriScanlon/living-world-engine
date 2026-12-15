@@ -141,7 +141,13 @@ def plan_on_globe(store: GraphStore, place_id: str, branch: str = "main") -> dic
         geometry = client.media(f"maps/plans/{saved['vtt_map_id']}.json").json()
     except (client.VTTError, ValueError):
         return None
-    return townmap.place_on_globe(atlas_path(slug), place, geometry)
+    from atlas.shops import counts_for
+    try:
+        shops = counts_for(w, place)
+    except Exception:  # never in the way of the plan: its houses get the usual trades
+        log.exception("Couldn't count the shops of %s for its plan", place.get("name"))
+        shops = None
+    return townmap.place_on_globe(atlas_path(slug), place, geometry, shops=shops)
 
 
 # --------------------------------------------------------------------------- town plans

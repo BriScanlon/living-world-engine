@@ -223,6 +223,43 @@ def test_a_towns_buildings_are_given_what_they_are():
     assert "chapel" in vk and "barn" in vk and "temple" not in vk and "guildhall" not in vk
 
 
+def test_a_towns_houses_become_the_shops_on_its_shops_tab():
+    """Given the town's shops, its plan has exactly that many of each (taverns, temples and smithies too), each kind
+    where it likes to stand; the globe labels them, so the Shops tab's floor from the plan is the tab itself."""
+    from shapely.geometry import Point
+    from atlas import buildings, shops
+    fc, houses = _toy_town()
+    want = {"tavern": 6, "temple": 2, "smithy": 3, "inn": 2, "tailor": 9, "baker": 4, "fishmonger": 2, "stables": 2,
+            "magic": 0}
+    kinds = buildings.assign(fc, people=3000, seed="Location/toy", shops=want)
+    n = lambda kind: kinds.count(kind)  # noqa: E731
+    assert (n("tavern"), n("temple"), n("smithy"), n("inn")) == (6, 2, 3, 2)
+    assert (n("tailor"), n("baker"), n("fishmonger"), n("livery")) == (9, 4, 2, 2) and n("magic") == 0
+    k = 1 / 111_000
+    fish = [h for h, kd in zip(houses, kinds) if kd == "fishmonger"]
+    assert all(h.distance(Point(0, 80 * k)) < 40 * k for h in fish)      # by the piers
+    out = buildings.grouped(fc, kinds)
+    labels = {}
+    for f in out["features"]:
+        if f["properties"]["layer"] == "building-label":
+            labels[f["properties"]["kind"]] = labels.get(f["properties"]["kind"], 0) + 1
+    assert labels["tailor"] == 9 and labels["livery"] == 2 and labels["tavern"] == 6
+    # more shops than the plan has houses: every house a shop, none lost or invented
+    crowd = buildings.assign(fc, people=3000, seed="Location/toy", shops={"tailor": 500})
+    assert len(crowd) == len(houses) and crowd.count("tailor") > len(houses) // 2
+
+
+def test_temples_are_few_and_magic_shops_follow_the_holders_attitude():
+    import random
+    from atlas import shops
+    c = lambda magic: shops.counts(18_000, {}, random.Random(1), 9000, magic)  # noqa: E731
+    open_, distrusted, shunned = c(1.0), c(0.25), c(0.0)
+    assert open_["temple"] == 6 and open_["tavern"] in (22, 23)          # a temple a 1,500, a tavern a 400
+    assert open_["magic"] in (6, 7) and distrusted["magic"] in (1, 2) and "magic" not in shunned
+    assert {k: v for k, v in open_.items() if k != "magic"} == {k: v for k, v in shunned.items() if k != "magic"}
+    assert shops.MAGIC == {"open": 1.0, "distrusted": 0.25, "shunned": 0.0}
+
+
 def test_a_big_town_has_a_playhouse_and_a_fighting_pit_on_broad_footprints():
     """A playhouse wants a broad footprint, out on the edge; a fighting pit a smaller one; a small town has neither
     unless its lore says so."""

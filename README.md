@@ -246,7 +246,8 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
   street plan from Watabou's free [Medieval Fantasy City Generator](https://watabou.github.io/city-generator/), villages
   and hamlets included: only that generator exports the geometry that lays a saved plan on the globe and lets battle
   maps be built from its streets, so a village's local map is made the way a town's is. It is linked as Azgaar's burg
-  editor links towns: size from population, river, coast, walls, citadel, plaza,
+  editor links towns: size from population (bigger than Azgaar's, so a town has a house for each household: about
+  1,400 buildings for 9,000 people), river, coast, walls, citadel, plaza,
   temple and shanty town, and a fixed seed, so a place always gets the same plan. An Azgaar import keeps each burg's
   own features, MFCG seed and custom link (in `burgs.geojson`); other places get them by Azgaar's rules, seeded from
   the place. Plans are drawn on Watabou's site (an embedded preview plus "Open full size"). The
@@ -531,10 +532,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   given a town to *trade with* (its card's edit sheet) shuttles between its faction's seat and that town, earning its
   faction gold each trip; a caravan caught on the road by enemies is plundered. The briefing's **Trade & fortunes**
   lists towns that changed fortunes and every caravan trip. A settlement's card has a **Shops** tab: how many taverns,
-  smiths, inns, temples, apothecaries and the rest a place of its size supports (and at least one for each such
-  building on its town plan), the first few with their keeper and this week's stock at SRD prices, dearer and barer
+  smiths, inns, temples, apothecaries and the rest a place of its size supports (medieval support values: a tavern
+  for every 400 people, a temple for every 1,500), the first few with their keeper and this week's stock at SRD prices, dearer and barer
   in a poor town; **Make it real** adds one to the world (keeper, staff, stock). **The party sells loot here**
-  records a sale, as much as the town can pay this month; it lifts the town, and its holder takes a cut.
+  records a sale, as much as the town can pay this month; it lifts the town, and its holder takes a cut. A town plan
+  drawn after this shows every one of those shops: its houses become the tailors, bakers, livery stables and the rest,
+  labelled on the globe and on battle maps. A faction's **Magic** (edit sheet: open, distrusted or shunned) sets the
+  magic shops in the places it holds: the usual number, a quarter, or none.
   **Seeing it:** the atlas's **Fortunes** switch (DM view) colours towns and provinces by their fortunes (the Key
   explains the colours); a faction's card shows its **treasury**, taxes in and wages out a day, and how long it
   lasts if it's losing money; the Codex adds **Treasury** and **gp a day** to Factions and **Fortunes** and

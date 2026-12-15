@@ -7,7 +7,8 @@ lets battle maps be built from its streets, so a village's local map is made the
 Watabou's site from the link's parameters, so the same settlement always gets the same plan; nothing is stored here.
 
 Parameters follow Azgaar (``createWatabouCityLinks`` in FMG v1.157, default units:
-population scale 1000, urbanization rate 1, density 10). An Azgaar import keeps each burg's own features (citadel,
+population scale 1000, urbanization rate 1, density 10), except the plan's size, which is bigger than Azgaar's
+(``SIZE_K``, ``SIZE_EXP``) so a town has a house for every household. An Azgaar import keeps each burg's own features (citadel,
 walls, plaza, temple, shanty, MFCG seed or custom link) in ``burgs.geojson``; otherwise they are decided like Azgaar's
 ``defineFeatures``, seeded from the place, so they never change between visits.
 """
@@ -27,6 +28,10 @@ from atlas.settlements import population_for
 
 CITY = "https://watabou.github.io/city-generator/"
 DENSITY = 10        # Azgaar's urbanization density
+# The generator's ``size`` from the population. Azgaar's own (2.13 x (people / DENSITY) ^ 0.385) drew a town of 9,000 as
+# ~350 buildings, 26 people a building; a medieval town housed ~5-8 (a household and its workshop). Fitted to what the
+# generator draws (size 40 gave 1,413 buildings, 72 gave 4,771): ~6-7 people a building from a village to a capital.
+SIZE_K, SIZE_EXP = 0.72, 0.441
 RIVER_KM = 1.5      # a river this close runs through the place
 
 
@@ -71,7 +76,7 @@ def lore_features(text: str) -> dict[str, list[str]]:
 
 def city_link(name: str, people: int, seed: int | str, *, river: bool, coast: bool, farms: bool,
               feats: dict[str, int], hub: bool = False, sea: float | None = None) -> str:
-    size = min(100, max(6, math.ceil(2.13 * (max(people, 1) / DENSITY) ** 0.385)))
+    size = min(100, max(6, math.ceil(SIZE_K * max(people, 1) ** SIZE_EXP)))
     params = {"name": name, "population": str(people), "size": str(size), "seed": str(seed),
               "river": str(int(river)), "coast": str(int(coast)), "farms": str(int(farms)),
               "citadel": str(feats["citadel"]),

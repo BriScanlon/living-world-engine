@@ -132,6 +132,7 @@ SCHEMA: list[dict[str, Any]] = [
         "treasury": _opt("xsd:integer"),  # gold pieces (missing: worked out from resources, economy.treasury_of)
         "tax_burden": _opt("xsd:string"),  # light | normal | heavy | war (economy.BURDENS)
         "other_income": _opt("xsd:integer"),  # gp a day besides taxes: mines, tribute, tolls
+        "magic": _opt("xsd:string"),  # open | distrusted | shunned: magic in the places it holds (atlas.shops.MAGIC)
         "influence": _opt("xsd:integer"),
         "is_party": _opt("xsd:boolean"),
         "is_major": _opt("xsd:boolean"),

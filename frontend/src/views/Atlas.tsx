@@ -238,17 +238,26 @@ const KIND_TINTS: Record<"data" | "paper", Record<string, string>> = {
   data: { temple: "#7a3b3b", chapel: "#7a3b3b", guildhall: "#6a4a7a", inn: "#8a6a2e", tavern: "#8a6a2e",
     smithy: "#2a2c33", warehouse: "#3d5a78", watermill: "#4e6b45", windmill: "#4e6b45", barn: "#5e5a44",
     stables: "#5e4a3a", bathhouse: "#3f6f7a", brewery: "#8a6a2e", granary: "#7a6a3a", tannery: "#6a4a2e",
-    pottery: "#8a4a2e" },
+    pottery: "#8a4a2e", general: "#6e5a3e", baker: "#8a6a3a", butcher: "#7a3e34", tailor: "#5e4e6e",
+    livery: "#5e4a3a", armourer: "#3a3c44", bowyer: "#4e5e3a", apothecary: "#3e6e5a", magic: "#5a3e7a",
+    bookseller: "#4e4a6e", fishmonger: "#3d5a78" },
   paper: { temple: "#8b2e22", chapel: "#8b2e22", guildhall: "#6b3f6e", inn: "#9a6a1e", tavern: "#9a6a1e",
     smithy: "#2b2219", warehouse: "#3b5670", watermill: "#55703c", windmill: "#55703c", barn: "#6f6a48",
     stables: "#6a4a2e", bathhouse: "#386a74", brewery: "#9a6a1e", granary: "#857036", tannery: "#6e4a28",
-    pottery: "#94482a" },
+    pottery: "#94482a", general: "#735c3a", baker: "#94702e", butcher: "#7f3324", tailor: "#5f4670",
+    livery: "#6a4a2e", armourer: "#3a3026", bowyer: "#56653a", apothecary: "#3a6e57", magic: "#5e3a80",
+    bookseller: "#4c466e", fishmonger: "#3b5670" },
 };
 const byKind = (look: "data" | "paper", base: string): any =>
   ["match", ["get", "kind"], ...Object.entries(KIND_TINTS[look]).flat(), base];
 const KIND_NAMES: Record<string, string> = { temple: "Temple", chapel: "Chapel", guildhall: "Guildhall", inn: "Inn",
   tavern: "Tavern", smithy: "Smithy", warehouse: "Warehouse", watermill: "Watermill", windmill: "Windmill",
-  bathhouse: "Baths", brewery: "Brewery", granary: "Granary", tannery: "Tannery", pottery: "Potter" };
+  bathhouse: "Baths", brewery: "Brewery", granary: "Granary", tannery: "Tannery", pottery: "Potter",
+  playhouse: "Playhouse", fightpit: "Fighting Pit",
+  // the town's shops: its plan's houses get the kinds on its Shops tab (the engine's atlas.buildings)
+  general: "General Store", baker: "Baker", butcher: "Butcher", tailor: "Tailor", livery: "Livery Stable",
+  armourer: "Armourer", bowyer: "Bowyer", apothecary: "Apothecary", magic: "Curios", bookseller: "Bookseller",
+  fishmonger: "Fishmonger" };
 
 /** A town plan's colours in each look of the globe: the dark data map, or inked on the parchment's paper. */
 const TOWN_LOOKS: Record<"data" | "paper", Record<string, [string, string, any]>> = {
@@ -3213,6 +3222,8 @@ function AddPlace({ parent, branch, day, onAdded }: {
 const LONG_FIELDS = new Set(["description", "personality", "summary", "consequences"]);
 /** Fields whose values are one of a few (graph/edit.py checks them too). */
 const FIELD_CHOICES: Record<string, [string, string][]> = {
+  magic: [["open", "Open: magic shops as usual"], ["distrusted", "Distrusted: a quarter of the magic shops"],
+    ["shunned", "Shunned: no magic shops in its places"]],
   tax_burden: [["light", "Light: half the taxes, its places prosper"], ["normal", "Normal"],
     ["heavy", "Heavy: 1.5x the taxes, its places slip"], ["war", "War footing: 2x the taxes, its places grow poor"]],
   produces: [["", "Nothing"], ...MATERIALS.map(([m, icon]) => [m, `${icon} ${m}`] as [string, string])],

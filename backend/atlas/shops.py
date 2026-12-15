@@ -19,31 +19,33 @@ import random
 from pathlib import Path
 from typing import Any
 
-# kind -> (name, people per shop, plan buildings that are one, workers, stock lines)
+# kind -> (name, people per shop, plan buildings that are one, workers, stock lines). People per shop are Medieval
+# Demographics Made Easy's support values, but a temple is one a 1,500 (a priested temple: the parish chapels and
+# wayside shrines between them aren't listed). A town's plan gives each shop a building of its kind (atlas.buildings).
 SHOPS: dict[str, tuple[str, int, tuple[str, ...], int, tuple[str, ...]]] = {
     "tavern": ("Tavern", 400, ("tavern",), 2, ("ale", "wine", "meal", "bread", "cheese")),
-    "general": ("General store", 700, (), 1, ("rope", "torch", "rations", "bedroll", "backpack", "waterskin",
+    "general": ("General store", 700, ("general",), 1, ("rope", "torch", "rations", "bedroll", "backpack", "waterskin",
                                                "tinderbox", "lantern", "oil", "crowbar", "tent", "pole", "chalk",
                                                "candle", "string", "shovel", "piton")),
-    "baker": ("Baker", 800, (), 1, ("bread", "rations")),
-    "butcher": ("Butcher", 1200, (), 1, ("meat", "rations")),
-    "tailor": ("Tailor", 250, (), 1, ("clothes_common", "clothes_fine", "clothes_traveller")),
-    "stables": ("Livery stable", 1000, ("stables",), 1, ("riding_horse", "pony", "mule", "draft_horse", "saddle",
+    "baker": ("Baker", 800, ("baker",), 1, ("bread", "rations")),
+    "butcher": ("Butcher", 1200, ("butcher",), 1, ("meat", "rations")),
+    "tailor": ("Tailor", 250, ("tailor",), 1, ("clothes_common", "clothes_fine", "clothes_traveller")),
+    "stables": ("Livery stable", 1000, ("livery",), 1, ("riding_horse", "pony", "mule", "draft_horse", "saddle",
                                                          "feed", "stabling", "cart")),
     "smithy": ("Blacksmith", 1500, ("smithy",), 1, ("dagger", "handaxe", "mace", "spear", "sickle", "light_hammer",
                                                     "shortsword", "longsword", "battleaxe", "warhammer", "shield",
                                                     "manacles", "piton", "crowbar")),
-    "armourer": ("Armourer", 2300, (), 1, ("padded", "leather", "hide", "chain_shirt", "scale", "ring_mail",
+    "armourer": ("Armourer", 2300, ("armourer",), 1, ("padded", "leather", "hide", "chain_shirt", "scale", "ring_mail",
                                           "chain_mail", "breastplate", "splint", "half_plate", "plate", "shield")),
-    "bowyer": ("Bowyer and fletcher", 2000, (), 1, ("shortbow", "longbow", "light_crossbow", "heavy_crossbow",
+    "bowyer": ("Bowyer and fletcher", 2000, ("bowyer",), 1, ("shortbow", "longbow", "light_crossbow", "heavy_crossbow",
                                                     "arrows", "bolts", "quiver")),
     "inn": ("Inn", 2000, ("inn",), 3, ("room_modest", "room_comfortable", "meal", "ale", "stabling")),
-    "apothecary": ("Apothecary", 1700, (), 1, ("healing", "antitoxin", "healers_kit", "perfume", "vial")),
-    "temple": ("Temple", 400, ("temple", "chapel"), 2, ("holy_water", "healing", "cantrip_service")),
-    "magic": ("Magic shop", 2800, (), 1, ("scroll_cantrip", "ink", "ink_pen", "parchment", "paper", "vial",
+    "apothecary": ("Apothecary", 1700, ("apothecary",), 1, ("healing", "antitoxin", "healers_kit", "perfume", "vial")),
+    "temple": ("Temple", 1500, ("temple", "chapel"), 2, ("holy_water", "healing", "cantrip_service")),
+    "magic": ("Magic shop", 2800, ("magic",), 1, ("scroll_cantrip", "ink", "ink_pen", "parchment", "paper", "vial",
                                          "component_pouch", "magnifying_glass")),
-    "bookseller": ("Bookseller", 6300, (), 1, ("book", "paper", "parchment", "ink", "map")),
-    "fishmonger": ("Fishmonger", 1500, (), 1, ("fish", "fish_salted")),  # only where fish isn't scarce
+    "bookseller": ("Bookseller", 6300, ("bookseller",), 1, ("book", "paper", "parchment", "ink", "map")),
+    "fishmonger": ("Fishmonger", 1500, ("fishmonger",), 1, ("fish", "fish_salted")),  # only where fish isn't scarce
 }
 # what each kind's stock is made of (atlas.resources): plentiful locally is cheaper and fuller, scarce dearer and thin
 MADE_OF = {"smithy": "iron", "armourer": "iron", "baker": "grain", "tavern": "grain", "butcher": "livestock",
@@ -86,6 +88,8 @@ PRICES: dict[str, tuple[str, float, str]] = {
     "magnifying_glass": ("Magnifying glass", 100, "glass"), "book": ("Book", 25, "book"), "map": ("Map", 1, "map"),
     "fish": ("Fish, fresh", 0.05, "fish"), "fish_salted": ("Fish, salted (barrel)", 3, "barrel"),
 }
+# a place's holder's attitude to magic (Faction.magic) -> the share of the usual magic shops it has
+MAGIC = {"open": 1.0, "distrusted": 0.25, "shunned": 0.0}
 SHOWN = 3                     # shops of a kind listed in full (the rest are counted)
 COUNTRYSIDE_SHARE = 1         # a town draws market-goers from its province's countryside, up to this x its own people
 LOCAL = ("tavern", "inn", "temple", "baker", "butcher", "tailor")  # used by the town's own people (villages have theirs)
@@ -129,12 +133,14 @@ def plan_buildings(atlas_dir: Path | None, place_id: str) -> dict[str, int]:
     return out
 
 
-def counts(people: int, buildings: dict[str, int], rng: random.Random, own: int | None = None) -> dict[str, int]:
+def counts(people: int, buildings: dict[str, int], rng: random.Random, own: int | None = None,
+           magic: float = 1.0) -> dict[str, int]:
     """Shops of each kind: people / support value (the fraction a chance of one more), at least one a building.
-    ``people`` is the catchment; the ``LOCAL`` kinds count only the place's ``own`` people."""
+    ``people`` is the catchment; the ``LOCAL`` kinds count only the place's ``own`` people; ``magic`` scales the
+    magic shops (:data:`MAGIC`)."""
     out = {}
     for kind, (_, sv, kinds, _, _) in SHOPS.items():
-        n = (own if own is not None and kind in LOCAL else people) / sv
+        n = (own if own is not None and kind in LOCAL else people) / sv * (magic if kind == "magic" else 1.0)
         n = math.floor(n) + (1 if rng.random() < n - math.floor(n) else 0)
         n = max(n, sum(buildings.get(k, 0) for k in kinds))
         if n:
@@ -167,17 +173,16 @@ def money(gp: float) -> str:
 
 def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_province: int, day: int,
           atlas_dir: Path | None = None, catalogue_prices: dict[str, float] | None = None,
-          supply: dict[str, str] | None = None) -> dict[str, Any]:
+          supply: dict[str, str] | None = None, magic: float = 1.0) -> dict[str, Any]:
     """The shops of ``place`` (a settlement Location doc) on ``day``: counts by kind, the first few in full.
-    ``supply``: plentiful / usual / scarce of each material in its province (atlas.resources.supply)."""
+    ``supply``: plentiful / usual / scarce of each material in its province (atlas.resources.supply); ``magic``: the
+    share of magic shops its holder allows (:data:`MAGIC`)."""
     from simulation.economy import PRICES as BY_BAND, band
     fortunes = band(place.get("prosperity"))
     people = catchment(place, province, towns_in_province)
     buildings = plan_buildings(atlas_dir, place["@id"])
-    n = counts(people, buildings, _rng("shops", place["@id"]), int(place.get("population") or 0))
+    n = _counted(place, people, buildings, supply or {}, magic)
     supply = supply or {}
-    if supply.get("fish", "scarce") == "scarce":
-        n.pop("fishmonger", None)
     cat = catalogue_prices or {}
     kinds = []
     for kind, total in sorted(n.items(), key=lambda kv: list(SHOPS).index(kv[0])):
@@ -204,6 +209,14 @@ def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_provi
             "prosperity": place.get("prosperity"), "catchment": people, "buildings": buildings,
             "price_change": BY_BAND[fortunes], "kinds": kinds,
             "supply": {MADE_OF[k["kind"]]: supply.get(MADE_OF[k["kind"]], "usual") for k in kinds if k["kind"] in MADE_OF}}
+
+
+def _counted(place: dict[str, Any], people: int, buildings: dict[str, int], supply: dict[str, str],
+             magic: float) -> dict[str, int]:
+    n = counts(people, buildings, _rng("shops", place["@id"]), int(place.get("population") or 0), magic)
+    if supply.get("fish", "scarce") == "scarce":
+        n.pop("fishmonger", None)
+    return n
 
 
 def spec_for(shop: dict[str, Any], place: dict[str, Any], locals_know: bool = True) -> dict[str, Any]:
@@ -240,21 +253,49 @@ def _view(store, place_id: str, branch: str, day: int | None):
     return w, place, day
 
 
-def for_place(store, place_id: str, branch: str = "main", day: int | None = None) -> dict[str, Any]:
-    """The sheet for a settlement in a world: its province, the towns sharing it, its plan and the catalogue."""
-    from atlas.local import _atlas_dir
+def magic_of(w, place: dict[str, Any]) -> float:
+    """The share of the usual magic shops a place has: its holder's attitude to magic (``Faction.magic``; open if it
+    has none, or no holder)."""
+    from simulation.spies import _holder
+    try:
+        side = w.get(_holder(w, place["@id"]))
+    except Exception:  # a holder that can't be worked out is no rule against magic
+        side = None
+    return MAGIC.get(((side or {}).get("magic") or "open").lower(), 1.0)
+
+
+def _setting(w, place: dict[str, Any]):
+    """What a settlement's shops depend on in its world: its province, the towns sharing it, supply and magic."""
     from simulation.economy import SETTLEMENTS
-    from srd import catalogue
-    w, place, day = _view(store, place_id, branch, day)
     province = w.get(place.get("province")) if place.get("province") else None
     towns = sum(1 for l in w.of_type("Location") if l.get("province") == place.get("province")
                 and not l.get("parent") and l.get("location_type") in SETTLEMENTS) if province else 1
+    return province, towns, supply_at(w, province), magic_of(w, place)
+
+
+def for_place(store, place_id: str, branch: str = "main", day: int | None = None) -> dict[str, Any]:
+    """The sheet for a settlement in a world: its province, the towns sharing it, its plan and the catalogue."""
+    from atlas.local import _atlas_dir
+    from srd import catalogue
+    w, place, day = _view(store, place_id, branch, day)
+    province, towns, supply, magic = _setting(w, place)
     try:
         folder = _atlas_dir(w)
     except ValueError:
         folder = None
     prices = {p["item"].lower(): float(p["gp"]) for p in catalogue.load().get("prices", []) if p.get("gp") is not None}
-    return sheet(place, province, towns, day, folder, prices, supply_at(w, province))
+    return sheet(place, province, towns, day, folder, prices, supply, magic)
+
+
+def counts_for(w, place: dict[str, Any] | None) -> dict[str, int] | None:
+    """How many shops of each kind a settlement has from its people alone (not its plan's buildings): what its plan's
+    houses are given (atlas.buildings), so the plan shows every shop on its Shops tab. None if it isn't a settlement."""
+    from simulation.economy import SETTLEMENTS
+    if not place or place.get("@type") != "Location" or place.get("parent") \
+            or place.get("location_type") not in SETTLEMENTS:
+        return None
+    province, towns, supply, magic = _setting(w, place)
+    return _counted(place, catchment(place, province, towns), {}, supply, magic)
 
 
 def supply_at(w, province: dict[str, Any] | None) -> dict[str, str]:

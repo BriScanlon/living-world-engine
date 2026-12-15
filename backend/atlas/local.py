@@ -572,8 +572,9 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     saved = globe_plan(folder, s)
     if saved:  # a plan saved before buildings had kinds is given them now, once (atlas.buildings)
         from atlas.buildings import ensure
+        from atlas.shops import counts_for
         try:
-            ensure(saved, w.get(s["id"]))
+            ensure(saved, w.get(s["id"]), shops=counts_for(w, w.get(s["id"])))
         except Exception:  # never in the way of the map: its houses are built as houses
             log.exception("Couldn't give the buildings of %s's plan their kinds", s.get("name"))
     # a watchtower, keep or fort standing here (or the place being made here is one) is built whole
