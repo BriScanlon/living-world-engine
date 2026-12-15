@@ -202,6 +202,8 @@ def apply_session_delta(state: SimState, config) -> dict[str, Any]:
             m.set_control(item, pid, "OWNS", day, evt)
             affected.add(item)
         for k in act.killed_ids:
+            if not k.startswith(("Character/", "Monster/")):  # a beaten faction or place isn't ended by a kill
+                continue
             d = m.cur(k)
             if d and d.get("in_world_end") is None:
                 m.put(b.end(d, day, by_event=evt))
@@ -532,6 +534,37 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
             "_data": {"events": [x["title"] for x in reports], "companies": hosts}}
 
 
+def _norm(x: str | None) -> str:
+    return " ".join((x or "").lower().replace("_", " ").replace("-", " ").split())
+
+
+def _rumor_event(world: WorldView, ref: str | None, events: list[dict]) -> dict | None:
+    """The event a rumor is about: its id, else an id or title close to one of this round's rumoured events (a model
+    sometimes gives the title, or drops the ``Event/`` prefix)."""
+    ev = world.get(ref) if ref else None
+    if ev and ev.get("@type") == "Event":
+        return ev
+    want = _norm(ref)
+    for e in events:
+        if want and want in (_norm(e["@id"]), _norm(e["@id"].split("/", 1)[-1]), _norm(e.get("name"))):
+            return e
+    return events[0] if len(events) == 1 else None
+
+
+def _rumor_venue(world: WorldView, ref: str | None, ev: dict | None) -> dict | None:
+    """Where a rumor is heard: a Location by id, else by name (or id without its prefix), else the event's own place."""
+    venue = world.get(ref) if ref else None
+    if venue and venue.get("@type") == "Location":
+        return venue
+    want = _norm(ref)
+    if want:
+        for loc in world.of_type("Location"):
+            if want in (_norm(loc["@id"].split("/", 1)[-1]), _norm(loc.get("name"))):
+                return loc
+    place = world.get((ev or {}).get("location"))
+    return place if place and place.get("@type") == "Location" else None
+
+
 @node("propagate_rumors")
 def propagate_rumors(state: SimState, config) -> dict[str, Any]:
     c = _ctx(config)
@@ -553,10 +586,12 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
     m = Mutator(world, state["session_label"], (state["seed"], "rumor", r))
     trav = travel.for_world(world)
     out = []
+    dropped = []
     for i, rd in enumerate(batch.rumors):
-        ev = world.get(rd.about_event)
-        venue = world.get(rd.location_id)
-        if not ev or not venue or venue["@type"] != "Location":
+        ev = _rumor_event(world, rd.about_event, events)
+        venue = _rumor_venue(world, rd.location_id, ev)
+        if not ev or not venue:
+            dropped.append(f"{rd.about_event} @ {rd.location_id}")
             continue
         # News travels with merchants and riders: a far tavern hears of it days later (maybe after this round)
         origin = ev.get("location") or next(iter(ev.get("targets") or ev.get("actors") or []), None)
@@ -573,10 +608,14 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
                 m.learn(ch["@id"], doc["@id"], day, ev["@id"], kind="BELIEVES", conf=0.6)
                 m.learn(ch["@id"], ev["@id"], day, ev["@id"], kind="BELIEVES",
                         conf=0.7 if rd.accuracy == "True" else 0.4)
+    if dropped:
+        log.warning("propagate_rumors round %s dropped %s of %s rumors (no such event or place): %s",
+                    r + 1, len(dropped), len(batch.rumors), "; ".join(dropped[:10]))
     c.store.upsert(m.docs(), state["branch"], f"[forecast] propagate_rumors round {r + 1}: {len(out)} rumors")
     return {"rumor_ids": out, "round": r + 1,
-            "_message": f"{len(out)} rumors spread to taverns and settlements",
-            "_data": {"rumors": len(out)}}
+            "_message": f"{len(out)} rumors spread to taverns and settlements"
+                        + (f" ({len(dropped)} dropped: no such event or place)" if dropped else ""),
+            "_data": {"rumors": len(out), "dropped": dropped}}
 
 
 def _more_rounds(state: SimState) -> str:

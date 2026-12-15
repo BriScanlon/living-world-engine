@@ -13,6 +13,11 @@ from graph.world import WorldView
 
 SESSION_DELTA_SYSTEM = """You are the record-keeper for a tabletop RPG campaign.
 Turn the DM's session summary into a list of discrete PARTY ACTIONS.
+Give each distinct thing the party did its own action (a fight, a rescue, closing a portal, an alliance, a
+journey), usually one per sentence of the summary; never fold a whole session into one action.
+Allies who fought or worked alongside the party are targets of a "help" action with a positive trust_delta;
+enemies they beat are targets of "harm" or "kill"; killed_ids only people or creatures who died, never a
+faction or a place. Put the place it happened in location_id.
 Only use node ids from the provided catalogue; never invent ids. If an entity is not in the catalogue, omit it.
 action_type: steal | kill | help | harm | bribe | discover | travel | other.
 trust_delta: how the affected NPCs/factions now feel about the party (-100..100).

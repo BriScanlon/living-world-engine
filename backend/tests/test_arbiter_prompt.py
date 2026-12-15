@@ -178,3 +178,23 @@ def test_a_big_worlds_session_catalogue_keeps_what_the_notes_name_and_stays_smal
     assert len(cat) <= prompts.CATALOGUE_MAX and not any(i.startswith("Location/far-") for i in ids)
     small = WorldView(docs[:7], 1)
     assert len(prompts.catalogue_for(small, summary)) == len(prompts.catalogue(small))  # small worlds go whole
+
+
+def test_rumors_find_their_event_and_place_by_name_when_an_id_is_off():
+    from graph.world import WorldView
+    from simulation.engine import _rumor_event, _rumor_venue
+
+    def doc(t, uid, name, **kw):
+        return {"@id": f"{t}/{uid}", "@type": t, "name": name, "in_world_start": 0, "in_world_end": None, **kw}
+
+    ev = doc("Event", "evt-1", "Defence of the Velvet Curtain", location="Location/curtain")
+    w = WorldView([doc("Location", "nighthaven", "Nighthaven"), doc("Location", "curtain", "The Velvet Curtain"),
+                   doc("Event", "evt-2", "Something else"), ev], 1)
+    events = [w.get("Event/evt-1"), w.get("Event/evt-2")]
+    assert _rumor_event(w, "Event/evt-1", events)["@id"] == "Event/evt-1"
+    assert _rumor_event(w, "evt-1", events)["@id"] == "Event/evt-1"
+    assert _rumor_event(w, "Defence of the Velvet Curtain", events)["@id"] == "Event/evt-1"
+    assert _rumor_event(w, "Event/nope", events) is None
+    assert _rumor_venue(w, "Location/nighthaven", ev)["name"] == "Nighthaven"
+    assert _rumor_venue(w, "Nighthaven", ev)["name"] == "Nighthaven"
+    assert _rumor_venue(w, "Location/made-up", ev)["name"] == "The Velvet Curtain"  # the event's own place
