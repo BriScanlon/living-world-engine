@@ -198,3 +198,26 @@ def test_rumors_find_their_event_and_place_by_name_when_an_id_is_off():
     assert _rumor_venue(w, "Location/nighthaven", ev)["name"] == "Nighthaven"
     assert _rumor_venue(w, "Nighthaven", ev)["name"] == "Nighthaven"
     assert _rumor_venue(w, "Location/made-up", ev)["name"] == "The Velvet Curtain"  # the event's own place
+
+
+def test_an_event_or_a_move_given_a_province_lands_in_its_chief_settlement():
+    from graph.world import WorldView
+    from simulation.models import WorldEventDraft
+    from simulation.mutations import Mutator
+
+    def doc(t, uid, name, **kw):
+        return {"@id": f"{t}/{uid}", "@type": t, "name": name, "in_world_start": 0, "in_world_end": None, **kw}
+
+    w = WorldView([doc("Province", "athal", "Athal County"), doc("Faction", "vindor", "Vindor"),
+                   doc("Location", "hamlet", "Little", province="Province/athal", location_type="hamlet"),
+                   doc("Location", "town", "Athrenmar", province="Province/athal", location_type="town", population=8560),
+                   doc("Location", "bare", "Nowhere Province", location_type="town")], 2)
+    m = Mutator(w, "forecast/session-1", 1)
+    assert m.place("Province/athal") == "Location/town" and m.place("Location/hamlet") == "Location/hamlet"
+    assert m.place("Faction/vindor") is None and m.place(None) is None
+    draft = WorldEventDraft(title="Vindor mobilises", summary="Troops gather in Athal County.", day=2,
+                            event_type="faction_move", actor_ids=["Faction/vindor"], location_id="Province/athal",
+                            visibility="public")
+    m.apply_event(draft, 0, caused_by_ok=set())
+    ev = next(d for d in m.pending.values() if d["@type"] == "Event")
+    assert ev["location"] == "Location/town"  # never a Province: the schema refuses it

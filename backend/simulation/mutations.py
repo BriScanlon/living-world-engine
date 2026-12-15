@@ -37,6 +37,23 @@ class Mutator:
     def exists(self, doc_id: str | None) -> bool:
         return bool(doc_id) and self.cur(doc_id) is not None
 
+    def place(self, ref: str | None) -> str | None:
+        """A Location to stand for ``ref``: a Location as is; a Province (a model names a county as an event's place,
+        but an event's ``location`` and anyone's whereabouts must be a Location, or the campaign's schema can no longer
+        be applied) its chief settlement; anything else None."""
+        d = self.cur(ref) if ref else None
+        if not d:
+            return None
+        if d["@type"] == "Location":
+            return d["@id"]
+        if d["@type"] != "Province":
+            return None
+        rank = {"capital": 0, "city": 1, "town": 2}
+        towns = [l for l in self.w.of_type("Location") if l.get("province") == d["@id"] and not l.get("parent")
+                 and l.get("location_type") in rank]
+        best = min(towns, key=lambda l: (rank[l["location_type"]], -(l.get("population") or 0), l["@id"]), default=None)
+        return best["@id"] if best else None
+
     def settlement(self, place: str | None) -> str | None:
         """The outermost place containing ``place`` (a tavern -> its town): moving within one is no journey."""
         seen: set[str] = set()
@@ -51,7 +68,8 @@ class Mutator:
         settlement (acting in the next street isn't moving house). True if it moved."""
         from graph.presence import MOVABLE, plan_move, stays_of
         cur = self.cur(who)
-        if not cur or cur["@type"] not in MOVABLE or cur.get("in_world_end") is not None or not self.exists(place):
+        place = self.place(place)
+        if not cur or cur["@type"] not in MOVABLE or cur.get("in_world_end") is not None or not place:
             return False
         if cur["@type"] == "Company":
             return False  # companies move only by marching (simulation.warfare)
@@ -125,7 +143,7 @@ class Mutator:
         actors = [a for a in draft.actor_ids if self.exists(a)]
         targets = [t for t in draft.target_ids if self.exists(t)]
         ev = b.event(draft.title, draft.summary, day=day, event_type=draft.event_type, actors=actors,
-                     targets=targets, location=draft.location_id if self.exists(draft.location_id) else None,
+                     targets=targets, location=self.place(draft.location_id),
                      visibility=draft.visibility,
                      caused_by=draft.caused_by if draft.caused_by in caused_by_ok or self.exists(draft.caused_by) else None,
                      session=self.session, salt=(self.salt, idx))
