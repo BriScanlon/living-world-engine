@@ -23,7 +23,13 @@ export function RefPicker({ value, choices, onChange, placeholder = "—", creat
   const all = [...choices, ...made.filter((m) => !choices.some((c) => c.id === m.id))];
   const cur = all.find((c) => c.id === value);
   const needle = q.trim().toLowerCase();
-  const list = all.filter((c) => !needle || c.name.toLowerCase().includes(needle)).slice(0, 30);
+  // the exact name first, then names starting with what's typed, then the rest: "Tortor" was listed below eight
+  // "Outskirts of Tortor" spots, out of sight under the list's fold
+  const rank = (c: NamedDoc) => { const n = c.name.toLowerCase(); return n === needle ? 0 : n.startsWith(needle) ? 1 : 2; };
+  const list = all.filter((c) => !needle || c.name.toLowerCase().includes(needle))
+    .map((c, i) => [c, i] as const)
+    .sort(([a, i], [b, j]) => (needle ? rank(a) - rank(b) : 0) || i - j)
+    .map(([c]) => c).slice(0, 30);
   const exact = all.some((c) => c.name.toLowerCase() === needle);
   const makeOne = async () => {
     setOpen(false);
