@@ -175,7 +175,7 @@ def apply_session_delta(state: SimState, config) -> dict[str, Any]:
         if not targets:
             continue
         day = req.start_day + ((req.end_day - req.start_day) * i // (n - 1) if n > 1 else req.end_day - req.start_day)
-        loc = act.location_id if act.location_id in world.docs else None
+        loc = m.place(act.location_id) if act.location_id in world.docs else None  # a Location, never a Province
         item = act.item_transferred_id if act.item_transferred_id in world.docs else None
         prev_owner = world.controller_of(item) if item else None
         if item:

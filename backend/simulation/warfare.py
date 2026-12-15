@@ -76,7 +76,8 @@ def march(m, trav, who: str, dest: str, day: int, pace: str = "army", evt: str |
     from atlas.travel import route
     from graph.presence import plan_move, stays_of
     me = stored(m, who)
-    if not me or not m.exists(dest):
+    dest = m.place(dest)  # a province marched on: its chief settlement
+    if not me or not dest:
         return None
     j = journey_at(m, who, day)
     origin = None if j else me.get("location")
@@ -166,8 +167,7 @@ def send_armies(m, trav, world, drafts, journeys: dict[int, dict], lo: int, acti
         action = next((action_of[a] for a in [*d.from_intents, fac] if a in action_of), None)
         if action not in HOSTILE_ACTIONS and (journeys.get(i) or {}).get("pace") != "army":
             continue
-        dest = d.location_id if m.exists(d.location_id) else next((t for t in d.target_ids if m.exists(t)
-                                                                    and t.startswith("Location/")), None)
+        dest = m.place(d.location_id) or next((m.place(t) for t in d.target_ids if m.place(t)), None)
         if not dest:
             continue
         idle = [c for c in companies(m, lo, fac) if c.get("company_kind") in FIGHTERS and (c.get("troops") or 0) > 0
