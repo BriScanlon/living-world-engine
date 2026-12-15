@@ -313,7 +313,9 @@ def place_on_globe(folder: Path, place: dict[str, Any], plan: dict[str, Any],
     from atlas.parchment import forget_plan_tiles
     shapes = [shape(f["geometry"]) for f in fc["features"]]
     if shapes:  # the drawn map's close-in tiles round it are drawn again, with clear ground for its streets
-        forget_plan_tiles(folder.name, unary_union(shapes).buffer(0.01).bounds)
+        # (bounds alone: a union of a big plan's shapes can fail on a generator's self-touching outlines)
+        x0, y0, x1, y1 = shapely.total_bounds(shapes)
+        forget_plan_tiles(folder.name, (x0 - 0.01, y0 - 0.01, x1 + 0.01, y1 + 0.01))
     props = fc["properties"]
     log.info("Town plan of %s on the globe (turned %s°, slid %s m, %.0f%% of its buildings on land, piers at the "
              "shore: %s)", place.get("name"), props["turn_deg"], props["slide_m"], 100 * props["on_land"],

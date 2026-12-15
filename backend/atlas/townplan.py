@@ -32,6 +32,7 @@ DENSITY = 10        # Azgaar's urbanization density
 # ~350 buildings, 26 people a building; a medieval town housed ~5-8 (a household and its workshop). Fitted to what the
 # generator draws (size 40 gave 1,413 buildings, 72 gave 4,771): ~6-7 people a building from a village to a capital.
 SIZE_K, SIZE_EXP = 0.72, 0.441
+SIZE_MAX = 75       # past this the generator's cities grow far faster than their people (size 85: 17,000 buildings)
 RIVER_KM = 1.5      # a river this close runs through the place
 
 
@@ -76,7 +77,7 @@ def lore_features(text: str) -> dict[str, list[str]]:
 
 def city_link(name: str, people: int, seed: int | str, *, river: bool, coast: bool, farms: bool,
               feats: dict[str, int], hub: bool = False, sea: float | None = None) -> str:
-    size = min(100, max(6, math.ceil(SIZE_K * max(people, 1) ** SIZE_EXP)))
+    size = min(SIZE_MAX, max(6, math.ceil(SIZE_K * max(people, 1) ** SIZE_EXP)))
     params = {"name": name, "population": str(people), "size": str(size), "seed": str(seed),
               "river": str(int(river)), "coast": str(int(coast)), "farms": str(int(farms)),
               "citadel": str(feats["citadel"]),

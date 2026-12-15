@@ -21,7 +21,7 @@ def test_every_settlement_gets_the_city_generator_villages_too():
     assert city["generator"] == "city" and city["link"].startswith(townplan.CITY)
     p = q(city["link"])
     assert p["name"] == "Brinstead" and p["population"] == "24000" and p["style"] == "natural"
-    assert 6 <= int(p["size"]) <= 100
+    assert 6 <= int(p["size"]) <= 75
     assert city["preview"] == city["link"] + "&preview=1"
     # villages and hamlets too: only the City Generator exports geometry, which puts a saved plan on the globe
     for kind, people in (("town", 900), ("village", 150), ("hamlet", 30)):
@@ -82,4 +82,4 @@ def test_a_plan_is_big_enough_for_its_people():
     feats = {"citadel": 0, "plaza": 1, "walls": 0, "temple": 0, "shanty": 0}
     size = lambda people: int(parse_qs(urlparse(city_link("X", people, 1, river=False, coast=False, farms=True,  # noqa: E731
                                                                      feats=feats)).query)["size"][0])
-    assert size(9000) == 40 and size(30_000) == 68 and size(300) >= 6 and size(200_000) == 100
+    assert size(9000) == 40 and size(30_000) == 68 and size(300) >= 6 and size(200_000) == 75

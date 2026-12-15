@@ -233,6 +233,9 @@ const townSource = (url: string) => {
 const TOWN_LAYERS = ["water", "districts", "fields", "greens", "squares", "buildings", "outlines", "aqueducts", "roads",
   "landmarks", "walls", "towers", "planks", "labels", "street-labels", "landmark-labels", "building-labels"];
 
+/** The outer world's fills and lines go under the region's own land: the region may have land outside its frame. */
+const UNDER_REGION = "land";
+
 /** What each building of a town plan is (the engine's atlas.buildings), tinted in each look; houses the base colour. */
 const KIND_TINTS: Record<"data" | "paper", Record<string, string>> = {
   data: { temple: "#7a3b3b", chapel: "#7a3b3b", guildhall: "#6a4a7a", inn: "#8a6a2e", tavern: "#8a6a2e",
@@ -897,16 +900,17 @@ export default function Atlas({ branches, route }: {
     if (map.getSource("outer-base")) return;
     map.addSource("outer-base", { type: "vector", url: `pmtiles://${location.origin}${api.atlasOuterFile(a.slug, "tiles.pmtiles")}?v=${a.outer}` });
     const o = (layer: string) => ({ source: "outer-base", "source-layer": layer });
-    // the same paints as the region's own layers, beneath the parchment (which draws all of it in its own hand)
-    map.addLayer({ id: "outer-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, "parchment");
+    // the same paints as the region's own layers, beneath the region's own (land it has outside its map frame, an
+    // island the DM added, shows over the sea round it) and the parchment (which draws all of it in its own hand)
+    map.addLayer({ id: "outer-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, UNDER_REGION);
     map.addLayer({ id: "outer-biomes", type: "fill", ...o("biomes"),
-      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, "parchment");
+      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, UNDER_REGION);
     map.addLayer({ id: "outer-rivers", type: "line", ...o("rivers"),
-      paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, "parchment");
+      paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, UNDER_REGION);
     map.addLayer({ id: "outer-roads", type: "line", ...o("roads"), minzoom: 3,
       filter: ["!=", ["get", "group"], "searoutes"],
       paint: { "line-color": ["match", ["get", "group"], "highways", "#7a2d1e", "trails", "#8a6a3f", "#6b4f2a"],
-        "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, "parchment");
+        "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, UNDER_REGION);
     map.addLayer({ id: "party-fog-outer", type: "fill", ...o("land"), layout: { visibility: "none" },
       paint: { "fill-color": "#0b0f16", "fill-opacity": 0.9 } }, "places");
     map.addLayer({ id: "outer-towns", type: "circle", ...o("burgs"), minzoom: 4,
@@ -948,7 +952,7 @@ export default function Atlas({ branches, route }: {
         map.addSource("outer-detail-mask", { type: "geojson", data: mask as any });
         // the coarse world is covered where the detail stands in for it: sea, then the blocks' own layers
         map.addLayer({ id: "outer-detail-sea", type: "fill", source: "outer-detail-mask",
-          paint: { "fill-color": "#16324f" } }, "parchment");
+          paint: { "fill-color": "#16324f" } }, UNDER_REGION);
       }
       const away = ["!", ["within", mask]];  // coarse towns where a block now has its own
       map.setFilter("outer-towns", ["all", ["any", ["get", "capital"], [">=", ["zoom"], 6]], away] as any);
@@ -962,15 +966,15 @@ export default function Atlas({ branches, route }: {
       } else {
         map.addSource("outer-detail", { type: "vector", url });
         const o = (layer: string) => ({ source: "outer-detail", "source-layer": layer });
-        map.addLayer({ id: "detail-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, "parchment");
+        map.addLayer({ id: "detail-land", type: "fill", ...o("land"), paint: { "fill-color": "#cdbf95" } }, UNDER_REGION);
         map.addLayer({ id: "detail-biomes", type: "fill", ...o("biomes"),
-          paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, "parchment");
+          paint: { "fill-color": ["get", "color"], "fill-opacity": 0.75 } }, UNDER_REGION);
         map.addLayer({ id: "detail-rivers", type: "line", ...o("rivers"),
-          paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, "parchment");
+          paint: { "line-color": "#5b9bd5", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 7, 1.8] } }, UNDER_REGION);
         map.addLayer({ id: "detail-roads", type: "line", ...o("roads"), minzoom: 3,
           filter: ["!=", ["get", "group"], "searoutes"],
           paint: { "line-color": ["match", ["get", "group"], "highways", "#7a2d1e", "trails", "#8a6a3f", "#6b4f2a"],
-            "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, "parchment");
+            "line-width": ["match", ["get", "group"], "highways", 1.4, "trails", 0.6, 0.9], "line-opacity": 0.8 } }, UNDER_REGION);
         map.addLayer({ id: "party-fog-detail", type: "fill", ...o("land"), layout: { visibility: "none" },
           paint: { "fill-color": "#0b0f16", "fill-opacity": 0.9 } }, "places");
         // towns and villages at the zooms the region's own appear
