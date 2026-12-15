@@ -16,13 +16,22 @@ export default function Play({ branches, health, forecast, onChanged }: {
   const forecasts = branches.filter((b) => b.is_forecast)
     .sort((a, b) => (b.run?.created_at ?? "").localeCompare(a.run?.created_at ?? ""));
   const isRunning = (b: Branch) => b.live?.status === "running" || b.live?.status === "queued";
-  const making = forecast === "new" || !forecasts.length;
+  // a forecast just merged (and closed): shown as done until another is opened
+  const [done, setDone] = useState<{ branch: string; label: string; text: string } | null>(null);
+  const finished = done && forecast === done.branch ? done : null;
+  const making = !finished && (forecast === "new" || !forecasts.length);
   const open = making ? null : forecasts.find((b) => b.name === forecast) ?? forecasts[0];
   // events of each forecast already merged into canon, as its briefing last reported
   const [inCanon, setInCanon] = useState<Record<string, number>>({});
   const reportInCanon = useCallback((b: string, n: number) => setInCanon((m) => (m[b] === n ? m : { ...m, [b]: n })), []);
   const merged = (b: Branch) => (inCanon[b.name] ?? 0) > 0;
-  const step = making || (open && isRunning(open)) ? 1 : open && merged(open) ? 3 : 2;
+  const step = finished ? 3 : making || (open && isRunning(open)) ? 1 : open && merged(open) ? 3 : 2;
+  const merged_ = useCallback((b: string, text: string) => {
+    const f = forecasts.find((x) => x.name === b);
+    setDone({ branch: b, text, label: f?.run ? `Session ${f.run.session_number}, days ${f.run.start_day}–${f.run.end_day}` : b });
+    onChanged();
+    navigate({ page: "play", forecast: b });
+  }, [forecasts, onChanged]);
   const go = (name: string | null) => navigate({ page: "play", forecast: name ?? undefined });
 
   return (
@@ -48,7 +57,7 @@ export default function Play({ branches, health, forecast, onChanged }: {
             <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-ink-400">Your forecasts</div>
             <ul className="flex flex-wrap gap-2">
               {forecasts.map((b) => {
-                const here = !making && open?.name === b.name;
+                const here = !making && !finished && open?.name === b.name;
                 return (
                   <li key={b.id}>
                     <button type="button" onClick={() => go(b.name)} aria-current={here ? "true" : undefined}
@@ -72,11 +81,21 @@ export default function Play({ branches, health, forecast, onChanged }: {
         )}
       </Card>
 
-      {making ? (
+      {finished ? (
+        <Card>
+          <div className="text-xs font-medium uppercase tracking-wide text-ink-400">Merged into canon</div>
+          <h2 className="mt-1 font-serif text-xl text-ink-100">{finished.label}</h2>
+          <p className="mt-2 text-sm text-ink-300">{finished.text}</p>
+          <div className="mt-4 flex gap-2">
+            <Button variant="primary" onClick={() => go("new")}>＋ Forecast the next session</Button>
+            <Button onClick={() => navigate({ page: "world" })}>🗺 See it on the map</Button>
+          </div>
+        </Card>
+      ) : making ? (
         <Forecaster health={health} onChanged={onChanged} onOpenBriefing={(b) => go(b)} />
       ) : (
         <Briefing branches={branches} selected={open?.name ?? null} onSelect={(b) => go(b)} onChanged={onChanged}
-          onInCanon={reportInCanon} />
+          onInCanon={reportInCanon} onMerged={merged_} />
       )}
     </div>
   );

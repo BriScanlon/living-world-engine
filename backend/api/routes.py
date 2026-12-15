@@ -151,13 +151,18 @@ def merge(name: str, body: MergeBody | None = None) -> dict[str, Any]:
 class CherryPickBody(BaseModel):
     event_ids: list[str] = Field(min_length=1)
     target: str = MAIN
+    discard_rest: bool = False  # the forecast is done: what wasn't ticked goes with the branch
 
 
 @router.post("/branches/{name:path}/cherry-pick")
 def cherry_pick(name: str, body: CherryPickBody) -> dict[str, Any]:
     _not_while_running(name, "cherry-pick from")
     try:
-        return _store().cherry_pick(name, body.event_ids, body.target)
+        store = _store()
+        res = store.cherry_pick(name, body.event_ids, body.target)
+        if body.discard_rest:
+            store.delete_branch(name)
+        return {**res, "discarded": body.discard_rest}
     except Exception as e:  # noqa: BLE001
         raise _err(e) from e
 
