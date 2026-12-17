@@ -1175,10 +1175,13 @@ LLM_MODEL_AGENT=qwen3:8b
 LLM_MODEL_RUMORS=qwen3:8b
 ```
 
-Every model must be on `LLM_BASE_URL`'s server (`ollama pull`), and both must fit in VRAM together, or Ollama
-swaps them in and out (set `OLLAMA_MAX_LOADED_MODELS` to 2 or more). `LLM_REASONING_EFFORT`, `LLM_JSON_MODE` and
-the other settings apply to every model. Helper machines take the calls for whichever of the models they have
-(the Machines page says which); the Forecaster, the status menu and `forecast_check.py` show each model with its
+A kind's model goes to every server whose Ollama has it: the server's own (`LLM_BASE_URL`), helper machines
+(`ollama pull` it there; the Machines page says which models each has and so which calls it takes), or both. So the
+small model can live on another PC's GPU alone, leaving the big one's VRAM to itself. If no server has it just then
+(that helper is off), those calls use `LLM_MODEL` instead of failing. Two models on one card must fit in VRAM
+together, or Ollama swaps them in and out (set `OLLAMA_MAX_LOADED_MODELS` to 2 or more). `LLM_REASONING_EFFORT`,
+`LLM_JSON_MODE` and the other settings apply to every model. `LLM_BASE_URL` counts as having a model when its
+`/api/tags` lists it, or when it has no `/api/tags` (not an Ollama). The Forecaster, the status menu and `forecast_check.py` show each model with its
 kinds of call.
 
 **Set up Ollama first:**

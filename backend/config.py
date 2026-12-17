@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     llm_reasoning_effort: Literal["", "none", "minimal", "low", "medium", "high"] = ""
     # A model for each kind of call (blank = LLM_MODEL): LLM_MODEL_SESSION (the session notes), _AGENT (each NPC's
     # and faction's intent), _ARBITER (what happens), _RUMORS, _EXTRACT (lore from notes), _PROSE (the wizard's).
-    # Every model must be on LLM_BASE_URL's server; helper machines take the calls for the models they have.
+    # Calls go to whichever servers have the model (LLM_BASE_URL's Ollama and/or helpers'), else LLM_MODEL (llm.pool).
     llm_model_session: str = ""
     llm_model_agent: str = ""
     llm_model_arbiter: str = ""

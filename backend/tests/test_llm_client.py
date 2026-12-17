@@ -156,13 +156,14 @@ def test_each_kind_of_call_can_have_its_own_model(make_client, monkeypatch):
     pool.reset()
     asked = []
     monkeypatch.setattr(pool, "helper_endpoints", lambda model: asked.append(model) or [])
+    monkeypatch.setattr(pool, "base_serves", lambda model: True)  # the server has both
     c, fake = make_client([_resp('{"answer": "a"}'), _resp('{"answer": "b"}'), _resp('{"answer": "c"}')],
                           MOCK_LLM="false", LLM_MODEL="big:27b", LLM_MODEL_RUMORS="small:8b", LLM_MODEL_AGENT="")
     c.structured("s", "u", Reply, kind="rumors")
     c.structured("s", "u", Reply, kind="agent")
     c.structured("s", "u", Reply)
     assert [x["model"] for x in fake.calls] == ["small:8b", "big:27b", "big:27b"]
-    assert asked == ["small:8b", "big:27b", "big:27b"]
+    assert asked[-3:] == ["small:8b", "big:27b", "big:27b"]
     s = get_settings()
     assert set(s.llm_models()) == set(LLM_KINDS) and s.llm_models()["rumors"] == "small:8b"
     with pytest.raises(ValueError):
@@ -186,3 +187,33 @@ def test_the_engine_tags_each_call_with_its_kind():
             assert kind, f"{f}: a structured call without kind: {call[:80]}"
             seen.add(kind.group(1))
     assert seen == set(LLM_KINDS)
+
+
+def test_a_small_model_on_a_helper_alone(make_client, monkeypatch):
+    """A kind's model the server's Ollama doesn't have goes only to helpers that have it; with none on, the call
+    falls back to LLM_MODEL on the server instead of failing."""
+    import httpx
+    from llm import pool
+    pool.reset()
+    tags = SimpleNamespace(status_code=200, json=lambda: {"models": [{"name": "big:27b"}]})
+    monkeypatch.setattr(pool.httpx, "get", lambda url, timeout: tags)
+    helper = pool.Endpoint("http://10.0.0.9:11434/v1", "gpu-box", True)
+    on = [helper]
+    monkeypatch.setattr(pool, "helper_endpoints", lambda model: list(on) if model == "small:8b" else [])
+    c, server = make_client([_resp('{"answer": "big"}')], MOCK_LLM="false", LLM_MODEL="big:27b",
+                            LLM_MODEL_RUMORS="small:8b")
+    remote = FakeCompletions([_resp('{"answer": "small"}')])
+    c._helpers[helper.url] = SimpleNamespace(chat=SimpleNamespace(completions=remote))
+    assert not pool.base_serves("small:8b") and pool.base_serves("big:27b")
+    assert pool.endpoints("small:8b") == [helper] and pool.parallelism("small:8b") == pool.parallelism()
+    assert c.structured("s", "u", Reply, kind="rumors").answer == "small"
+    assert remote.calls[0]["model"] == "small:8b" and not server.calls
+    on.clear()  # the helper is switched off
+    assert not pool.available("small:8b")
+    assert c.structured("s", "u", Reply, kind="rumors").answer == "big"
+    assert server.calls[0]["model"] == "big:27b"
+    # a server that isn't an Ollama (no /api/tags) is taken to have every model, as before
+    pool.reset()
+    monkeypatch.setattr(pool.httpx, "get", lambda url, timeout: (_ for _ in ()).throw(httpx.ConnectError("no")))
+    assert pool.base_serves("small:8b")
+    pool.reset()

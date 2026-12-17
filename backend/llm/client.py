@@ -113,7 +113,12 @@ class LLMClient:
 
     def structured(self, system: str, user: str, schema: type[T], *, temperature: float | None = None,
                    kind: str | None = None) -> T:
+        from llm import pool
         model = self.s.model_for(kind)
+        if model != self.s.llm_model and not pool.available(model):
+            # the kind's own model is on no server just now (its helper is off): the main model takes the call
+            log.warning("LLM %s for %s calls is on no server now: using %s", model, kind, self.s.llm_model)
+            model = self.s.llm_model
         json_schema = schema.model_json_schema()
         if self.s.llm_json_mode == "json_schema":
             # The server constrains decoding to the schema; an outline of the fields is all the prompt needs
