@@ -3,15 +3,18 @@ import { Branch, Health } from "../api";
 import { navigate } from "../route";
 import { Badge, Button, Card, cx, Spinner } from "../ui";
 import Briefing from "./Briefing";
+import ComingUp from "./ComingUp";
 import Forecaster from "./Forecaster";
 
 /** The session loop on one screen: your forecasts, then Forecast → Briefing → Merge for the one open. */
-export default function Play({ branches, health, forecast, onChanged }: {
+export default function Play({ branches, health, forecast, onChanged, writable = false }: {
   branches: Branch[];
   health: Health | null;
   /** the forecast open (its branch name), "new" for a new one, or none: the newest */
   forecast?: string;
   onChanged: () => void;
+  /** the open world may be written (the Coming up list's buttons) */
+  writable?: boolean;
 }) {
   const forecasts = branches.filter((b) => b.is_forecast)
     .sort((a, b) => (b.run?.created_at ?? "").localeCompare(a.run?.created_at ?? ""));
@@ -80,6 +83,8 @@ export default function Play({ branches, health, forecast, onChanged }: {
           </div>
         )}
       </Card>
+
+      <ComingUp writable={writable} />
 
       {finished ? (
         <Card>

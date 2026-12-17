@@ -241,6 +241,12 @@ class WorldView:
             known.add(g["@id"])
             if g.get("target"):
                 known.add(g["target"])
+        mine = {agent_id, me.get("faction"), me.get("company")} - {None}
+        for c in self.of_type("Countdown"):  # those taking part know what they are part of (graph.countdowns)
+            if mine & set(c.get("actors", [])):
+                known.add(c["@id"])
+                if c.get("location"):
+                    known.add(c["location"])
         return {k for k in known if k in self.docs}
 
     def _output(self) -> dict[str, dict[str, float]]:
@@ -253,6 +259,7 @@ class WorldView:
     def agent_context(self, agent_id: str) -> dict[str, Any]:
         """The *only* slice of the world an agent's LLM prompt may see."""
         from atlas.resources import summary
+        from graph.countdowns import coming_up  # what they know is set for a coming day, with the days left
         from simulation.economy import band  # how a place is faring, once its fortunes have moved
         me = self.get(agent_id)
         known = self.known_ids(agent_id)
@@ -300,7 +307,8 @@ class WorldView:
                 {"to_id": e["to_id"], "to_name": self.name(e["to_id"]), "trust": e["trust_score"], "label": e["label"]}
                 for e in self.relationships_of(agent_id)
             ],
-            "known_world": [brief(i) for i in sorted(known) if i != agent_id],
+            "coming_up": coming_up(self, known),
+            "known_world": [brief(i) for i in sorted(known) if i != agent_id and not i.startswith("Countdown/")],
         }
 
     # ------------------------------------------------------------------ serialisation

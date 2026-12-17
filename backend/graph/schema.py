@@ -27,7 +27,7 @@ from typing import Any
 # ---------------------------------------------------------------------------
 # Vocabulary
 # ---------------------------------------------------------------------------
-NODE_TYPES = ["Character", "Faction", "Location", "Province", "Item", "Monster", "Event", "Rumor", "Goal", "Company"]
+NODE_TYPES = ["Character", "Faction", "Location", "Province", "Item", "Monster", "Event", "Rumor", "Goal", "Company", "Countdown"]
 COMPANY_KINDS = ["army", "warband", "adventurers", "caravan", "spies"]
 AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
@@ -205,6 +205,20 @@ SCHEMA: list[dict[str, Any]] = [
         "clock_progress": "xsd:integer",
         "ticks_every_days": "xsd:integer",
         "status": "xsd:string",  # active | achieved | failed | abandoned
+    },
+    {
+        "@type": "Class",
+        "@id": "Countdown",
+        "@inherits": ["Entity"],
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "Something set for a coming day (a ritual, a wedding, a fleet's sailing): "
+                                       "known from in_world_start, due on due_day. graph.countdowns."},
+        "due_day": "xsd:integer",
+        "actors": _set("Entity"),  # who takes part: they know of it and wake for it
+        "location": _opt("Location"),
+        "visibility": "Visibility",
+        "status": "xsd:string",  # coming | due (the day came in a forecast) | happened | failed | called_off
+        "outcome": _opt("xsd:string"),
     },
     {
         "@type": "Class",
@@ -408,7 +422,7 @@ INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
     "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "treasury", "other_income", "width_px", "height_px",
-    "margin_px", "today",
+    "margin_px", "today", "due_day",
 }
 # Set-valued fields that TerminusDB omits when empty.
 SET_FIELDS = {"aliases", "tags", "actors", "targets"}

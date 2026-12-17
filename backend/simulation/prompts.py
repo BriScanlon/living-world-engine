@@ -31,7 +31,9 @@ Choose the single most in-character action that serves your strongest desires/go
 events you know about. Be concrete. resources_spent is drawn from your faction's treasury (0-100).
 Valid actions: seize, sabotage, negotiate, threaten, bribe, ally, investigate, fortify, steal, attack,
 recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target place, e.g. home).
-You are where your context's location says; acting on a far place means going there first."""
+You are where your context's location says; acting on a far place means going there first.
+coming_up lists things set for a coming day that you know of, with the days left (in_days): make ready for them,
+or work against them."""
 
 ARBITER_SYSTEM = """You are the impartial World Arbiter of a living fantasy world.
 You receive every agent's simultaneous intent for this round plus the relevant world state.

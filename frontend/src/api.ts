@@ -662,6 +662,21 @@ export type CalendarState = {
 };
 
 /** A write went through: the job tray looks again (a painting or plan may have started). */
+/** Something set for a coming day (GET /world/countdowns, graph.countdowns). */
+export interface Countdown {
+  id: string; name: string; description: string | null; due_day: number; in_days: number | null;
+  status: "coming" | "due" | "happened" | "failed" | "called_off"; outcome: string | null;
+  visibility: "public" | "secret" | "leaked"; since: number | null; ended: number | null;
+  actors: { id: string; name: string }[]; location: { id: string; name: string } | null;
+  known_by: { id: string; name: string }[];
+}
+export interface Countdowns { day: number; coming: Countdown[]; past: Countdown[] }
+export interface CountdownBody {
+  countdown?: string | null; name?: string; due_day?: number; description?: string | null; actors?: string[];
+  location?: string | null; visibility?: string; known_by?: string[];
+  settle?: "happened" | "failed" | "called_off" | null; outcome?: string | null;
+}
+
 export const WROTE_EVENT = "lwe:wrote";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -802,6 +817,8 @@ export const api = {
   codex: (kind: CodexKind, branch: string, day: number | null = null) =>
     req<{ day: number; rows: CodexRow[] }>(`/world/codex?kind=${kind}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   /** Today on canon is ``day`` (the party's day). */
+  countdowns: () => req<Countdowns>("/world/countdowns"),
+  countdown: (body: CountdownBody) => req<{ changed: boolean; day: number; id: string }>("/world/countdowns", json(body)),
   setToday: (day: number) => req<{ today: number }>("/world/today", { ...json({ day }), method: "PUT" }),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
