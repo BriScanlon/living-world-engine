@@ -243,7 +243,7 @@ def _view(store, place_id: str, branch: str, day: int | None):
     from graph.world import WorldView
     from simulation.economy import SETTLEMENTS
     docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).max_day()
+    day = day if day is not None else WorldView(docs).today()
     w = WorldView(docs, day)
     place = w.get(place_id)
     if not place or place["@type"] != "Location":

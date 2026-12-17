@@ -24,7 +24,7 @@ CONFIDENCE = {"KNOWS": 1.0, "BELIEVES": 0.6}
 
 def _world(store: GraphStore, branch: str, day: int | None) -> WorldView:
     docs = store.all_documents(branch)
-    return WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return WorldView(docs, day if day is not None else WorldView(docs).today())
 
 
 def _agent(w: WorldView, i: str) -> dict[str, Any]:

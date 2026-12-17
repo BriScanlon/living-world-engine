@@ -32,7 +32,7 @@ prefixed `VTT_` there. Never commit `.env`.
 backend/
   main.py, config.py (pydantic Settings from env), api/routes.py (all REST routes, one file)
   graph/    schema.py (TerminusDB classes), store.py (GraphStore: branches, diff, merge, cherry-pick, campaigns),
-            calendar.py (the world's calendar: `Calendar/main` meta doc, `date_of`, `anchor`; same arithmetic in
+            clock.py (today: the party's day, `WorldClock/main`), calendar.py (the world's calendar: `Calendar/main` meta doc, `date_of`, `anchor`; same arithmetic in
             frontend/src/calendar.tsx: `useCalendar`, `Day`, `dayText`),
             world.py (WorldView: temporal + epistemic views), builders.py (doc constructors: entity, event, knows,
             relationship, end), briefing.py (4-part diff), seed.py (Greywater demo)
@@ -90,6 +90,12 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
 - **Bi-temporal documents.** Every node/edge has `in_world_start` / `in_world_end` (valid time, in-world days) plus
   TerminusDB commit history (transaction time). Never delete facts: end them with `builders.end(doc, day)` and add a
   new doc. `WorldView(docs, day)` filters to what is active on that day; `w.max_day()` is "now" on a branch.
+- **Today vs the last day** (`graph/clock.py`): `w.max_day()` is the last day canon holds facts for, which a merged
+  forecast pushes past the table (events still to come); `w.today()` is the party's day (`WorldClock/main` meta doc,
+  else `max_day`). DM-write and view defaults use `today()` (edit, ties, found, companies, local, dungeons...); canon's
+  atlas opens on it (`atlas_state` `today`); `/meta` `current_day` is it. `after_session(store, run)` moves it on to
+  the session's `end_day` (never back) after a merge or cherry-pick into main; `PUT /api/world/today` and the calendar
+  dialog set it. Forecast branches still use `max_day`.
 - **Whereabouts** (`graph/presence.py`): an entity's `location` is where it is *now*; each earlier stay is a closed
   `PresenceEdge` (`who`, `place`, start, end; `schema.HISTORY_TYPES`, not in `EDGE_TYPES`). `WorldView(docs, day)`
   puts movers where a stay covering `day` says (`_where_they_were`, copies in `docs` and `all`); `w.saved(id)` is the

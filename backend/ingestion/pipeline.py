@@ -367,7 +367,7 @@ def describe(gb: "GraphBuilder", d: dict[str, Any]) -> dict[str, Any]:
 def plan_source(world: WorldView, src: Source, text: str, day: int | None) -> tuple["GraphBuilder", int]:
     """Everything one source would write (``GraphBuilder.pending``), without writing it; and how many chunks."""
     linker = CatalogueLinker()
-    the_day = day if day is not None else world.max_day()
+    the_day = day if day is not None else world.today()
     note = parse_markdown(text, src.name) if src.kind in ("markdown", "text") else None
     is_session = src.is_session or (note is not None and note.node_type == "Session")
     # Lore is timeless (valid from day 0, or its own earlier day); session notes are stamped with the in-world day.

@@ -355,6 +355,8 @@ export interface AtlasState {
   compare: string | null;
   day: number;
   max_day: number;
+  /** canon: the party's day (graph/clock.py); a forecast: its last day. Later days hold what's still to come. */
+  today?: number;
   factions: { id: string; name: string; color: string; provinces: number; party: boolean }[];
   provinces: Record<string, { id: string; name: string | null; lon: number | null; lat: number | null; controller: string | null; controller_name: string | null; color: string; changed: boolean; previous: string | null; known: PartyKnows; fortunes?: Fortunes | null; known_for?: Material | null }>;
   view?: AtlasView;
@@ -799,6 +801,8 @@ export const api = {
   removeCalendar: () => req<CalendarState>("/world/calendar", { method: "DELETE" }),
   codex: (kind: CodexKind, branch: string, day: number | null = null) =>
     req<{ day: number; rows: CodexRow[] }>(`/world/codex?kind=${kind}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
+  /** Today on canon is ``day`` (the party's day). */
+  setToday: (day: number) => req<{ today: number }>("/world/today", { ...json({ day }), method: "PUT" }),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),
   editDoc: (id: string, body: { changes: Record<string, unknown>; branch: string; day: number | null }) =>
     req<{ id: string; changed: string[]; day: number }>(`/world/edit/${id}`, json(body)),

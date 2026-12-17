@@ -60,7 +60,7 @@ def march(store, who: str, to: str, branch: str = "main", day: int | None = None
     from atlas.travel import coords, for_world
     from graph.presence import plan_move, stays_of
     docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).max_day()
+    day = day if day is not None else WorldView(docs).today()
     w = WorldView(docs, day)
     d, dest = w.get(who), w.get(to)
     if not d or d["@type"] not in ("Company", "Character"):

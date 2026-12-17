@@ -22,7 +22,7 @@ AI_MAP_FEET_ACROSS = 140  # the VTT paints AI maps 140 ft wide
 
 def _world(store: GraphStore, branch: str, day: int | None) -> WorldView:
     docs = store.all_documents(branch)
-    return WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    return WorldView(docs, day if day is not None else WorldView(docs).today())
 
 
 def _coords(w: WorldView, doc_id: str | None, depth: int = 0) -> tuple[float, float] | None:
@@ -102,7 +102,7 @@ def unlink_map(store: GraphStore, map_doc_id: str, *, branch: str = "main", day:
     m = w.all.get(map_doc_id)
     if not m or m["@type"] != "Map":
         raise ValueError(f"{map_doc_id} is not a linked map")
-    store.upsert([b.end(m, day if day is not None else w.max_day())], branch, f"[vtt] unlink '{m['name']}'")
+    store.upsert([b.end(m, day if day is not None else w.today())], branch, f"[vtt] unlink '{m['name']}'")
 
 
 def footprints(w: WorldView) -> list[dict[str, Any]]:

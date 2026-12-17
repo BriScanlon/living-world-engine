@@ -14,7 +14,7 @@ from atlas.azgaar import AzgaarWorld
 from atlas.sample_world import write_demo_region
 from config import get_settings
 from graph import builders as b
-from graph.store import GraphStore
+from graph.store import MAIN, GraphStore
 from graph.world import WorldView
 
 from atlas.vector_tiles import LAYERS, build_tiles  # noqa: F401 - kept here for its callers
@@ -248,8 +248,8 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
     if not atlases:
         return {"atlas": None}
     a = max(atlases, key=lambda d: d.get("imported_at") or "")  # the most recently imported world
-    # "No day" means "now on this branch": the latest day it knows about, so ended facts drop out.
-    the_day = day if day is not None else full.max_day()
+    # "No day" means "now on this branch": canon's today (the party's day, graph.clock), a forecast's last day
+    the_day = day if day is not None else (full.today() if branch == MAIN else full.max_day())
     w = WorldView(docs, the_day)
     cw = WorldView(store.all_documents(compare), the_day) if compare and compare != branch else None
 
@@ -344,6 +344,7 @@ def atlas_state(store: GraphStore, branch: str = "main", day: int | None = None,
                   "parchment": _parchment_version(), "parchment_warm": _parchment_warm(a["uid"]),
                   "outer": _outer_ready(a["uid"]), "outer_detail": _outer_detail(a["uid"])},
         "branch": branch, "compare": None if pv else compare, "day": the_day, "max_day": full.max_day(),
+        "today": full.today() if branch == MAIN else full.max_day(),
         "view": "party" if pv else "dm",
         "party": _party_summary(w, pv) if view == "party" else None,
         "factions": sorted(({"id": fid, "name": f["name"], "color": f.get("color") or _colour(fid),
@@ -391,7 +392,7 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
     With ``view="party"`` only what the party knows; an unknown place returns ``{}``.
     """
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     d = w.get(doc_id)
     if not d:
         return {}

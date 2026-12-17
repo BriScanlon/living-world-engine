@@ -432,7 +432,7 @@ export default function Atlas({ branches, route }: {
   const [fortunesOn, setFortunesOn] = useState(false);  // colour towns and provinces by their fortunes (DM view)
   const [resourcesOn, setResourcesOn] = useState(false);  // colour provinces by what they're known for (DM view)
   const compareTo = branch !== "main" && compare ? "main" : null;
-  const today = state?.max_day ?? null;
+  const today = state ? state.today ?? state.max_day : null;
   const toToday = () => setDay(null);
   setConfirmWrite((what) => {
     if (day === null || today === null || day >= today) return true;
@@ -1207,8 +1207,23 @@ export default function Atlas({ branches, route }: {
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
                 {playing ? "❚❚" : "▶"}
               </Button>
-              <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? 0} onChange={(e) => setDay(+e.target.value)} className="w-full accent-amber-500" />
+              <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? today ?? 0} onChange={(e) => setDay(+e.target.value)} className="w-full accent-amber-500" />
             </div>
+            {branch === "main" && state && today !== null && (
+              day !== null && day !== today ? (
+                <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                  <button type="button" className="text-ember-300 underline-offset-2 hover:underline" onClick={toToday}>Back to today</button>
+                  <button type="button" className="text-ink-400 underline-offset-2 hover:text-ink-200 hover:underline"
+                    title="Move the world's today here: where the map opens and new things are dated"
+                    onClick={async () => {
+                      if (!window.confirm(`Make ${dayTxt(day)} (day ${day}) today? The map opens there and new things are dated from it.`)) return;
+                      await api.setToday(day); setDay(null); load();
+                    }}>Make this today</button>
+                </div>
+              ) : state.max_day > today ? (
+                <div className="mt-1 text-xs text-ink-500">Today; what's still to come runs to {dayText(calendar, state.max_day)}.</div>
+              ) : null
+            )}
           </Field>
           </div>
           <div className={cx(optsOpen ? "flex" : "hidden", "col-span-2 flex-wrap items-center gap-3 pb-1 text-sm text-ink-300 md:col-span-1 md:flex")}>

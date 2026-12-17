@@ -40,7 +40,7 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
     - ``party``: ``"visited"`` | ``"heard"`` | None, what the players know of it
     """
     docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).max_day()
+    day = day if day is not None else WorldView(docs).today()
     w = WorldView(docs, day)
     out: list[dict[str, Any]] = []
 
