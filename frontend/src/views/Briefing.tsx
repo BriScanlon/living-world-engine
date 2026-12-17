@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Day } from "../calendar";
 import { api, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api";
 import { navigate } from "../route";
 import {
@@ -251,7 +252,7 @@ function EventLine({ ev, depth = 0 }: { ev: EventBrief; depth?: number }) {
       <div className="relative py-2">
         {depth > 0 && <span className="absolute -left-4 top-4 h-px w-3 bg-ink-600" />}
         <div className="flex flex-wrap items-center gap-2">
-          <Badge>day {ev.day}</Badge>
+          <Badge><Day day={ev.day} short /></Badge>
           <span className="text-sm font-medium text-ink-100">{ev.title}</span>
           <Badge tone={visibilityTone(ev.visibility)}>{ev.visibility}</Badge>
           <OpenInVtt place={ev.place} day={ev.day} />
@@ -271,7 +272,7 @@ function Ripples({ data }: { data: BriefingT }) {
       {data.ripples.map((r) => (
         <Card key={r.id} className="border-ember-600/40">
           <div className="flex items-center gap-2">
-            <div className="text-xs font-medium uppercase tracking-wide text-ember-300">Party action · day {r.day}</div>
+            <div className="text-xs font-medium uppercase tracking-wide text-ember-300">Party action · <Day day={r.day} short /></div>
             <OpenInVtt place={r.place} day={r.day} />
           </div>
           <h3 className="mt-1 font-display text-lg text-ink-100">{r.title}</h3>
@@ -324,7 +325,7 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
       <div className="space-y-5">
         {byDay.map(([day, list]) => (
           <div key={day}>
-            <div className="mb-2 font-display text-sm text-ember-300">Day {day}</div>
+            <div className="mb-2 font-display text-sm text-ember-300"><Day day={day} capital /></div>
             <ul className="space-y-2">
               {list.map((e) => (
                 <li key={e.id} className={cx("flex gap-3 rounded-lg border px-3 py-2", picked.has(e.id) ? "border-ember-500/60 bg-ember-500/5" : "border-ink-800 bg-ink-950/40")}>
@@ -457,7 +458,7 @@ function Shifts({ data }: { data: BriefingT }) {
               </li>
             ))}
             {s.deaths.map((d) => (
-              <li key={d.id} className="text-rose-300">☠ {d.name} — day {d.day} ({d.event})</li>
+              <li key={d.id} className="text-rose-300">☠ {d.name} — <Day day={d.day} short /> ({d.event})</li>
             ))}
           </ul>
         )}
@@ -587,7 +588,7 @@ function Rumors({ data }: { data: BriefingT }) {
             <figure key={r.id} className="rounded-lg border border-ink-800 bg-ink-950/50 p-4">
               <blockquote className="font-display text-[15px] leading-relaxed text-ink-100">{r.dialogue}</blockquote>
               <figcaption className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-400">
-                <span>— {r.speaker ?? "someone"}, {r.location.name}, day {r.day}</span>
+                <span>— {r.speaker ?? "someone"}, {r.location.name}, <Day day={r.day} short /></span>
                 <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>
                 <span className="ml-auto flex items-center gap-2">
                   <OpenInVtt place={r.place} day={r.day} />

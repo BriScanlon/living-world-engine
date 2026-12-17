@@ -1,6 +1,7 @@
 // The codex: the world's people, factions, places and creatures/things as lists, without the map. Sort, filter, see
 // who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Day } from "../calendar";
 import { createPortal } from "react-dom";
 import { api, Branch, CodexKind, CodexRow, COMPANY_KINDS, NamedDoc, WROTE_EVENT } from "../api";
 import { CodexTab, navigate } from "../route";
@@ -173,7 +174,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
               Needs attention{flagged ? ` (${flagged})` : ""}
             </label>
           )}
-          <span className="ml-auto text-xs text-ink-400">{rows ? `${shown.length} of ${rows.length}` : ""}{day !== null ? ` · day ${day}` : ""}</span>
+          <span className="ml-auto text-xs text-ink-400">{rows ? `${shown.length} of ${rows.length}` : ""}{day !== null ? <> · <Day day={day} /></> : ""}</span>
         </div>
         <ErrorBox error={err} />
         {!rows && !err && <div className="mt-4 flex items-center gap-2 text-sm text-ink-400"><Spinner /> Reading the world…</div>}

@@ -32,6 +32,8 @@ prefixed `VTT_` there. Never commit `.env`.
 backend/
   main.py, config.py (pydantic Settings from env), api/routes.py (all REST routes, one file)
   graph/    schema.py (TerminusDB classes), store.py (GraphStore: branches, diff, merge, cherry-pick, campaigns),
+            calendar.py (the world's calendar: `Calendar/main` meta doc, `date_of`, `anchor`; same arithmetic in
+            frontend/src/calendar.tsx: `useCalendar`, `Day`, `dayText`),
             world.py (WorldView: temporal + epistemic views), builders.py (doc constructors: entity, event, knows,
             relationship, end), briefing.py (4-part diff), seed.py (Greywater demo)
   simulation/ engine.py (LangGraph graph + nodes), models.py (Pydantic I/O for every LLM call), prompts.py,
