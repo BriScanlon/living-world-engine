@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayText, useCalendar } from "../calendar";
 import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
-import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, modelsText, Spinner } from "../ui";
 
 const STEPS = [
   { id: "fork_canon", label: "Fork canon", desc: "Branch main → forecast/*" },
@@ -240,7 +240,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
           </Button>
           {health && (
             <span className="text-xs text-ink-400">
-              {health.mock_llm ? "Mock LLM — deterministic, no GPU needed" : `LLM: ${health.llm_model}`}
+              {health.mock_llm ? "Mock LLM — deterministic, no GPU needed" : `LLM: ${modelsText(health.llm_model, health.llm_models)}`}
             </span>
           )}
         </div>

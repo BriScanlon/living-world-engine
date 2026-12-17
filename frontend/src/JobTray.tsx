@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, friendly, Health, Me, TrayJob, WROTE_EVENT } from "./api";
-import { Button, cx, Spinner } from "./ui";
+import { Button, cx, modelsText, Spinner } from "./ui";
 import { navigate } from "./route";
 
 const SEEN_KEY = "lwe-jobs-seen";
@@ -190,7 +190,7 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
   const rows: [string, string][] = health ? [
     ["Engine", "running"],
     ["World database", health.terminusdb.ok ? `TerminusDB ${health.terminusdb.version ?? ""}` : `down: ${health.terminusdb.error ?? "not answering"}`],
-    ["AI model", health.mock_llm ? "mock (deterministic, no model)" : health.llm_model ?? "—"],
+    ["AI model", health.mock_llm ? "mock (deterministic, no model)" : modelsText(health.llm_model, health.llm_models)],
     ["Tabletop", health.vtt_public_url ?? "not linked"],
     ["Notes from documents", health.docling ? "on" : "off"],
     ["Notes from audio", health.whisper ? "on" : "off"],

@@ -49,7 +49,7 @@ s = get_settings()
 store = get_store()
 docs = store.all_documents("main")
 w = WorldView(docs, WorldView(docs).max_day())
-print(f"model={s.llm_model}  json_mode={s.llm_json_mode}  url={s.llm_base_url}  campaign={store.db}  day={w.day}",
+print(f"models={s.llm_models()}  json_mode={s.llm_json_mode}  url={s.llm_base_url}  campaign={store.db}  day={w.day}",
       flush=True)
 llm = get_llm()
 results: dict[str, dict] = {}
@@ -77,19 +77,20 @@ agents = [c for c in w.of_type("Character") if c.get("kind") == "npc" and c.get(
 agent = agents[0] if agents else None
 
 run("delta", lambda: llm.structured(prompts.SESSION_DELTA_SYSTEM,
-                                    prompts.session_delta_user(DEMO_SESSION_SUMMARY, w, w.day, w.day + 1), SessionDelta))
+                                    prompts.session_delta_user(DEMO_SESSION_SUMMARY, w, w.day, w.day + 1), SessionDelta,
+                                    kind="session"))
 intent = run("agent", lambda: llm.structured(prompts.AGENT_SYSTEM,
                                             prompts.agent_user(w.agent_context(agent["@id"]), w.day + 3, (w.day + 1, w.day + 3)),
-                                            AgentIntentLLM)) if agent else None
+                                            AgentIntentLLM, kind="agent")) if agent else None
 if "arbiter" in wanted and agent:
     sample = [{"agent_id": agent["@id"], "agent": agent["name"], **intent.model_dump()}] if intent else [
         {"agent_id": agent["@id"], "agent": agent["name"], "action": "investigate", "target_id": agent.get("location"),
          "reasoning": "Something is wrong here.", "resources_committed": 1}]
     run("arbiter", lambda: llm.structured(prompts.ARBITER_SYSTEM, prompts.arbiter_user(sample, w, w.day + 3),
-                                          ArbiterResult, temperature=0.4))
+                                          ArbiterResult, temperature=0.4, kind="arbiter"))
 events = [e for e in w.of_type("Event") if e.get("visibility") in ("public", "leaked")][:2]
 if events:
-    run("rumor", lambda: llm.structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, w), RumorBatch))
+    run("rumor", lambda: llm.structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, w), RumorBatch, kind="rumors"))
 if "extract" in wanted:
     from ingestion.extract import extract
     from ingestion.resolution import EntityResolver

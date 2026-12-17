@@ -89,10 +89,12 @@ class Ctx:
         return get_llm()
 
 
-def _parallel() -> int:
-    """LLM calls at once: LLM_CONCURRENCY for each server in the pool (helper machines' Ollama too, #142)."""
+def _parallel(kind: str | None = None) -> int:
+    """LLM calls of a kind at once: LLM_CONCURRENCY for each server in the pool that has its model (helper machines'
+    Ollama too, #142)."""
+    from config import get_settings
     from llm import pool
-    return pool.parallelism()
+    return pool.parallelism(get_settings().model_for(kind))
 
 
 def _ctx(config) -> Ctx:
@@ -164,7 +166,7 @@ def apply_session_delta(state: SimState, config) -> dict[str, Any]:
     else:
         delta = c.llm().structured(prompts.SESSION_DELTA_SYSTEM,
                                    prompts.session_delta_user(req.session_summary, world, req.start_day, req.end_day),
-                                   SessionDelta, temperature=0.1)
+                                   SessionDelta, temperature=0.1, kind="session")
 
     m = Mutator(world, state["session_label"], (state["seed"], "delta"))
     n = len(delta.party_actions)
@@ -335,14 +337,14 @@ def run_agent_turns(state: SimState, config) -> dict[str, Any]:
             raw = mock.agent_intent(aid, world, ctx, day=hi, since_day=since, seed=state["seed"], round_no=r,
                                     history=history)
         else:
-            raw = c.llm().structured(prompts.AGENT_SYSTEM, prompts.agent_user(ctx, hi, (lo, hi)), AgentIntentLLM)
+            raw = c.llm().structured(prompts.AGENT_SYSTEM, prompts.agent_user(ctx, hi, (lo, hi)), AgentIntentLLM, kind="agent")
         return _validate_intent(raw, aid, world, resources_of(aid))
 
     agents = [a for a in state.get("active_agents", []) if a["id"] in world.docs]
     if c.mock:
         results = [turn(a) for a in agents]
     else:
-        with ThreadPoolExecutor(max_workers=_parallel()) as pool:
+        with ThreadPoolExecutor(max_workers=_parallel("agent")) as pool:
             results = list(pool.map(turn, agents))
     intents = [{**i.model_dump(), "round": r, "agent_name": world.name(i.agent_id),
                 "target_name": world.name(i.target_id) if i.target_id else None} for i, _ in results]
@@ -442,9 +444,9 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
             users = [prompts.arbiter_user(g, world, hi) for g in groups]
 
         def resolve(user: str) -> list[WorldEventDraft]:
-            return c.llm().structured(prompts.ARBITER_SYSTEM, user, ArbiterResult, temperature=0.4).events
+            return c.llm().structured(prompts.ARBITER_SYSTEM, user, ArbiterResult, temperature=0.4, kind="arbiter").events
 
-        with ThreadPoolExecutor(max_workers=max(1, min(len(groups), _parallel()))) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, min(len(groups), _parallel("arbiter")))) as pool:
             result = ArbiterResult(events=[d for evs in pool.map(resolve, users) for d in evs])
 
     drafts = list(result.events)
@@ -625,7 +627,7 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
     elif c.mock:
         batch = mock.rumors(events, world, seed=state["seed"], round_no=r)
     else:
-        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world, near), RumorBatch)
+        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world, near), RumorBatch, kind="rumors")
 
     m = Mutator(world, state["session_label"], (state["seed"], "rumor", r))
     out = []

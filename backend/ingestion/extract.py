@@ -120,7 +120,7 @@ def llm_extract(chunk: str, known: list, catalogue: list[dict[str, str]] | None 
         payload["CATALOGUE"] = catalogue
     user = json.dumps(payload)
     system = SYSTEM + (SHEET if note and note.get("kind") == "character sheet" else "")
-    return get_llm().structured(system, user, ExtractionResult, temperature=0.1)
+    return get_llm().structured(system, user, ExtractionResult, temperature=0.1, kind="extract")
 
 
 # headings (or "Label:" lines) whose lists are a character's rules, not the world: names under them aren't entities

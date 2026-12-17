@@ -147,3 +147,42 @@ def test_the_pool_knows_ollama_tags_and_stays_out_of_mock_mode(monkeypatch):
     get_settings.cache_clear()
     assert [e.name for e in pool.endpoints()] == ["server"]
     get_settings.cache_clear()
+
+
+def test_each_kind_of_call_can_have_its_own_model(make_client, monkeypatch):
+    """LLM_MODEL_<KIND> picks the model for that kind of call (and the pool looks for servers with it); blank = LLM_MODEL."""
+    from config import LLM_KINDS, get_settings
+    from llm import pool
+    pool.reset()
+    asked = []
+    monkeypatch.setattr(pool, "helper_endpoints", lambda model: asked.append(model) or [])
+    c, fake = make_client([_resp('{"answer": "a"}'), _resp('{"answer": "b"}'), _resp('{"answer": "c"}')],
+                          MOCK_LLM="false", LLM_MODEL="big:27b", LLM_MODEL_RUMORS="small:8b", LLM_MODEL_AGENT="")
+    c.structured("s", "u", Reply, kind="rumors")
+    c.structured("s", "u", Reply, kind="agent")
+    c.structured("s", "u", Reply)
+    assert [x["model"] for x in fake.calls] == ["small:8b", "big:27b", "big:27b"]
+    assert asked == ["small:8b", "big:27b", "big:27b"]
+    s = get_settings()
+    assert set(s.llm_models()) == set(LLM_KINDS) and s.llm_models()["rumors"] == "small:8b"
+    with pytest.raises(ValueError):
+        c.structured("s", "u", Reply, kind="gossip")
+    pool.reset()
+
+
+def test_the_engine_tags_each_call_with_its_kind():
+    """Every structured call in the engine, ingestion and wizard names its kind, so its model setting applies."""
+    import re
+    from pathlib import Path
+    from config import LLM_KINDS
+    root = Path(__file__).resolve().parents[1]
+    seen = set()
+    for f in ("simulation/engine.py", "ingestion/extract.py", "wizard/builder.py"):
+        text = (root / f).read_text(encoding="utf-8")
+        calls = re.findall(r"\.structured\((.*?)\)(?:\.events)?\n", text, re.S)
+        assert calls, f
+        for call in calls:
+            kind = re.search(r'kind="(\w+)"', call)
+            assert kind, f"{f}: a structured call without kind: {call[:80]}"
+            seen.add(kind.group(1))
+    assert seen == set(LLM_KINDS)

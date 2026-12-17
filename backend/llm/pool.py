@@ -1,7 +1,7 @@
 """The Ollama pool (#142): the LLM servers a call may go to.
 
 ``LLM_BASE_URL`` (the server's own model) plus the Ollama of every helper machine that is on, online, reports the
-configured ``LLM_MODEL`` and answers the engine (checked at most every ``HEALTH_S``). Each attempt of a call takes the
+call's model (``LLM_MODEL`` or its kind's ``LLM_MODEL_<KIND>``) and answers the engine (checked at most every ``HEALTH_S``). Each attempt of a call takes the
 least busy of them (``LLM_CONCURRENCY`` calls at most on each; on a tie, ``LLM_BASE_URL`` first) and gives it back
 after; one that fails is left alone for ``COOLDOWN_S``. ``LLM_BASE_URL`` is used even when it failed if there's
 nothing else, so a lone server behaves as before. ``LLM_POOL=false`` turns the pool off.
@@ -88,9 +88,10 @@ def endpoints(model: str | None = None) -> list[Endpoint]:
     return [base] + [e for e in extra if e.url != base.url]
 
 
-def parallelism() -> int:
-    """How many calls the engine may run at once: LLM_CONCURRENCY per server."""
-    return max(1, get_settings().llm_concurrency) * len(endpoints())
+def parallelism(model: str | None = None) -> int:
+    """How many calls of ``model`` (default LLM_MODEL) the engine may run at once: LLM_CONCURRENCY per server
+    that has it."""
+    return max(1, get_settings().llm_concurrency) * len(endpoints(model))
 
 
 @contextmanager
