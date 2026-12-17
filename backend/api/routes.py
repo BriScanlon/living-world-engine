@@ -787,6 +787,45 @@ def world_goal(body: GoalBody) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
 
+class CountdownBody(BaseModel):
+    countdown: str | None = None  # change this one; none: a new countdown
+    name: str = ""
+    due_day: int | None = None
+    description: str | None = None
+    actors: list[str] = Field(default_factory=list)
+    location: str | None = None
+    visibility: str = "public"
+    known_by: list[str] = Field(default_factory=list)
+    settle: str | None = Field(default=None, pattern="^(happened|failed|called_off)$")  # settle ``countdown`` so
+    outcome: str | None = None
+    branch: str = MAIN
+    day: int | None = None
+
+
+@router.get("/world/countdowns")
+def world_countdowns(branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
+    """Things set for a coming day, open on ``day`` (today), soonest first, and the last ones settled."""
+    from graph.countdowns import listing
+    return listing(_store(), branch, day)
+
+
+@router.post("/world/countdowns")
+def world_countdown(body: CountdownBody) -> dict[str, Any]:
+    """A new countdown, a change to one, or one settled (happened, failed, called off)."""
+    from graph.countdowns import set_countdown, settle
+    try:
+        if body.settle:
+            if not body.countdown:
+                raise ValueError("Which countdown is settled?")
+            return settle(_store(), body.countdown, body.settle, body.outcome, body.branch, body.day)
+        if body.due_day is None:
+            raise ValueError("A countdown needs its day")
+        return set_countdown(_store(), body.name, body.due_day, body.description, body.actors, body.location,
+                             body.visibility, body.known_by, body.branch, body.day, countdown=body.countdown)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 class MarchBody(BaseModel):
     id: str               # a company or a person
     to: str               # a Location

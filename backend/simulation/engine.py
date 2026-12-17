@@ -278,6 +278,16 @@ def select_active_agents(state: SimState, config) -> dict[str, Any]:
         if entry["reason"] == "radius":
             entry["reason"] = "radius+goal"
         entry["goal_ticks"][g["@id"]] = ticks
+    from graph.countdowns import waking  # those taking part in something due soon get ready for it
+    for aid, cds in waking(world, lo, hi).items():
+        a = world.get(aid)
+        if not a or a["@id"] not in {x["@id"] for x in world.agents()}:
+            continue
+        entry = chosen.setdefault(aid, {"id": aid, "name": a["name"], "reason": "countdown", "distance": None,
+                                        "path": [], "goal_ticks": {}})
+        entry["countdowns"] = cds
+        if entry["reason"] != "countdown" and "countdown" not in entry["reason"]:
+            entry["reason"] += "+countdown"
     agents = sorted(chosen.values(), key=lambda a: (a["distance"] is None, a["distance"] or 0, a["name"]))
     for a in agents:
         a["round"] = r
@@ -514,6 +524,20 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
             reports.append({**frep, "round": r, "day": fin.day, "summary": fin.summary, "event_type": fin.event_type,
                             "visibility": "public", "caused_by": rep["event"], "actors": fin.actor_ids,
                             "targets": fin.target_ids})
+
+    # Countdowns whose day came this round: the day is recorded, and it is the DM's to say how it went
+    from graph.countdowns import due_in
+    for cd in due_in(world, lo, hi):
+        actors = [a for a in cd.get("actors", []) if m.exists(a)]
+        d = WorldEventDraft(title=cd["name"], summary=cd.get("description") or f"The day of {cd['name']} has come.",
+                            event_type="world", day=cd["due_day"], actor_ids=actors, location_id=cd.get("location"),
+                            visibility=cd.get("visibility") or "public",
+                            witnesses=[a for a in actors if a.startswith(AGENTISH)])
+        crep = m.apply_event(d, 3000 + len(reports), caused_by_ok=known_events)
+        m.put({**(m.cur(cd["@id"]) or cd), "status": "due", "source_event": crep["event"]})
+        reports.append({**crep, "round": r, "day": d.day, "summary": d.summary, "event_type": d.event_type,
+                        "visibility": d.visibility, "caused_by": None, "actors": d.actor_ids, "targets": [],
+                        "countdown": cd["@id"]})
 
     def clash(d: WorldEventDraft) -> dict[str, Any]:
         crep = m.apply_event(d, 2000 + len(reports), caused_by_ok=known_events)

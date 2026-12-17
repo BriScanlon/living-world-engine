@@ -155,7 +155,7 @@ export default function App() {
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">
         {route.page === "play" && (
-          <Play branches={branches} health={health} forecast={route.forecast} onChanged={refresh} />
+          <Play branches={branches} health={health} forecast={route.forecast} onChanged={refresh} writable={canWrite} />
         )}
         {route.page === "world" && (
           <Suspense fallback={<div className="text-sm text-ink-400">Loading the atlas…</div>}>

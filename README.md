@@ -599,6 +599,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   people and edits are dated from it, and the time slider still runs on to what's still to come. Slide to another day
   and **Make this today** moves it (or set it in the Calendar dialog); **Back to today** returns
   (`PUT /api/world/today`).
+* **Coming up** — countdowns on the Play page: something set for a coming day (a ritual at the solstice, a wedding,
+  a fleet's sailing), shown as "in 6 days" with its date. Those *taking part* know of it, and so do others you name;
+  agents see what they know is coming, with the days left, and the forecast wakes those taking part when the day is
+  within two weeks. A forecast that reaches the day records it as an event there (seen by everyone nearby, or secret),
+  and the countdown is *due*: you say how it went (*It happened*, *It failed*, *Called off*, with what came of it),
+  which ends it (`GET`/`POST /api/world/countdowns`).
 * **Whereabouts** — people, creatures and things keep a dated history of where they were. Moving someone (the edit
   sheet, dragging them onto a marker, a place ending) on a day keeps where they were before as a stay ending that day;
   move them on an earlier day and only that stay changes. On the time slider everything that depends on where they are
@@ -1065,6 +1071,8 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
+| GET | `/api/world/countdowns` | things set for a coming day, open on today (`coming`, with `in_days`) and the last settled (`past`) |
+| POST | `/api/world/countdowns` | a new countdown `{name, due_day, description, actors, location, visibility, known_by}`, a change (`countdown`), or `{countdown, settle: happened\|failed\|called_off, outcome}` |
 | PUT | `/api/world/today` | `{day}`: today on canon, the party's day (writes and the atlas start there) |
 | GET | `/api/world/calendar` | the world's calendar (null: plain day numbers), a preset, canon's last day and its date |
 | PUT | `/api/world/calendar` | save it: `calendar` (months, festivals, era), `today` (`day` is `date` of `month` or `festival`, in `year`) |

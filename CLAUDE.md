@@ -32,7 +32,10 @@ prefixed `VTT_` there. Never commit `.env`.
 backend/
   main.py, config.py (pydantic Settings from env), api/routes.py (all REST routes, one file)
   graph/    schema.py (TerminusDB classes), store.py (GraphStore: branches, diff, merge, cherry-pick, campaigns),
-            clock.py (today: the party's day, `WorldClock/main`), calendar.py (the world's calendar: `Calendar/main` meta doc, `date_of`, `anchor`; same arithmetic in
+            clock.py (today: the party's day, `WorldClock/main`), countdowns.py (`Countdown` nodes: due_day, actors,
+            status coming|due|happened|failed|called_off; `known_ids` adds those its actors' side take part in,
+            `agent_context` `coming_up`; `select_active_agents` wakes actors `SOON_DAYS` ahead, `world_arbiter` writes
+            the day's event and sets `due`; the DM `settle`s it; frontend `views/ComingUp.tsx` on Play), calendar.py (the world's calendar: `Calendar/main` meta doc, `date_of`, `anchor`; same arithmetic in
             frontend/src/calendar.tsx: `useCalendar`, `Day`, `dayText`),
             world.py (WorldView: temporal + epistemic views), builders.py (doc constructors: entity, event, knows,
             relationship, end), briefing.py (4-part diff), seed.py (Greywater demo)
