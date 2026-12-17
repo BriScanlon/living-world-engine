@@ -586,6 +586,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   attention* for people and factions nobody knows of (forecasts can't use them) or that nothing drives; click a row to
   open it on the map. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
   (`GET /api/world/codex?kind=people|factions|places|things&branch=&day=`).
+* **Calendar** — the world menu's **📅 Calendar…** names the engine's days. Start from a year of 365 days (twelve
+  months of 30 and five festival days: the Midwinter Solstice opens the year, then the equinoxes, Midsummer and Harvest
+  Home) and make it yours: rename months (with an optional folk name), change their length, add, move or remove
+  festival days, and say which date a day is (*Day 10 is 19 Weeping Fog, 1493 AR*; leave the year empty if your world
+  doesn't count them). The time slider, the map's caption, event pop-ups, the Codex and the briefing then show dates
+  ("Party action · 20 Weeping Fog"), with the day number on hover. One `[dm] Calendar` save on canon, stored with the
+  world; *Remove calendar* goes back to plain day numbers (`GET`/`PUT`/`DELETE /api/world/calendar`).
 * **Whereabouts** — people, creatures and things keep a dated history of where they were. Moving someone (the edit
   sheet, dragging them onto a marker, a place ending) on a day keeps where they were before as a stay ending that day;
   move them on an earlier day and only that stay changes. On the time slider everything that depends on where they are
@@ -1052,6 +1059,9 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
+| GET | `/api/world/calendar` | the world's calendar (null: plain day numbers), a preset, canon's last day and its date |
+| PUT | `/api/world/calendar` | save it: `calendar` (months, festivals, era), `today` (`day` is `date` of `month` or `festival`, in `year`) |
+| DELETE | `/api/world/calendar` | back to plain day numbers |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
 | GET | `/api/world/shops?place=` | a settlement's shops, generated: counts by kind, the first few with keeper and stock |
 | POST | `/api/world/shops` | make one shop of the sheet real (`{place, kind, index}`): the shop, keeper, staff, stock |

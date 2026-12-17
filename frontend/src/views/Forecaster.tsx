@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dayText, useCalendar } from "../calendar";
 import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
@@ -18,6 +19,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
   onChanged: () => void;
 }) {
   const [session, setSession] = useState(14);
+  const calendar = useCalendar();
   const [startDay, setStartDay] = useState(10);
   const [endDay, setEndDay] = useState(11);
   const [forecastDays, setForecastDays] = useState(7);
@@ -179,7 +181,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
         </div>
         <p className="mt-2 text-xs text-ink-400">
           In-world campaign days. Party actions are dated within {startDay}–{endDay}; the world is then simulated off-screen
-          through day {endDay + forecastDays}.
+          through day {endDay + forecastDays}{calendar ? <> ({dayText(calendar, endDay + forecastDays)})</> : null}.
         </p>
 
         <div className="mt-4">

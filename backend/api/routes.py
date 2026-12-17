@@ -320,6 +320,58 @@ def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[
                   key=lambda d: d["name"].lower())
 
 
+class CalendarToday(BaseModel):
+    day: int  # this engine day...
+    month: int | None = None  # ...is ``date`` of this month (index)
+    festival: str | None = None  # ...or of this festival
+    date: int = 1
+    year: int | None = None
+
+
+class CalendarBody(BaseModel):
+    calendar: dict[str, Any]
+    today: CalendarToday | None = None  # where the calendar stands: moves ``year_start_day`` and ``year``
+
+
+def _calendar_out(cal) -> dict[str, Any]:
+    from graph import calendar as calmod
+    docs = _store().all_documents(MAIN)
+    today = WorldView(docs).max_day()
+    return {"calendar": cal.model_dump() if cal else None, "preset": calmod.PRESET.model_dump(),
+            "length": cal.length() if cal else None, "today": today,
+            "date": calmod.date_of(cal, today) if cal else None}
+
+
+@router.get("/world/calendar")
+def world_calendar() -> dict[str, Any]:
+    """The world's calendar (None: plain day numbers), a preset to start one from, and canon's last day as a date."""
+    from graph import calendar as calmod
+    return _calendar_out(calmod.load(_store()))
+
+
+@router.put("/world/calendar")
+def set_world_calendar(body: CalendarBody) -> dict[str, Any]:
+    """Save the world's calendar; with ``today``, set which date an engine day is (one ``[dm] Calendar`` commit)."""
+    from graph import calendar as calmod
+    try:
+        cal = calmod.Calendar.model_validate(body.calendar)
+        if body.today:
+            t = body.today
+            cal = calmod.anchor(cal, t.day, month=t.month, festival=t.festival, date=t.date, year=t.year)
+    except ValueError as e:  # pydantic's ValidationError is one
+        raise _err(e)
+    day = body.today.day if body.today else WorldView(_store().all_documents(MAIN)).max_day()
+    calmod.save(_store(), cal, f"[dm] Calendar: day {day} is {calmod.date_of(cal, day)['text']}")
+    return _calendar_out(cal)
+
+
+@router.delete("/world/calendar")
+def remove_world_calendar() -> dict[str, Any]:
+    from graph import calendar as calmod
+    calmod.remove(_store())
+    return _calendar_out(None)
+
+
 @router.get("/world/codex")
 def world_codex(kind: str = "people", branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
     """Everything of a kind (people, factions, places, things) as rows for the codex: where, whose, what drives them,

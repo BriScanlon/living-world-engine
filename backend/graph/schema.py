@@ -33,7 +33,7 @@ AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
 # where someone or something was, between two days (graph.presence); not an agent-to-agent tie, so not in EDGE_TYPES
 HISTORY_TYPES = ["PresenceEdge", "JourneyEdge"]
-META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry"]
+META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry", "Calendar"]
 
 DESIRE_KINDS = ["WANTS", "NEEDS", "FEARS"]
 CONTROL_KINDS = ["CONTROLS", "OWNS"]
@@ -349,6 +349,15 @@ SCHEMA: list[dict[str, Any]] = [
         "overrides": _opt("xsd:string"),  # an SRD id this entry replaces, e.g. srd:goblin
         "derived_from": _opt("xsd:string"),  # the SRD entry it was started from (keeps SRD attribution)
         "updated_at": _opt("xsd:string"),
+    },
+    {
+        "@type": "Class",
+        "@id": "Calendar",
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "The world's calendar (graph.calendar): months, festival days, which engine day a "
+                                       "year starts on, the year and era. One doc, Calendar/main, on main."},
+        "uid": "xsd:string",
+        "data": "xsd:string",  # JSON: graph.calendar.Calendar
     },
     {
         "@type": "Class",

@@ -645,6 +645,20 @@ export function friendly(raw: string, status = 0): string {
   return t;
 }
 
+/** A world's calendar (backend graph/calendar.py): months and festival days in order, which engine day a year
+ * starts on, the year and era. */
+export type CalendarMonth = { name: string; days: number; folk?: string | null };
+/** ``after``: the month index it follows; -1 = the year's first day(s). */
+export type CalendarFestival = { name: string; after: number; days: number };
+export type Calendar = {
+  months: CalendarMonth[]; festivals: CalendarFestival[]; year_start_day: number; year: number | null; era: string | null;
+};
+export type CalendarToday = { day: number; month?: number | null; festival?: string | null; date: number; year: number | null };
+export type CalendarDate = { day: number; year: number | null; month: number | null; festival: string | null; date: number; text: string };
+export type CalendarState = {
+  calendar: Calendar | null; preset: Calendar; length: number | null; today: number; date: CalendarDate | null;
+};
+
 /** A write went through: the job tray looks again (a painting or plan may have started). */
 export const WROTE_EVENT = "lwe:wrote";
 
@@ -777,6 +791,12 @@ export const api = {
   endDoc: (body: { id: string; how: string; note?: string | null; record?: boolean; branch: string; day: number | null }) =>
     req<{ ended: string[]; edges: number; moved: number; event: string | null; day: number; commit: string | null }>(
       "/world/end", json(body)),
+  /** The world's calendar (null: plain day numbers), a preset to start from, canon's last day and its date. */
+  calendar: () => req<CalendarState>("/world/calendar"),
+  /** Save the calendar; ``today`` says which date an engine day is. */
+  setCalendar: (calendar: Calendar, today: CalendarToday | null) =>
+    req<CalendarState>("/world/calendar", { ...json({ calendar, today }), method: "PUT" }),
+  removeCalendar: () => req<CalendarState>("/world/calendar", { method: "DELETE" }),
   codex: (kind: CodexKind, branch: string, day: number | null = null) =>
     req<{ day: number; rows: CodexRow[] }>(`/world/codex?kind=${kind}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   undoEdit: (commit: string, branch: string) => req<{ undone: string }>("/world/undo-edit", json({ commit, branch })),

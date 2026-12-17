@@ -9,6 +9,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
 import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
+import { calendarNow, cap, dayText, useCalendar, useDayText } from "../calendar";
 import MotivesEditor from "./Motives";
 import { askNewFaction, newFaction } from "./NewFaction";
 import EndIt, { Ended } from "./EndIt";
@@ -352,6 +353,8 @@ export default function Atlas({ branches, route }: {
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
+  const calendar = useCalendar();
+  const dayTxt = useDayText();
   const loadedSlug = useRef<string | null>(null);
   const [outerAdded, setOuterAdded] = useState(0);
   const openRef = useRef<(id: string) => void>(() => undefined);
@@ -876,7 +879,7 @@ export default function Atlas({ branches, route }: {
       if (layer === "events") {
         new maplibregl.Popup({ closeButton: false, maxWidth: "280px" })
           .setLngLat(e.lngLat)
-          .setHTML(`<div style="color:#14171c"><b>Day ${f.properties?.day}: ${escape(f.properties?.title)}</b><br/>${escape(f.properties?.summary ?? "")}</div>`)
+          .setHTML(`<div style="color:#14171c"><b>${escape(cap(dayText(calendarNow(), f.properties?.day)))}: ${escape(f.properties?.title)}</b><br/>${escape(f.properties?.summary ?? "")}</div>`)
           .addTo(map);
       }
     };
@@ -1199,7 +1202,7 @@ export default function Atlas({ branches, route }: {
             ⚙ Options {optsOpen ? "▴" : "▾"}
           </Button>
           <div className="col-span-2 md:col-span-1">
-          <Field label={`In-world day: ${day ?? "…"}${state ? ` of ${state.max_day}` : ""}`}>
+          <Field label={day === null || !calendar ? `In-world day: ${day ?? "…"}${state ? ` of ${state.max_day}` : ""}` : `${dayTxt(day)} (day ${day}${state ? ` of ${state.max_day}` : ""})`}>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
                 {playing ? "❚❚" : "▶"}
@@ -1319,7 +1322,7 @@ export default function Atlas({ branches, route }: {
           {state?.atlas && (
             <div className={cx(view === "dm" ? "hidden sm:block" : "", "pointer-events-none absolute left-2 top-2 max-w-[65%] rounded-lg bg-ink-950/80 px-2.5 py-1.5 text-[11px] text-ink-200 sm:left-3 sm:top-3 sm:px-3 sm:py-2 sm:text-xs")}>
               <div className="font-display text-sm text-ink-100">{state.atlas.name}</div>
-              <div>Day {state.day} · {state.branch === "main" ? "canon" : `forecast ${state.branch.replace(/^forecast\//, "")}`}{compareTo && view === "dm" ? ", compared with canon" : ""}</div>
+              <div>{cap(dayTxt(state.day))} · {state.branch === "main" ? "canon" : `forecast ${state.branch.replace(/^forecast\//, "")}`}{compareTo && view === "dm" ? ", compared with canon" : ""}</div>
               {state.view === "party" && (
                 <div className="mt-1 border-t border-ink-700 pt-1 text-ember-300">
                   {state.party?.name

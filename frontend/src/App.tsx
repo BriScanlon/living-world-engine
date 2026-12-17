@@ -11,6 +11,7 @@ import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
 import Play from "./views/Play";
+import CalendarDialog from "./views/CalendarDialog";
 
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
@@ -33,6 +34,7 @@ export default function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [dating, setDating] = useState(false);
   const [copying, setCopying] = useState(false);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
 
@@ -121,7 +123,7 @@ export default function App() {
             )}
             {campaigns.length > 0 && health && (
               <CampaignMenu campaigns={campaigns} health={health} me={me} active={active} copying={copying}
-                onSwitch={switchCampaign} onCopy={copyActive} onShare={() => setSharing(true)} />
+                onSwitch={switchCampaign} onCopy={copyActive} onShare={() => setSharing(true)} onCalendar={() => setDating(true)} />
             )}
             {health?.vtt_public_url && (
               <a href={`${health.vtt_public_url.replace(/\/$/, "")}/dm`} target="_blank" rel="noreferrer"
@@ -149,6 +151,7 @@ export default function App() {
       )}
       {capturing && <QuickCapture onClose={() => setCapturing(false)} onChanged={refresh} />}
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
+      {dating && <CalendarDialog onClose={() => setDating(false)} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">
         {route.page === "play" && (
@@ -185,9 +188,9 @@ export default function App() {
 
 /** The world you have open, and what you can do with worlds: switch, start a new one, copy, share, see canon's
  * history. */
-function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy, onShare }: {
+function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy, onShare, onCalendar }: {
   campaigns: Campaign[]; health: Health; me: Me | null; active: Campaign | null; copying: boolean;
-  onSwitch: (id: string) => void; onCopy: () => void; onShare: () => void;
+  onSwitch: (id: string) => void; onCopy: () => void; onShare: () => void; onCalendar: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -233,6 +236,9 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
             <button type="button" role="menuitem" className={item} onClick={pick(onShare)}>
               👥 Share with co-DMs{active.shared.length ? ` (${active.shared.length})` : ""}…
             </button>
+          )}
+          {active?.writable && (
+            <button type="button" role="menuitem" className={item} onClick={pick(onCalendar)}>📅 Calendar…</button>
           )}
           <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "history" }))}>
             Canon history and undo
