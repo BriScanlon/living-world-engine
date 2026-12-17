@@ -22,7 +22,9 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
   const calendar = useCalendar();
   const [startDay, setStartDay] = useState(10);
   const [endDay, setEndDay] = useState(11);
-  const [forecastDays, setForecastDays] = useState(7);
+  // typed as text so a cleared box isn't 0 (the engine needs 1 to 90 days); the forecast uses the clamped number
+  const [daysText, setDaysText] = useState("7");
+  const forecastDays = Math.min(90, Math.max(1, parseInt(daysText, 10) || 1));
   const [summary, setSummary] = useState("");
   const [demo, setDemo] = useState("");
   const [events, setEvents] = useState<ProgressEvent[]>([]);
@@ -176,7 +178,8 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
             <input type="number" className={inputCls} value={endDay} min={startDay} onChange={(e) => setEndDay(+e.target.value)} />
           </Field>
           <Field label="Days until next">
-            <input type="number" className={inputCls} value={forecastDays} min={1} max={90} onChange={(e) => setForecastDays(+e.target.value)} />
+            <input type="number" className={inputCls} value={daysText} min={1} max={90} onChange={(e) => setDaysText(e.target.value)}
+              onBlur={() => setDaysText(String(forecastDays))} />
           </Field>
         </div>
         <p className="mt-2 text-xs text-ink-400">
