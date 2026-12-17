@@ -347,12 +347,14 @@ def write_world_prose(store: GraphStore, answers: dict[str, Any], world_name: st
         resolve = lambda system, user: mock.wizard_prose(user)  # noqa: E731
     else:
         from llm.client import get_llm
-        resolve = lambda system, user: get_llm().structured(system, user, prose.ProseBatch, temperature=0.8)  # noqa: E731
+        resolve = lambda system, user: get_llm().structured(system, user, prose.ProseBatch,  # noqa: E731
+                                                            temperature=0.8, kind="prose")
         emit("prose", "start", "Writing descriptions")
     try:
         from llm import pool as llm_pool
         changed, stats = prose.write_prose(
-            store.all_documents("main"), answers, world_name, resolve=resolve, concurrency=llm_pool.parallelism(),
+            store.all_documents("main"), answers, world_name, resolve=resolve,
+            concurrency=llm_pool.parallelism(s.model_for("prose")),
             progress=None if s.mock_llm else lambda n, of: emit("prose", "progress", f"Writing descriptions ({n}/{of})"))
     except Exception as e:  # noqa: BLE001
         log.warning("Prose pass failed; the world keeps its template descriptions", exc_info=True)
@@ -360,7 +362,7 @@ def write_world_prose(store: GraphStore, answers: dict[str, Any], world_name: st
             emit("prose", "done", f"Descriptions: kept the templates ({type(e).__name__})")
         return {"written": 0, "error": f"{type(e).__name__}: {e}"}
     if changed:
-        message = (f"Prose: {stats['written']} descriptions written by {s.llm_model}"
+        message = (f"Prose: {stats['written']} descriptions written by {s.model_for('prose')}"
                    + (f" ({stats['failed_batches']} of {stats['batches']} batches kept their templates)"
                       if stats["failed_batches"] else ""))
         store.upsert(changed, "main", f"[setup] prose: {message[len('Prose: '):]}")

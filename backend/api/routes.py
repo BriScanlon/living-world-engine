@@ -61,7 +61,8 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "terminusdb": tdb, "mock_llm": s.mock_llm, "campaign": _store().db,
             "default_campaign": s.terminusdb_db, "vtt_public_url": s.vtt_public_url or None,
             "fmg_public_url": s.fmg_public_url or None,
-            "llm_model": None if s.mock_llm else s.llm_model, "database": s.terminusdb_db,
+            "llm_model": None if s.mock_llm else s.llm_model,
+            "llm_models": None if s.mock_llm else s.llm_models(), "database": s.terminusdb_db,
             "docling": documents.docling_available(), "whisper": audio.whisper_available()}
 
 
@@ -2123,7 +2124,9 @@ def list_machines() -> dict[str, Any]:
         m["capabilities"] = copy.deepcopy(m["capabilities"])  # it's the stored report: the pools read it too
         o = m["capabilities"].get("ollama")
         if isinstance(o, dict) and o.get("url"):
+            wanted = sorted(set(s.llm_models().values()))
             o["serves"] = pool.serves(o.get("models") or [], s.llm_model)
+            o["serves_models"] = [x for x in wanted if pool.serves(o.get("models") or [], x)]  # takes those calls
             o["reachable"] = m["online"] and pool.healthy(o["url"])
             # the server's own (LLM_BASE_URL) is always used: switching it off here only stops counting it twice
             o["is_server"] = o["url"].rstrip("/") == s.llm_base_url.rstrip("/")
@@ -2141,7 +2144,7 @@ def list_machines() -> dict[str, Any]:
             bm["shared"] = bm["reachable"] and bool(bm.get("ok")) and bm.get("farm", True) and m["enabled"]                 and m["uses"]["battlemap"] and s.battlemap_farm and bool(s.vtt_url)
     return {"machines": machines, "engine_url": s.agent_public_url or None,
             "versions": {"block": blockgen.BLOCK_VERSION, "frame": blocks.FRAME_VERSION, "code": _helper_package()[0]},
-            "llm": {"model": s.llm_model, "mock": s.mock_llm, "pool": s.llm_pool, "servers": pool.status()}}
+            "llm": {"model": s.llm_model, "models": s.llm_models(), "mock": s.mock_llm, "pool": s.llm_pool, "servers": pool.status()}}
 
 
 @router.post("/machines/join-codes")

@@ -1,5 +1,14 @@
 import { ReactNode } from "react";
 
+/** The models the engine calls: one name, or each model with the kinds of call it takes ("a (agent, rumors) · b (...)"). */
+export function modelsText(model: string | null, models?: Record<string, string> | null): string {
+  if (!models) return model ?? "—";
+  const by = new Map<string, string[]>();
+  for (const [kind, m] of Object.entries(models)) by.set(m, [...(by.get(m) ?? []), kind]);
+  if (by.size <= 1) return model ?? [...by.keys()][0] ?? "—";
+  return [...by.entries()].map(([m, kinds]) => `${m} (${kinds.join(", ")})`).join(" · ");
+}
+
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }

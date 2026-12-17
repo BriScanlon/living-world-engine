@@ -7,6 +7,9 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+LLM_KINDS = ("session", "agent", "arbiter", "rumors", "extract", "prose")  # kinds of LLM call
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
 
@@ -43,6 +46,25 @@ class Settings(BaseSettings):
     llm_context_tokens: int = 0
     # Sent as reasoning_effort when set: none | low | medium | high ("none" turns a reasoning model's thinking off).
     llm_reasoning_effort: Literal["", "none", "minimal", "low", "medium", "high"] = ""
+    # A model for each kind of call (blank = LLM_MODEL): LLM_MODEL_SESSION (the session notes), _AGENT (each NPC's
+    # and faction's intent), _ARBITER (what happens), _RUMORS, _EXTRACT (lore from notes), _PROSE (the wizard's).
+    # Calls go to whichever servers have the model (LLM_BASE_URL's Ollama and/or helpers'), else LLM_MODEL (llm.pool).
+    llm_model_session: str = ""
+    llm_model_agent: str = ""
+    llm_model_arbiter: str = ""
+    llm_model_rumors: str = ""
+    llm_model_extract: str = ""
+    llm_model_prose: str = ""
+
+    def model_for(self, kind: str | None = None) -> str:
+        """The model for a kind of call (``LLM_KINDS``): its own setting, else LLM_MODEL."""
+        if kind is not None and kind not in LLM_KINDS:
+            raise ValueError(f"Unknown kind of LLM call {kind!r}")
+        return (getattr(self, f"llm_model_{kind}") if kind else "") or self.llm_model
+
+    def llm_models(self) -> dict[str, str]:
+        """Each kind of call and its model."""
+        return {k: self.model_for(k) for k in LLM_KINDS}
 
     # Simulation
     round_length_days: int = 3

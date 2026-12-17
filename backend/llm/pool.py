@@ -1,9 +1,11 @@
 """The Ollama pool (#142): the LLM servers a call may go to.
 
 ``LLM_BASE_URL`` (the server's own model) plus the Ollama of every helper machine that is on, online, reports the
-configured ``LLM_MODEL`` and answers the engine (checked at most every ``HEALTH_S``). Each attempt of a call takes the
+call's model (``LLM_MODEL`` or its kind's ``LLM_MODEL_<KIND>``) and answers the engine (checked at most every ``HEALTH_S``). Each attempt of a call takes the
 least busy of them (``LLM_CONCURRENCY`` calls at most on each; on a tie, ``LLM_BASE_URL`` first) and gives it back
-after; one that fails is left alone for ``COOLDOWN_S``. ``LLM_BASE_URL`` is used even when it failed if there's
+after; one that fails is left alone for ``COOLDOWN_S``. ``LLM_BASE_URL`` takes a kind's own model
+(``LLM_MODEL_<KIND>``) only if its Ollama lists it (or it isn't an Ollama: no ``/api/tags``), so a small model may
+live on a helper alone. ``LLM_BASE_URL`` is used even when it failed if there's
 nothing else, so a lone server behaves as before. ``LLM_POOL=false`` turns the pool off.
 """
 from __future__ import annotations
@@ -65,6 +67,31 @@ def healthy(url: str) -> bool:
     return ok
 
 
+_tags: dict[str, tuple[float, list[str] | None]] = {}
+
+
+def base_serves(model: str) -> bool:
+    """Does LLM_BASE_URL have ``model``? LLM_MODEL always counts; another model only if its Ollama lists it. A server
+    that isn't an Ollama (no /api/tags) or doesn't answer counts as having it, so calls behave as before."""
+    s = get_settings()
+    if model == s.llm_model:
+        return True
+    url = s.llm_base_url
+    now = time.time()
+    with _health_lock:
+        hit = _tags.get(url)
+    if not hit or now - hit[0] >= HEALTH_S:
+        try:
+            r = httpx.get(root(url) + "/api/tags", timeout=3.0)
+            names = [m.get("name") or m.get("model") for m in r.json().get("models", [])] if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            names = None
+        hit = (time.time(), names)
+        with _health_lock:
+            _tags[url] = hit
+    return hit[1] is None or serves(hit[1], model)
+
+
 def helper_endpoints(model: str) -> list[Endpoint]:
     import agents
     out = []
@@ -85,12 +112,27 @@ def endpoints(model: str | None = None) -> list[Endpoint]:
     except Exception:  # noqa: BLE001 - the pool must never stop a call that LLM_BASE_URL could make
         log.exception("Looking for helper machines' Ollama failed")
         extra = []
-    return [base] + [e for e in extra if e.url != base.url]
+    extra = [e for e in extra if e.url != base.url]
+    if extra and not base_serves(model):
+        return extra  # a kind's own model that only helpers have
+    return [base] + extra
 
 
-def parallelism() -> int:
-    """How many calls the engine may run at once: LLM_CONCURRENCY per server."""
-    return max(1, get_settings().llm_concurrency) * len(endpoints())
+def available(model: str) -> bool:
+    """Can any server take ``model`` now? (LLM_MODEL always: it's LLM_BASE_URL's)"""
+    s = get_settings()
+    if model == s.llm_model or not s.llm_pool or s.mock_llm or base_serves(model):
+        return True
+    try:
+        return bool(helper_endpoints(model))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def parallelism(model: str | None = None) -> int:
+    """How many calls of ``model`` (default LLM_MODEL) the engine may run at once: LLM_CONCURRENCY per server
+    that has it."""
+    return max(1, get_settings().llm_concurrency) * len(endpoints(model))
 
 
 @contextmanager
@@ -142,3 +184,4 @@ def reset() -> None:
         _failed_until.clear()
     with _health_lock:
         _health.clear()
+        _tags.clear()

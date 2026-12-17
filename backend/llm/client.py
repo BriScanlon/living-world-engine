@@ -9,7 +9,8 @@ retries are off), and every attempt is logged with its wall time and finish reas
 * timeouts, connection errors and 5xx responses: retried as they are; other 4xx errors raise at once.
 
 ``LLM_REASONING_EFFORT`` (``none``/``low``/``medium``/``high``) is sent as ``reasoning_effort`` when set, so a
-reasoning model can be told not to think before its JSON. With ``MOCK_LLM=true`` callers use ``llm.mock`` instead.
+reasoning model can be told not to think before its JSON. ``kind`` picks the model (``LLM_MODEL_<KIND>``, else
+``LLM_MODEL``; ``config.LLM_KINDS``). With ``MOCK_LLM=true`` callers use ``llm.mock`` instead.
 """
 from __future__ import annotations
 
@@ -110,7 +111,14 @@ class LLMClient:
             }
         return kwargs
 
-    def structured(self, system: str, user: str, schema: type[T], *, temperature: float | None = None) -> T:
+    def structured(self, system: str, user: str, schema: type[T], *, temperature: float | None = None,
+                   kind: str | None = None) -> T:
+        from llm import pool
+        model = self.s.model_for(kind)
+        if model != self.s.llm_model and not pool.available(model):
+            # the kind's own model is on no server just now (its helper is off): the main model takes the call
+            log.warning("LLM %s for %s calls is on no server now: using %s", model, kind, self.s.llm_model)
+            model = self.s.llm_model
         json_schema = schema.model_json_schema()
         if self.s.llm_json_mode == "json_schema":
             # The server constrains decoding to the schema; an outline of the fields is all the prompt needs
@@ -133,11 +141,11 @@ class LLMClient:
         from llm import pool
         for attempt in range(1, attempts + 1):
             t0 = time.monotonic()
-            with pool.take(self.s.llm_model) as ep:  # this attempt's server: the least busy (#142)
+            with pool.take(model) as ep:  # this attempt's server: the least busy (#142)
                 where = "" if not ep.helper else f" on {ep.name}"
                 try:
                     resp = self._client_for(ep).chat.completions.create(
-                        model=self.s.llm_model,
+                        model=model,
                         messages=messages,
                         temperature=self.s.llm_temperature if temperature is None else temperature,
                         **kwargs,
@@ -146,12 +154,12 @@ class LLMClient:
                     dt = time.monotonic() - t0
                     if not _retryable(e):
                         log.error("LLM %s %s attempt %s/%s%s failed after %.1fs: %s",
-                                  self.s.llm_model, schema.__name__, attempt, attempts, where, dt, e)
+                                  model, schema.__name__, attempt, attempts, where, dt, e)
                         raise
                     pool.failed(ep, e)
                     last_err = e
                     log.warning("LLM %s %s attempt %s/%s%s: %s after %.1fs",
-                                self.s.llm_model, schema.__name__, attempt, attempts, where, type(e).__name__, dt)
+                                model, schema.__name__, attempt, attempts, where, type(e).__name__, dt)
                     continue
             dt = time.monotonic() - t0
             choice = resp.choices[0]
@@ -160,7 +168,7 @@ class LLMClient:
             used = getattr(resp.usage, "completion_tokens", None) if resp.usage else None
             prompt_tokens = getattr(resp.usage, "prompt_tokens", None) if resp.usage else None
             log.info("LLM %s %s attempt %s/%s%s: %.1fs, finish=%s, %s prompt + %s output tokens",
-                     self.s.llm_model, schema.__name__, attempt, attempts, where, dt, finish, prompt_tokens, used)
+                     model, schema.__name__, attempt, attempts, where, dt, finish, prompt_tokens, used)
             if finish == "length" and used is not None and used < self.s.llm_max_tokens - 16:
                 # Stopped well short of max_tokens: the context window ran out, not the reply cap. The same prompt
                 # would hit the same wall, so say so now instead of spending more attempts.

@@ -31,7 +31,7 @@ export interface Machine {
   added_at: number | null;
   capabilities: {
     cpu?: { cores: number; workers: number; os: string; tippecanoe: boolean };
-    ollama?: { url: string; models: string[]; serves?: boolean; reachable?: boolean; is_server?: boolean };
+    ollama?: { url: string; models: string[]; serves?: boolean; serves_models?: string[]; reachable?: boolean; is_server?: boolean };
     comfyui?: { url: string; gpu: string; vram_gb: number; models: Record<string, number> | null; reachable?: boolean; shared?: boolean };
     battlemap?: { url: string; ok: boolean; lanes: number; blender: boolean; assets: boolean; comfy: boolean; reachable?: boolean; shared?: boolean;
       gpu?: boolean | null; device?: string | null; farm?: boolean };
@@ -44,7 +44,7 @@ export interface Machines {
   machines: Machine[];
   engine_url: string | null;
   versions: { block: number; frame: number; code: string };
-  llm: { model: string; mock: boolean; pool: boolean; servers: { url: string; name: string; helper: boolean; busy: number; resting: boolean }[] };
+  llm: { model: string; models: Record<string, string>; mock: boolean; pool: boolean; servers: { url: string; name: string; helper: boolean; busy: number; resting: boolean }[] };
 }
 
 export interface Me {
@@ -91,6 +91,7 @@ export interface Health {
   terminusdb: { ok: boolean; version?: string; error?: string };
   mock_llm: boolean;
   llm_model: string | null;
+  llm_models: Record<string, string> | null; // each kind of call (session, agent, arbiter, rumors, extract, prose) and its model
   database: string;
   vtt_public_url: string | null;
   fmg_public_url: string | null;

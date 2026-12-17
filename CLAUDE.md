@@ -683,7 +683,11 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 ## LLM
 
 - `llm/client.py`: OpenAI SDK against `LLM_BASE_URL` (Ollama/vLLM/LM Studio/OpenAI). `structured(system, user,
-  PydanticModel)` validates against the model. `LLM_MAX_RETRIES` is the only retry policy (SDK `max_retries=0`):
+  PydanticModel, kind=)` validates against the model; `kind` (`config.LLM_KINDS`: session, agent, arbiter, rumors,
+  extract, prose; every call site passes one, a test checks) picks `settings.model_for(kind)` = `LLM_MODEL_<KIND>`
+  else `LLM_MODEL`, and the pool (`pool.take(model)`, `parallelism(model)`) looks for servers with that model: `LLM_BASE_URL` only
+  when `base_serves` (LLM_MODEL, its Ollama `/api/tags` lists it, or no tags to read), so a small model can live on a
+  helper alone; `pool.available(model)` false (no server has it now) = the call falls back to `LLM_MODEL`. `LLM_MAX_RETRIES` is the only retry policy (SDK `max_retries=0`):
   invalid JSON is corrected in conversation, a reply cut off at `LLM_MAX_TOKENS` is retried fresh, timeouts/5xx
   retry, other 4xx raise; every attempt is logged (time, finish reason, tokens). `LLM_JSON_MODE`: `json_object` |
   `json_schema` (use this with Ollama: constrained decoding) | `none`. `LLM_REASONING_EFFORT` (`none`..`high`) is

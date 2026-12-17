@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, Machine, MachineUse, Machines as MachineList, Me } from "../api";
-import { Badge, Button, Card, Empty, ErrorBox, Spinner } from "../ui";
+import { Badge, Button, Card, Empty, ErrorBox, modelsText, Spinner } from "../ui";
 
 const ago = (t: number) => {
   const s = Math.max(0, Date.now() / 1000 - t);
@@ -43,7 +43,7 @@ export default function Machines({ me }: { me: Me | null }) {
         {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
         {list && !list.llm.mock && list.llm.servers.length > 1 && (
           <p className="mb-3 text-xs text-ink-400">
-            Model calls ({list.llm.model}) go to the least busy of:{" "}
+            Model calls ({modelsText(list.llm.model, list.llm.models)}) go to the least busy of:{" "}
             {list.llm.servers.map((sv) => `${sv.helper ? sv.name : "the server's own"}${sv.busy ? ` (${sv.busy} now)` : ""}${sv.resting ? " (resting after a failure)" : ""}`).join(", ")}.
           </p>
         )}
@@ -67,12 +67,17 @@ export default function Machines({ me }: { me: Me | null }) {
   );
 }
 
-function OllamaLine({ o, model, mock, off }: { o: NonNullable<Machine["capabilities"]["ollama"]>; model: string; mock: boolean; off: boolean }) {
+function OllamaLine({ o, wanted, mock, off }: { o: NonNullable<Machine["capabilities"]["ollama"]>; wanted: string[]; mock: boolean; off: boolean }) {
+  // the engine's models (LLM_MODEL and any per kind of call) this machine has: it takes those calls
+  const has = o.serves_models ?? (o.serves ? wanted.slice(0, 1) : []);
+  const lacks = wanted.filter((m) => !has.includes(m));
   const why = off && !o.is_server ? "switched off for this machine" : o.is_server ? "the server's own model server (LLM_BASE_URL)"
     : !o.reachable ? "the server can't reach it: set OLLAMA_HOST=0.0.0.0 on that machine and restart Ollama"
-    : !o.serves ? `it doesn't have ${model}: ollama pull ${model}`
-    : mock ? "takes calls once the engine runs the real model (MOCK_LLM=false)" : "takes the engine's model calls";
-  const ok = o.reachable && o.serves && (!off || o.is_server);
+    : has.length === 0 ? `it doesn't have ${wanted.join(" or ")}: ollama pull ${wanted[0]}`
+    : mock ? "takes calls once the engine runs the real model (MOCK_LLM=false)"
+    : lacks.length === 0 ? "takes the engine's model calls"
+    : `takes the calls for ${has.join(", ")} (not ${lacks.join(", ")}: ollama pull ${lacks[0]})`;
+  const ok = o.reachable && has.length > 0 && (!off || o.is_server);
   return (
     <div className="text-xs text-ink-400">
       <span className={ok ? "text-emerald-300" : "text-ember-300"}>Ollama</span>
@@ -169,7 +174,7 @@ function MachineRow({ m, versions, llm, busy, removing, onSwitch, onUse, onRemov
           {cpu ? `${cpu.os} · ${cpu.cores} cores, ${cpu.workers} at work · ${cpu.tippecanoe ? "makes its own map tiles" : "map tiles made on the server"}` : "—"}
           {m.added_by ? ` · added by ${m.added_by}` : ""}
         </div>
-        {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} model={llm.model} mock={llm.mock} off={!m.uses.ollama} />}
+        {m.capabilities.ollama && <OllamaLine o={m.capabilities.ollama} wanted={[...new Set(Object.values(llm.models ?? { x: llm.model }))]} mock={llm.mock} off={!m.uses.ollama} />}
         {m.capabilities.comfyui && <ComfyLine c={m.capabilities.comfyui} off={!m.uses.comfyui} />}
         {m.capabilities.battlemap && <BattlemapLine b={m.capabilities.battlemap} off={!m.uses.battlemap} />}
         <UseSwitches m={m} busy={busy} onUse={onUse} />

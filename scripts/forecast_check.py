@@ -57,7 +57,7 @@ session = args.session or meta("main")["last_session"] + 1
 days = args.days or s.round_length_days
 summary = Path(args.summary).read_text(encoding="utf-8") if args.summary else DEMO_SESSION_SUMMARY
 
-print(f"model={'mock' if s.mock_llm else s.llm_model}  json_mode={s.llm_json_mode}  "
+print(f"models={'mock' if s.mock_llm else s.llm_models()}  json_mode={s.llm_json_mode}  "
       f"reasoning_effort={s.llm_reasoning_effort or '-'}  concurrency={s.llm_concurrency}  "
       f"max_tokens={s.llm_max_tokens}  timeout={s.llm_timeout_seconds}s", flush=True)
 print(f"campaign={store.db}  day={w.day}  session={session}  forecast_days={days} "
@@ -72,10 +72,10 @@ def timed_structured(self, system, user, schema, **kw):
     t = time.monotonic()
     try:
         out = real_structured(self, system, user, schema, **kw)
-        calls[schema.__name__].append({"ok": True, "s": time.monotonic() - t})
+        calls[f"{schema.__name__} ({s.model_for(kw.get('kind'))})"].append({"ok": True, "s": time.monotonic() - t})
         return out
     except Exception as e:
-        calls[schema.__name__].append({"ok": False, "s": time.monotonic() - t, "error": f"{type(e).__name__}: {e}"})
+        calls[f"{schema.__name__} ({s.model_for(kw.get('kind'))})"].append({"ok": False, "s": time.monotonic() - t, "error": f"{type(e).__name__}: {e}"})
         raise
 
 

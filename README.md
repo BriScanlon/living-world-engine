@@ -986,7 +986,7 @@ administrator PowerShell: `& ([scriptblock]::Create((irm http://<server>:8010/ap
 
 **Sharing Ollama** (#142): a helper with Ollama running reports its models and LAN address with each poll
 (`--no-ollama` to keep it to itself). Each attempt of an engine model call goes to the least busy of the server's
-own `LLM_BASE_URL` and every switched-on, online helper whose Ollama has `LLM_MODEL` and answers the server, at most
+own `LLM_BASE_URL` and every switched-on, online helper whose Ollama has the call's model (`LLM_MODEL`, or its kind's `LLM_MODEL_<KIND>`) and answers the server, at most
 `LLM_CONCURRENCY` calls on each (forecasts run that many per server at once); one that fails is skipped for two
 minutes, and `LLM_BASE_URL` is always the fallback. On the helper, Ollama must listen on the network
 (`OLLAMA_HOST=0.0.0.0`) and have the model pulled under the same name; the Machines page says which machines take
@@ -1162,6 +1162,27 @@ LLM_MAX_TOKENS=4096                 # a looping model stops here instead of runn
 LLM_CONCURRENCY=1                   # one GPU
 LLM_TIMEOUT_SECONDS=300
 ```
+
+**A model per kind of call.** `LLM_MODEL` is used for every call unless that kind has its own:
+`LLM_MODEL_SESSION` (the session notes), `LLM_MODEL_AGENT` (each NPC's and faction's intent, by far the most calls),
+`LLM_MODEL_ARBITER` (what happens), `LLM_MODEL_RUMORS`, `LLM_MODEL_EXTRACT` (lore from notes) and `LLM_MODEL_PROSE`
+(the wizard's descriptions). For example a small fast model for agents and rumours and the big one for the session
+and the arbiter:
+
+```bash
+LLM_MODEL=qwen3.8:27b-16k
+LLM_MODEL_AGENT=qwen3:8b
+LLM_MODEL_RUMORS=qwen3:8b
+```
+
+A kind's model goes to every server whose Ollama has it: the server's own (`LLM_BASE_URL`), helper machines
+(`ollama pull` it there; the Machines page says which models each has and so which calls it takes), or both. So the
+small model can live on another PC's GPU alone, leaving the big one's VRAM to itself. If no server has it just then
+(that helper is off), those calls use `LLM_MODEL` instead of failing. Two models on one card must fit in VRAM
+together, or Ollama swaps them in and out (set `OLLAMA_MAX_LOADED_MODELS` to 2 or more). `LLM_REASONING_EFFORT`,
+`LLM_JSON_MODE` and the other settings apply to every model. `LLM_BASE_URL` counts as having a model when its
+`/api/tags` lists it, or when it has no `/api/tags` (not an Ollama). The Forecaster, the status menu and `forecast_check.py` show each model with its
+kinds of call.
 
 **Set up Ollama first:**
 
