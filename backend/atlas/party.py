@@ -147,7 +147,7 @@ def mark(store: GraphStore, place_id: str, state: str, *, branch: str = "main", 
     if state not in (VISITED, HEARD, "unknown"):
         raise ValueError("state must be visited, heard or unknown")
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     place = w.get(place_id)
     if not place or place["@type"] not in ("Location", "Province"):
         raise ValueError(f"{place_id} isn't a place on {branch} at day {w.day}")
@@ -172,7 +172,7 @@ def mark(store: GraphStore, place_id: str, state: str, *, branch: str = "main", 
 def visit(store: GraphStore, place_id: str, *, branch: str = "main", day: int | None = None) -> bool:
     """Mark a place visited unless the party already knows it first-hand (used when a scene goes to the table)."""
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     if not w.party or view(w).places.get(place_id) == VISITED:
         return False
     mark(store, place_id, VISITED, branch=branch, day=w.day)

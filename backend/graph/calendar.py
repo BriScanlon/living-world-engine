@@ -113,9 +113,12 @@ def load(store, branch: str = "main") -> Calendar | None:
     return Calendar.model_validate_json(docs[0]["data"]) if docs else None
 
 
-def save(store, cal: Calendar, message: str = "[dm] Calendar") -> None:
-    store.upsert([{"@type": "Calendar", "@id": DOC_ID, "uid": "main", "data": json.dumps(cal.model_dump())}],
-                 "main", message)
+def save(store, cal: Calendar, message: str = "[dm] Calendar", today: int | None = None) -> None:
+    """Save the calendar; with ``today``, the world's clock (graph.clock) too, in the same commit."""
+    docs = [{"@type": "Calendar", "@id": DOC_ID, "uid": "main", "data": json.dumps(cal.model_dump())}]
+    if today is not None:
+        docs.append({"@type": "WorldClock", "@id": "WorldClock/main", "uid": "main", "today": int(today)})
+    store.upsert(docs, "main", message)
 
 
 def remove(store) -> None:

@@ -209,7 +209,7 @@ def brief(store: GraphStore, lon: float, lat: float, branch: str = "main", day: 
     """The spot described from the world round it; ``existing``: a local-map place within ``same_km``."""
     from srd import homebrew
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     with srd.homebrew(homebrew.overlay_entries(store)):  # the DM's own fauna for the biome too
         seen = look(w, _atlas_dir(w), lon, lat)
     name, text = describe(seen)
@@ -298,7 +298,7 @@ def spot(store: GraphStore, lon: float, lat: float, branch: str = "main", day: i
     first. Cheap: no descriptions, creatures or events (see :func:`brief` for those)."""
     from shapely.geometry import Point, shape
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     folder = _atlas_dir(w)
     pt = Point(lon, lat)
     pid = next((p.get("pid") for p, _, pg in _features(folder, "provinces") if pg.contains(pt)), None)
@@ -537,7 +537,7 @@ def plan_renderable(store: GraphStore, lon: float, lat: float, branch: str = "ma
     road or river runs through), and is the worker up?"""
     from vtt_link import client
     docs = store.all_documents(branch)
-    w = WorldView(docs, WorldView(docs).max_day())  # look() needs a day (recent events)
+    w = WorldView(docs, WorldView(docs).today())  # look() needs a day (recent events)
     folder = _atlas_dir(w)
     if not _spot_plan(folder, look(w, folder, lon, lat), lon, lat, strongholds_near(w, lon, lat)):
         return False

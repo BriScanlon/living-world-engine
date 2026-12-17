@@ -70,7 +70,7 @@ def town_tiles(store: GraphStore, lon: float, lat: float, branch: str = "main",
     here, or its plan isn't on the globe."""
     from atlas.local import _atlas_dir, _built_up, globe_plan, look
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     folder = _atlas_dir(w)
     s = look(w, folder, lon, lat).get("settlement")
     path = globe_plan(folder, s)
@@ -85,7 +85,7 @@ def town_tiles(store: GraphStore, lon: float, lat: float, branch: str = "main",
 def made(store: GraphStore, branch: str = "main", day: int | None = None) -> set[tuple[int, int]]:
     """Tiles that already have a battle map (a current ``Map`` anchored at the tile's centre)."""
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     out = set()
     for m in w.of_type("Map"):
         if (m.get("kind") or "battle") != "battle" or m.get("anchor_lon") is None or not m.get("vtt_map_id"):

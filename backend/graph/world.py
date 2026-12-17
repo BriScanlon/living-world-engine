@@ -105,6 +105,12 @@ class WorldView:
                [d.get("in_world_end") or 0 for d in self.all.values() if d["@type"] != "JourneyEdge"]
         return max(days or [0])
 
+    def today(self) -> int:
+        """The party's day: the world's ``WorldClock`` (graph.clock) if it has one, else ``max_day``. Canon may hold
+        later facts (a forecast's events still to come); today is where the DM's writes and the atlas start."""
+        clock = self.all.get("WorldClock/main")
+        return clock["today"] if clock and clock.get("today") is not None else self.max_day()
+
     @property
     def party(self) -> dict[str, Any] | None:
         for d in self.of_type("Faction"):

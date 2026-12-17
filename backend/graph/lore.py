@@ -67,7 +67,7 @@ def replace_generated(store: GraphStore, place_id: str, *, branch: str = "main",
     """End everything the wizard invented at this place from ``day`` (default: the branch's current day). With
     ``dry_run`` only say what would end."""
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     place = w.get(place_id)
     if not place or place["@type"] != "Location":
         raise ValueError(f"{place_id} is not a place")

@@ -117,7 +117,7 @@ def add(store: GraphStore, doc_type: str, fields: dict[str, Any], branch: str = 
     if doc_type not in EDITABLE:
         raise ValueError(f"Can't add a {doc_type} here")
     docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).max_day()
+    day = day if day is not None else WorldView(docs).today()
     w = WorldView(docs, day)
     doc, edges, knowers = build(store, w, doc_type, fields, branch, locals_know)
     if motive:
@@ -244,7 +244,7 @@ def edit(store: GraphStore, doc_id: str, changes: dict[str, Any], branch: str = 
          day: int | None = None) -> dict[str, Any]:
     """Apply the DM's ``changes`` to a doc active on ``day`` (default: the branch's latest day). Returns what changed."""
     docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).max_day()
+    day = day if day is not None else WorldView(docs).today()
     w = WorldView(docs, day)
     doc = w.get(doc_id)
     if not doc:

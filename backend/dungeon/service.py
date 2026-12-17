@@ -100,7 +100,7 @@ def suggest(store: GraphStore, lon: float, lat: float, branch: str = "main", day
     from srd import catalogue
     from srd.homebrew import overlay_entries
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     seen = look(w, _atlas_dir(w), lon, lat)
     biome = (seen.get("biome") or {}).get("index")
     near = seen.get("nearest") or {}
@@ -265,7 +265,7 @@ def save(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int
     from srd.homebrew import overlay_entries
     lon, lat = float(spec["lon"]), float(spec["lat"])
     docs = store.all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     master = spec.get("lair_of")
     if master:
         m = w.get(master)

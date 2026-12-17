@@ -33,7 +33,7 @@ AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
 # where someone or something was, between two days (graph.presence); not an agent-to-agent tie, so not in EDGE_TYPES
 HISTORY_TYPES = ["PresenceEdge", "JourneyEdge"]
-META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry", "Calendar"]
+META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry", "Calendar", "WorldClock"]
 
 DESIRE_KINDS = ["WANTS", "NEEDS", "FEARS"]
 CONTROL_KINDS = ["CONTROLS", "OWNS"]
@@ -352,6 +352,15 @@ SCHEMA: list[dict[str, Any]] = [
     },
     {
         "@type": "Class",
+        "@id": "WorldClock",
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "Today in the world (graph.clock): the party's day. Canon may hold later facts "
+                                       "(forecast events still to come); they don't make today."},
+        "uid": "xsd:string",
+        "today": "xsd:integer",
+    },
+    {
+        "@type": "Class",
         "@id": "Calendar",
         "@key": _LEX_UID,
         "@documentation": {"@comment": "The world's calendar (graph.calendar): months, festival days, which engine day a "
@@ -399,7 +408,7 @@ INT_FIELDS = {
     "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
     "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
     "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "treasury", "other_income", "width_px", "height_px",
-    "margin_px",
+    "margin_px", "today",
 }
 # Set-valued fields that TerminusDB omits when empty.
 SET_FIELDS = {"aliases", "tags", "actors", "targets"}

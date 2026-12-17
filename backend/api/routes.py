@@ -75,7 +75,7 @@ def meta(branch: str = MAIN) -> dict[str, Any]:
         n = session_number(s)
         if n is not None:
             last_session = max(last_session, n)
-    return {"branch": branch, "current_day": w.max_day(), "last_session": last_session,
+    return {"branch": branch, "current_day": w.today() if branch == MAIN else w.max_day(), "max_day": w.max_day(), "last_session": last_session,
             "sessions": sessions, "demo_summary": DEMO_SESSION_SUMMARY,
             "counts": WorldView(w.all.values()).snapshot()["counts"]}
 
@@ -141,6 +141,9 @@ def merge(name: str, body: MergeBody | None = None) -> dict[str, Any]:
     try:
         run = load_run(WorldView(store.all_documents(name)), name)
         res = store.merge(name, body.target, base_commit=(run or {}).get("base_commit"))
+        if body.target == MAIN:
+            from graph.clock import after_session
+            res["today"] = after_session(store, run)
         if body.delete_after:
             store.delete_branch(name)
         return {"merged": name, "into": body.target, **res}
@@ -159,7 +162,11 @@ def cherry_pick(name: str, body: CherryPickBody) -> dict[str, Any]:
     _not_while_running(name, "cherry-pick from")
     try:
         store = _store()
+        run = load_run(WorldView(store.all_documents(name)), name)
         res = store.cherry_pick(name, body.event_ids, body.target)
+        if body.target == MAIN:
+            from graph.clock import after_session
+            res["today"] = after_session(store, run)
         if body.discard_rest:
             store.delete_branch(name)
         return {**res, "discarded": body.discard_rest}
@@ -311,7 +318,7 @@ def agent_view(agent_id: str, branch: str = MAIN, day: int | None = None) -> dic
 def world_names(types: str, branch: str = MAIN, day: int | None = None) -> list[dict[str, Any]]:
     """Everything of some types active on ``day`` (comma-separated), by name: the choices for an edit form."""
     docs = _store().all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     return sorted(({"id": d["@id"], "name": d.get("name") or d["@id"], "type": d["@type"],
                     "kind": d.get("location_type") or d.get("role") or d.get("challenge") and f"CR {d['challenge']}"
                     or d.get("item_type"),
@@ -336,7 +343,7 @@ class CalendarBody(BaseModel):
 def _calendar_out(cal) -> dict[str, Any]:
     from graph import calendar as calmod
     docs = _store().all_documents(MAIN)
-    today = WorldView(docs).max_day()
+    today = WorldView(docs).today()
     return {"calendar": cal.model_dump() if cal else None, "preset": calmod.PRESET.model_dump(),
             "length": cal.length() if cal else None, "today": today,
             "date": calmod.date_of(cal, today) if cal else None}
@@ -360,8 +367,10 @@ def set_world_calendar(body: CalendarBody) -> dict[str, Any]:
             cal = calmod.anchor(cal, t.day, month=t.month, festival=t.festival, date=t.date, year=t.year)
     except ValueError as e:  # pydantic's ValidationError is one
         raise _err(e)
-    day = body.today.day if body.today else WorldView(_store().all_documents(MAIN)).max_day()
-    calmod.save(_store(), cal, f"[dm] Calendar: day {day} is {calmod.date_of(cal, day)['text']}")
+    day = body.today.day if body.today else WorldView(_store().all_documents(MAIN)).today()
+    # the date the DM gave is today's: the clock moves with it
+    calmod.save(_store(), cal, f"[dm] Calendar: day {day} is {calmod.date_of(cal, day)['text']}",
+                today=day if body.today else None)
     return _calendar_out(cal)
 
 
@@ -372,13 +381,28 @@ def remove_world_calendar() -> dict[str, Any]:
     return _calendar_out(None)
 
 
+class TodayBody(BaseModel):
+    day: int
+
+
+@router.put("/world/today")
+def set_world_today(body: TodayBody) -> dict[str, Any]:
+    """Today on canon is ``day``: the party's day, where the atlas opens and the DM's writes are dated. Canon may hold
+    later facts (a forecast's events still to come)."""
+    from graph import calendar as calmod
+    from graph.clock import set_today
+    cal = calmod.load(_store())
+    set_today(_store(), body.day, f"[dm] Today is day {body.day}" + (f", {calmod.date_of(cal, body.day)['text']}" if cal else ""))
+    return {"today": body.day}
+
+
 @router.get("/world/codex")
 def world_codex(kind: str = "people", branch: str = MAIN, day: int | None = None) -> dict[str, Any]:
     """Everything of a kind (people, factions, places, things) as rows for the codex: where, whose, what drives them,
     who knows of them. DM view."""
     from graph.codex import codex
     docs = _store().all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     try:
         return {"day": w.day, "rows": codex(w, kind)}
     except ValueError as e:
@@ -392,7 +416,7 @@ def atlas_search(q: str, branch: str = MAIN, day: int | None = None, limit: int 
     with where they are, for the atlas's search box. ``view=party``: only places the party knows."""
     from atlas.search import search
     docs = _store().all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     return search(w, q, limit=max(1, min(limit, 40)), view="party" if view == "party" else "dm")
 
 
@@ -836,7 +860,7 @@ def travel_between(a: str, b: str, branch: str = MAIN, day: int | None = None) -
     """Route and travel days between two things (places, people, factions): on foot, horseback, an army, news."""
     from atlas.travel import for_world
     docs = _store().all_documents(branch)
-    w = WorldView(docs, day if day is not None else WorldView(docs).max_day())
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
     r = for_world(w).between(a, b)
     if not r:
         raise HTTPException(404, "One of those has no position on the map")
@@ -1230,7 +1254,7 @@ def _tile_cover(vtt_map_id: str) -> tuple[dict[str, Any] | None, list[list[float
     (pixel boxes, rounded so the list is a stable cache key); (None, []) for any other map."""
     from atlas import tiles
     docs = _store().all_documents(MAIN)
-    w = WorldView(docs, WorldView(docs).max_day())  # the maps as they are now
+    w = WorldView(docs, WorldView(docs).today())  # the maps as they are now
     me = next((m for m in w.of_type("Map") if m.get("vtt_map_id") == vtt_map_id and m.get("margin_px")), None)
     if not me or None in (me.get("anchor_lon"), me.get("metres_per_px"), me.get("width_px"), me.get("height_px")):
         return None, []
@@ -1269,7 +1293,7 @@ def place_maps(place_id: str, branch: str = MAIN, day: int | None = None) -> lis
 def place_link_map(place_id: str, body: LinkMapBody) -> dict[str, Any]:
     from vtt_link import client
     from vtt_link.scene import link_map
-    day = body.day if body.day is not None else WorldView(_store().all_documents(body.branch)).max_day()
+    day = body.day if body.day is not None else WorldView(_store().all_documents(body.branch)).today()
     try:
         return link_map(_store(), place_id, body.vtt_map_id, branch=body.branch, day=day, kind=body.kind,
                         rotation_deg=body.rotation_deg, replace=body.replace)
