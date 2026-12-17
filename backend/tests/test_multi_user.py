@@ -157,7 +157,7 @@ def test_runs_of_other_peoples_worlds_are_hidden(api, monkeypatch):
             self.id, self.campaign = id, campaign
 
         def summary(self):
-            return {"id": self.id}
+            return {"id": self.id, "resumable": False}
 
     access.set_owner("campaign_a", ALICE)
     monkeypatch.setattr(registry, "all", lambda: [FakeRun("r1", "campaign_a"), FakeRun("r2", access.demo_db())])
