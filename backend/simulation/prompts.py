@@ -34,6 +34,8 @@ recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target plac
 send_letter (to a person or faction you know, as target_id: write the letter in message, and give about_id if it tells
 of something you know; a courier takes days to carry it, and spies may read or steal it on the way).
 You are where your context's location says; acting on a far place means going there first.
+A place that produces something (a mine, quarry...) pays whoever holds it; seizing or sabotaging one stops it
+for a month, which hurts its holder.
 coming_up lists things set for a coming day that you know of, with the days left (in_days): make ready for them,
 or work against them.
 Days are counted in numbers; a "date" beside one is that day as your own people name it. In your reasoning, speak

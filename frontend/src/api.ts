@@ -228,7 +228,7 @@ export interface Briefing {
     prosperity?: { id: string; name: string; before: number; after: number; band_before: string; band_after: string }[];
     /** caravan trips set out on the branch: arrived, or plundered on the road */
     trade?: { caravan: Ref; from: Ref | null; to: Ref; set_out: number; day: number | null; plundered: boolean;
-      event: string | null; gp: number }[];
+      event: string | null; gp: number; cargo?: string; load?: number }[];
   };
   rumors: Rumor[];
   activations: { id: string; name: string; reason: string; distance: number | null; path: string[]; round: number; goal_ticks: Record<string, number> }[];

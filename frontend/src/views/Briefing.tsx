@@ -506,7 +506,7 @@ function Shifts({ data }: { data: BriefingT }) {
       )}
 
       {(!!s.prosperity?.some((p) => p.band_before !== p.band_after) || !!s.trade?.length) && (
-        <Card title="Trade & fortunes" subtitle="Towns that changed fortunes, and caravans that traded or were plundered.">
+        <Card title="Trade & fortunes" subtitle="Towns that changed fortunes, and caravans that traded (and what they carried) or were plundered.">
           <ul className="space-y-1.5 text-sm">
             {(s.prosperity ?? []).filter((p) => p.band_before !== p.band_after).map((p) => (
               <li key={p.id} className="flex flex-wrap items-baseline gap-x-2">
@@ -521,6 +521,7 @@ function Shifts({ data }: { data: BriefingT }) {
                 {t.day != null && <span className="font-mono text-xs text-ink-400">d{t.set_out}–{t.day}</span>}
                 <span className="text-ink-100">{t.caravan.name}</span>
                 <span className="text-ink-400">{t.from?.name ?? "?"} → {t.to.name}</span>
+                {t.cargo && <span className="text-ink-300">with {t.cargo} ({t.load} gp)</span>}
                 {t.plundered
                   ? <span className="text-rose-300">plundered{t.event ? ` (${t.event})` : ""}, ~{t.gp} gp lost</span>
                   : <span className="text-emerald-300">~{t.gp} gp</span>}

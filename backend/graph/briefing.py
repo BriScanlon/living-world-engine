@@ -199,7 +199,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
                               "gp_before": treasury_of(old), "gp_after": treasury_of(f)})
 
     # fortunes (simulation.economy): places whose prosperity moved, with their band before and after
-    from simulation.economy import TRADE_NOTE, band, gp_between, prosperity_of
+    from simulation.economy import CARGO_MARGIN, TRADE_NOTE, band, cargo_of, gp_between, prosperity_of
     prosperity = []
     for d in list(cw.of_type("Location")) + list(cw.of_type("Province")):
         old = bw.all.get(d["@id"])
@@ -219,7 +219,9 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
               "to": {"id": j["to_place"], "name": name(j["to_place"])}, "set_out": j["in_world_start"],
               "day": j.get("in_world_end"), "plundered": bool(j.get("ended_by_event")),
               "event": name(j.get("ended_by_event")) if j.get("ended_by_event") else None,
-              "gp": round(gp_between(_people(j.get("from_place")), _people(j["to_place"])))}
+              "gp": round(gp_between(_people(j.get("from_place")), _people(j["to_place"]))
+                          + ((cargo_of(j.get("note")) or ("", 0))[1] * (1 if j.get("ended_by_event") else CARGO_MARGIN))),
+              **({"cargo": cargo_of(j.get("note"))[0], "load": cargo_of(j.get("note"))[1]} if cargo_of(j.get("note")) else {})}
              for j in cw.all.values() if j["@type"] == "JourneyEdge" and j["@id"] not in bw.all
              and str(j.get("note") or "").startswith(TRADE_NOTE)]
     trade.sort(key=lambda t: (t["day"] or 0, t["caravan"]["name"]))

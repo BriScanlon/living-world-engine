@@ -258,7 +258,7 @@ class WorldView:
 
     def agent_context(self, agent_id: str) -> dict[str, Any]:
         """The *only* slice of the world an agent's LLM prompt may see."""
-        from atlas.resources import summary
+        from atlas.resources import WORKINGS, summary
         from graph.countdowns import coming_up  # what they know is set for a coming day, with the days left
         from simulation.economy import band  # how a place is faring, once its fortunes have moved
         me = self.get(agent_id)
@@ -277,6 +277,8 @@ class WorldView:
                 out["fortunes"] = band(d["prosperity"])
             if d["@type"] == "Province" and self._output().get(i):
                 out["produces"] = summary(self._output()[i])
+            elif d["@type"] == "Location" and d.get("produces") and d.get("location_type") in WORKINGS:
+                out["produces"] = d["produces"]  # a mine, quarry...: its holder's royalty; a raid stops it a while
             if i in beliefs:
                 out["epistemic"] = beliefs[i]["kind"]
                 out["confidence"] = beliefs[i].get("confidence")

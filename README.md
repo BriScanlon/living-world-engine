@@ -570,6 +570,17 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   its lands produce; the atlas's **Resources** switch (DM view) colours provinces by what they're known for (the Key
   lists the colours); the Codex's Factions add *Its lands produce*. The table is built once per atlas into
   `resources.json` (about 1.5 s) and rebuilt when the atlas changes.
+* **Goods on the move** (`backend/simulation/economy.py`, economy phase 2, step 2) — caravans now carry loads. Each
+  leg takes what its province has plenty of and the other end lacks (grain to a hungry town first), else silver, gold
+  or gems the other end doesn't make: up to 600 gp, which earns its faction a quarter on top of the trip's takings.
+  A load keeps the province it reaches supplied for 30 days, so its shops aren't short of it. A caravan with no town
+  to *trade with* finds its own market: the best-paying town in another province within 12 days' walk, not one
+  held by an enemy, and comes home between trips. Plundered, the whole load is the raiders'; if the town was short
+  of it, it **runs short** (an event the locals see, a knock to its fortunes, and dearer prices). **Raids on
+  mines:** a seize, sabotage, attack or theft aimed at a mine, quarry, lumber camp, fishery or farm stops it for 30
+  days (the event is tagged *raid*), and agents who know of one held by an enemy may go after it. A working held by
+  someone other than its province's holder (seized, say) pays the royalty to them. The briefing's **Trade &
+  fortunes** shows what each caravan carried.
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

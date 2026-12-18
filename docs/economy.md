@@ -1,6 +1,6 @@
 # Economy: design
 
-Status: phase 1 built (`simulation/economy.py`, `atlas/shops.py`); phase 2 not started. Research behind it: *Living world economy and gaps* (kept outside the repo).
+Status: phase 1 built (`simulation/economy.py`, `atlas/shops.py`); phase 2 steps 1-2 built (raw materials, goods on the move). Research behind it: *Living world economy and gaps* (kept outside the repo).
 Decisions below were taken with the DM on 2026-12-14; each one was the report's recommended default.
 
 ## Decisions
@@ -89,8 +89,16 @@ fifth; timber, stone, fish a twentieth; farming none, as the head tax covers it)
 (plentiful x0.85 price, scarce x1.3 and thinner), and fishmongers appear only where fish is landed. On Orelin: Eldoria
 is a breadbasket (grain ~13k gp a day, almost no metal, ~270 gp royalties); the hill realms earn more (Rukkrag ~1,600).
 
-Step 2 (next): goods on the move: caravans carrying surpluses to towns short of them, shortages when routes are cut
-or plundered, raids aimed at mines.
+## Phase 2, step 2: goods on the move (done)
+
+Caravans carry a load each leg: what their province has plenty of and the other end lacks (scarce there first), else
+metals or gems the other end doesn't make, up to 600 gp (5 days of the origin's output of it). Delivered, it earns a
+quarter on top of the trip's takings and keeps the destination's province supplied for 30 days (scarce counts as
+usual in its shops). A caravan with no fixed route picks the best-paying market within 12 days' walk in another
+province, never one an enemy holds, and comes home between trips. Plundered, the load goes to the raiders; if the
+town was short of it, it runs short: an event, -5 prosperity, dearer prices. A hostile action (seize, sabotage,
+attack, steal) at a mine or other working stops it for 30 days; one held by someone other than its province's holder
+pays the royalty to them. The load is written in the journey's note, so there's no new schema.
 
 ## Phase 2: market towns with goods bands (after the calendar)
 

@@ -299,18 +299,18 @@ def counts_for(w, place: dict[str, Any] | None) -> dict[str, int] | None:
 
 
 def supply_at(w, province: dict[str, Any] | None) -> dict[str, str]:
-    """How plentiful each material is in a province, from what it makes for its people (towns included)."""
+    """How plentiful each material is in a province, from what it makes for its people (towns included) and what
+    caravans brought in lately (simulation.economy.supplies)."""
     from atlas.resources import supply
-    from simulation.economy import SETTLEMENTS, production
+    from simulation.economy import delivered, people_of, production
     if not province:
         return {}
     made = production(w, [province]).get(province["@id"], {})
     if not made:  # no atlas to read the land from: usual prices, and no fishmonger
         return {}
-    people = int(province.get("population") or 0) + sum(
-        int(l.get("population") or 0) for l in w.of_type("Location")
-        if l.get("province") == province["@id"] and not l.get("parent") and l.get("location_type") in SETTLEMENTS)
-    return supply(made, people)
+    day = w.day if w.day is not None else w.max_day()
+    got = delivered(w.all.values(), w.get, day).get(province["@id"], ())
+    return supply(made, people_of(w, province), got)
 
 
 def real(store, place_id: str, kind: str, index: int, branch: str = "main", day: int | None = None,

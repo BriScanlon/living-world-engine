@@ -513,7 +513,7 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
         warfare.recruit(m, world, d, action, hosts)
         reports.append({**rep, "round": r, "day": d.day, "summary": d.summary, "event_type": d.event_type,
                         "visibility": d.visibility, "caused_by": d.caused_by, "actors": d.actor_ids,
-                        "targets": d.target_ids, "travel": journeys.get(i)})
+                        "targets": d.target_ids, "travel": journeys.get(i), "action": action})
     # Completed clocks trigger concrete consequences
     for rep in list(reports):
         for gr in rep["goals"]:
@@ -562,7 +562,7 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
                         "visibility": d.visibility, "caused_by": None, "actors": d.actor_ids, "targets": d.target_ids})
         return crep
 
-    economy.set_out(m, trav, lo, hosts)  # caravans leave for the other end of their trade
+    economy.set_out(m, trav, lo, hosts, world)  # caravans set out with a load for a market or home
     quests.adventure(m, trav, world, lo, hi, state["seed"], r, clash, hosts)  # adventuring parties go after lairs
     warfare.intercepts(m, trav, world, lo, hi, clash, hosts)
     spies.report(m, trav, world, lo, hi, reports, hosts)  # what spy rings saw of the round's events
