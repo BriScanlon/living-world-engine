@@ -42,6 +42,12 @@ backend/
             world.py (WorldView: temporal + epistemic views), builders.py (doc constructors: entity, event, knows,
             relationship, end), briefing.py (4-part diff), seed.py (Greywater demo)
   simulation/ engine.py (LangGraph graph + nodes), models.py (Pydantic I/O for every LLM call), prompts.py,
+            news.py (no LLM: `onward` passes rumours heard by `hi` to the `ONWARD` nearest unheard settlements,
+            `heard_from`/`hops` on the Rumor, garbled by `GARBLE`, capped by `MAX_HOPS`/`HEARD_MAX`/`STALE_DAYS`,
+            never dated before `lo`; called at the end of `propagate_rumors`. `send_letters`: `send_letter` intents
+            (`message`, `about_id`; split off before the arbiter, run after `economy.step`) -> secret `letter` Event
+            at the recipient's place on arrival (horse days), sender knows at `lo`, recipient on arrival unless
+            `STOLEN`; `spies.watching` rings at either end may `INTERCEPT`),
             mutations.py (Mutator: applies WorldEventDrafts as docs), runs.py (run registry on disk, SSE),
             strength.py (battle strength from challenge ratings: Forces.side/lair/contest)
   llm/      client.py (OpenAI-compatible structured client), mock.py (deterministic stand-ins for every call)

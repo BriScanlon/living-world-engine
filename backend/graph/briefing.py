@@ -267,6 +267,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "location": {"id": r["location"], "name": name(r["location"])},
         "place": {"id": r["location"], "name": name(r["location"]), "maps": maps_at.get(r["location"], 0)},
         "about_event": {"id": r["about_event"], "title": name(r["about_event"])} if r.get("about_event") else None,
+        "hops": r.get("hops") or 0,  # 0: heard near the event; more: passed on town to town (simulation.news)
     } for r in added if r["@type"] == "Rumor"), key=lambda r: (r["day"] or 0, r["location"]["name"]))
 
     # what of this forecast is already canon (merged whole, or ticked events cherry-picked): its own events, by the

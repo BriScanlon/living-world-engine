@@ -213,6 +213,18 @@ A compiled LangGraph `StateGraph`:
    and is told to weigh them heavily.
 6. **`propagate_rumors`** — public/leaked events become `Rumor`s in taverns/settlements with
    `accuracy` (True / Exaggerated / False) and a ready-to-read line of dialogue.
+   **News travels on** (`simulation/news.py`): every rumour heard by the round's end, this forecast's or canon's, is
+   carried by travellers to the two nearest settlements that haven't heard of that event yet, arriving after a
+   rumour's journey by road and sea lane (never before the round began). Each retelling may grow wilder (True →
+   Exaggerated → False), and the locals half-believe it, so a far town acts on old, garbled news days later. It goes
+   at most 3 tellings from the first, to at most 12 settlements an event, and stops once the event is a month old.
+   No extra model calls. The briefing marks these rumours *passed on*.
+   **Letters**: an agent may `send_letter` to a person or faction it knows, with the letter's words and what it tells
+   of. Letters skip the arbiter. A courier rides from sender to recipient, and the letter becomes a secret `letter`
+   event (✉ in the briefing) on the day it arrives at the recipient's place. The recipient knows of it, and of what
+   it tells of, from that day. A spy ring of another faction (not a firm friend of the sender's side) in the sender's
+   or the recipient's town may read it on the way (40%): its faction learns of it a rider's journey later, and 30% of
+   the time it is kept and never arrives.
 
 Steps 3–6 loop once per round (`ROUND_LENGTH_DAYS`, max `MAX_ROUNDS`) across the forecast window,
 so round-1 events become round-2 knowledge and motives: genuine ripples. Each step commits to the

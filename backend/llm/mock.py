@@ -81,7 +81,7 @@ def session_delta(summary: str, world: WorldView) -> SessionDelta:
 
 # =========================================================================== agent intents
 HOSTILE = {"seize", "sabotage", "threaten", "steal", "attack", "spread_rumor"}
-SECRET_ACTIONS = {"sabotage", "steal", "hide", "investigate", "spread_rumor", "bribe", "observe"}
+SECRET_ACTIONS = {"sabotage", "steal", "hide", "investigate", "spread_rumor", "bribe", "observe", "send_letter"}
 
 
 def _knows_holder(agent_id: str, allies: set[str], item: str, holder: str | None, world: WorldView,
@@ -117,7 +117,7 @@ def agent_intent(agent_id: str, world: WorldView, ctx: dict[str, Any], *, day: i
         return world.controller_of(t)
 
     def opt(score: float, action: str, target: str | None, why: str, *, responding_to: str | None = None,
-            spend: int | None = None) -> None:
+            spend: int | None = None, **letter: Any) -> None:
         if target is not None and target not in known:
             return  # epistemic rule: cannot act on what you don't know about
         g = goals_by_target.get(target)
@@ -127,7 +127,7 @@ def agent_intent(agent_id: str, world: WorldView, ctx: dict[str, Any], *, day: i
         options.append((score + rng.random() * 0.15, AgentIntentLLM(
             action=action, target_id=target, resources_spent=max(0, cost), reasoning=why,
             public_or_secret="secret" if action in SECRET_ACTIONS else "public",
-            responding_to=responding_to, advances_goal_id=g["id"] if g else None,
+            responding_to=responding_to, advances_goal_id=g["id"] if g else None, **letter,
         )))
 
     name = me.get("name", agent_id)
@@ -161,6 +161,22 @@ def agent_intent(agent_id: str, world: WorldView, ctx: dict[str, Any], *, day: i
         else:
             opt(0.8, "negotiate", actor, f"{name} sees an opening after '{ev['name']}' and approaches "
                 f"{world.name(actor)}.", responding_to=ev["@id"])
+
+    # --- 1b. Write to a friend far off with fresh news (simulation.news carries the letter)
+    def seat(d: dict) -> str | None:
+        return d.get("location") if d.get("@type") == "Character" else d.get("headquarters")
+    fresh = [k for k in ctx["known_world"] if k["type"] == "Event"
+             and max(k.get("day") or 0, k.get("learned_on") or 0) >= since_day
+             and agent_id not in ((world.get(k["id"]) or {}).get("actors") or [])]
+    friends = sorted(r["to_id"] for r in ctx["relationships"] if r["trust"] >= 50 and r["to_id"] in known
+                     and r["to_id"] != my_faction and (world.get(r["to_id"]) or {}).get("@type") in ("Character", "Faction")
+                     and seat(world.get(r["to_id"])) and seat(world.get(r["to_id"])) != seat(me))
+    if fresh and friends:
+        news, friend = fresh[0], friends[rng.randrange(len(friends))]
+        opt(0.7, "send_letter", friend, f"{name} writes to {world.name(friend)} about '{news['name']}'.",
+            responding_to=news["id"], spend=0,
+            message=f"Word reached me of {news['name']}. Be on your guard, and write back with what you hear.",
+            about_id=news["id"])
 
     # --- 2. Pursue desires / goals
     for d in ctx["desires"]:

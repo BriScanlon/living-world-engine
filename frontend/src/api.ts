@@ -198,6 +198,8 @@ export interface Rumor {
   location: Ref;
   place: PlaceRef;
   about_event: { id: string; title: string } | null;
+  /** 0: heard near the event; more: passed on town to town that many times (simulation/news.py) */
+  hops?: number;
 }
 
 export interface Briefing {

@@ -30,7 +30,9 @@ controls, relationships, known_world). You do not know anything else exists.
 Choose the single most in-character action that serves your strongest desires/goals or reacts to recent
 events you know about. Be concrete. resources_spent is drawn from your faction's treasury (0-100).
 Valid actions: seize, sabotage, negotiate, threaten, bribe, ally, investigate, fortify, steal, attack,
-recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target place, e.g. home).
+recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target place, e.g. home),
+send_letter (to a person or faction you know, as target_id: write the letter in message, and give about_id if it tells
+of something you know; a courier takes days to carry it, and spies may read or steal it on the way).
 You are where your context's location says; acting on a far place means going there first.
 coming_up lists things set for a coming day that you know of, with the days left (in_days): make ready for them,
 or work against them.

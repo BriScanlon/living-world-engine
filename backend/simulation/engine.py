@@ -30,7 +30,7 @@ from graph.calendar import Dates
 from graph.store import GraphStore, get_store, to_branch_id
 from graph.world import WorldView
 from llm import mock
-from simulation import economy, prompts, quests, spies, warfare
+from simulation import economy, news, prompts, quests, spies, warfare
 from simulation.models import (
     AgentIntent,
     AgentIntentLLM,
@@ -310,6 +310,14 @@ def _validate_intent(raw: AgentIntentLLM, agent_id: str, world: WorldView, resou
                     reasoning=data["reasoning"] + " [arbiter: target outside agent's knowledge — downgraded to observe]")
     if data.get("responding_to") and data["responding_to"] not in known:
         data["responding_to"] = None
+    if data.get("about_id") and data["about_id"] not in known:
+        data["about_id"] = None
+    if data["action"] == "send_letter" and (not data.get("target_id") or data["target_id"] == agent_id
+                                            or (world.get(data["target_id"]) or {}).get("@type") not in ("Character", "Faction")):
+        violation = violation or f"{world.name(agent_id)} wrote a letter to no one it could send one to"
+        data.update(action="observe", target_id=None, resources_spent=0)
+    if data["action"] != "send_letter":
+        data.update(message=None, about_id=None)
     if data.get("advances_goal_id") and data["advances_goal_id"] not in {g["@id"] for g in world.goals_of(agent_id)}:
         data["advances_goal_id"] = None
     data["resources_spent"] = max(0, min(int(data.get("resources_spent") or 0), resources))
@@ -433,6 +441,8 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
     lo, hi = state["rounds"][r]
     world = WorldView.load(c.store, state["branch"], day=hi)
     intents = state.get("intents", [])
+    letters = [i for i in intents if i.get("action") == "send_letter"]  # carried by courier, not resolved (news.py)
+    intents = [i for i in intents if i.get("action") != "send_letter"]
     from srd import catalogue, homebrew
     layer = catalogue.homebrew(homebrew.overlay_entries(c.store))  # homebrew creatures' CR counts in clashes
     if not intents:
@@ -558,8 +568,10 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
     spies.report(m, trav, world, lo, hi, reports, hosts)  # what spy rings saw of the round's events
     spies.hunt(m, trav, world, lo, hi, reports, state["seed"], r, clash, hosts)
     economy.step(m, trav, world, lo, hi, state["seed"], r, reports, clash, hosts)  # trade, fortunes, taxes, upkeep
+    reports += news.send_letters(m, world, trav, letters, lo, state["seed"], r)  # after spies: they read them apart
     c.store.upsert(m.docs(), state["branch"],
-                   f"[forecast] world_arbiter round {r + 1} (days {lo}–{hi}): {len(intents)} intents → {len(reports)} events")
+                   f"[forecast] world_arbiter round {r + 1} (days {lo}–{hi}): {len(intents)} intents → {len(reports)} events"
+                   + (f", {len(letters)} letters" if letters else ""))
     return {"event_reports": reports, "round_event_ids": [x["event"] for x in reports],
             "_message": f"Resolved {len(intents)} intents into {len(reports)} world events",
             "_data": {"events": [x["title"] for x in reports], "companies": hosts}}
@@ -661,14 +673,17 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
                 m.learn(ch["@id"], doc["@id"], day, ev["@id"], kind="BELIEVES", conf=0.6)
                 m.learn(ch["@id"], ev["@id"], day, ev["@id"], kind="BELIEVES",
                         conf=0.7 if rd.accuracy == "True" else 0.4)
+    onward = news.onward(m, world, trav, out, lo, hi, state["seed"], r, state["session_label"])
     if dropped:
         log.warning("propagate_rumors round %s dropped %s of %s rumors (no such event or place): %s",
                     r + 1, len(dropped), len(batch.rumors), "; ".join(dropped[:10]))
-    c.store.upsert(m.docs(), state["branch"], f"[forecast] propagate_rumors round {r + 1}: {len(out)} rumors")
-    return {"rumor_ids": out, "round": r + 1,
+    c.store.upsert(m.docs(), state["branch"], f"[forecast] propagate_rumors round {r + 1}: {len(out)} rumors"
+                   + (f", {len(onward)} passed on" if onward else ""))
+    return {"rumor_ids": out + onward, "round": r + 1,
             "_message": f"{len(out)} rumors spread to taverns and settlements"
+                        + (f", {len(onward)} passed on to further towns" if onward else "")
                         + (f" ({len(dropped)} dropped: no such event or place)" if dropped else ""),
-            "_data": {"rumors": len(out), "dropped": dropped}}
+            "_data": {"rumors": len(out), "onward": len(onward), "dropped": dropped}}
 
 
 def _more_rounds(state: SimState) -> str:

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 ActionVerb = Literal[
     "seize", "sabotage", "negotiate", "threaten", "bribe", "ally", "investigate",
-    "fortify", "steal", "attack", "recruit", "spread_rumor", "hide", "flee", "observe", "trade", "travel",
+    "fortify", "steal", "attack", "recruit", "spread_rumor", "hide", "flee", "observe", "trade", "travel", "send_letter",
 ]
 
 
@@ -55,6 +55,9 @@ class AgentIntent(BaseModel):
     public_or_secret: Literal["public", "secret"] = "secret"
     responding_to: str | None = Field(default=None, description="Event id this reacts to, if any")
     advances_goal_id: str | None = None
+    message: str | None = Field(default=None, max_length=600,
+                                description="send_letter only: the letter's words, as the agent writes them")
+    about_id: str | None = Field(default=None, description="send_letter only: a thing the letter tells of")
 
 
 class AgentIntentLLM(BaseModel):
@@ -66,6 +69,9 @@ class AgentIntentLLM(BaseModel):
     public_or_secret: Literal["public", "secret"] = "secret"
     responding_to: str | None = None
     advances_goal_id: str | None = None
+    message: str | None = Field(default=None, max_length=600,
+                                description="send_letter only: the letter's words, as the agent writes them")
+    about_id: str | None = Field(default=None, description="send_letter only: a thing the letter tells of")
 
 
 # ------------------------------------------------------------------ arbiter
