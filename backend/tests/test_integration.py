@@ -33,7 +33,7 @@ def store():
 def _forecast(store, session=14):
     req = ForecastRequest(session_number=session, start_day=10, end_day=11, forecast_days=7,
                           session_summary=DEMO_SESSION_SUMMARY)
-    run = registry.create(branch_name(session), req.model_dump())
+    run = registry.create(branch_name(session), req.model_dump(), campaign=store.db)  # as start_forecast does
     final = run_sync(run, store=store, settings=store.s)
     return run, final
 

@@ -1058,6 +1058,7 @@ Interactive docs at `/docs`. Highlights:
 |---|---|---|
 | GET | `/api/health` | TerminusDB status, mock mode, optional extras |
 | POST | `/api/forecasts` | `{session_number, start_day, end_day, forecast_days, session_summary, base_branch}` → `{run_id, branch}` |
+| GET | `/api/forecasts` | the open world's runs (summaries; `resumable`, `branch_gone`): the Play page offers stalled ones to resume |
 | GET | `/api/forecasts/{id}/events` | SSE stream of LangGraph progress |
 | POST | `/api/forecasts/{id}/resume` | continue an interrupted or failed run from its last checkpoint |
 | GET | `/api/diff?base=main&compare=…` | the 4-part briefing |
