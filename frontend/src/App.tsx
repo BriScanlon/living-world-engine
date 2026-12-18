@@ -17,11 +17,12 @@ import CalendarDialog from "./views/CalendarDialog";
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
 
-const NAV: { page: "play" | "world" | "codex" | "library"; label: string; title: string; to: Route }[] = [
+const NAV: { page: "play" | "world" | "codex" | "library" | "assistant"; label: string; title: string; to: Route }[] = [
   { page: "play", label: "Play", title: "Forecast a session, read the briefing, merge it into canon", to: { page: "play" } },
   { page: "world", label: "World", title: "The atlas: places, realms and people, on any day", to: { page: "world" } },
   { page: "codex", label: "Codex", title: "Everyone and everything as lists: people, factions, places, creatures and things", to: { page: "codex", tab: "people" } },
   { page: "library", label: "Library", title: "Ingest notes and files; your homebrew catalogue", to: { page: "library", tab: "ingest" } },
+  { page: "assistant", label: "Assistant", title: "Ask about your world, or have changes proposed for you to review", to: { page: "assistant" } },
 ];
 const LIBRARY: { tab: LibraryTab; label: string }[] = [
   { tab: "ingest", label: "Ingest notes and files" },
@@ -79,7 +80,6 @@ export default function App() {
 
   // Ctrl/⌘+K: jot something down from anywhere (on a world you can change)
   const [capturing, setCapturing] = useState(false);
-  const [assisting, setAssisting] = useState(false);
   const canWrite = !!active?.writable;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -123,12 +123,6 @@ export default function App() {
               <button type="button" onClick={() => setCapturing(true)} title="Jot down a person, place or happening in a sentence (Ctrl+K)"
                 className="rounded-md bg-ember-500/15 px-2 py-1 text-ember-300 ring-1 ring-ember-500/40 hover:bg-ember-500/25">＋ New</button>
             )}
-            {canWrite && (
-              <button type="button" onClick={() => setAssisting((a) => !a)} title="Ask about your world, or have changes proposed for you to review"
-                aria-pressed={assisting}
-                className={cx("rounded-md px-2 py-1 ring-1 ring-ink-600 hover:bg-ink-800",
-                  assisting ? "bg-ink-800 text-ember-300" : "text-ink-200")}>✦ Assistant</button>
-            )}
             {campaigns.length > 0 && health && (
               <CampaignMenu campaigns={campaigns} health={health} me={me} active={active} copying={copying}
                 onSwitch={switchCampaign} onCopy={copyActive} onShare={() => setSharing(true)} onCalendar={() => setDating(true)} />
@@ -158,7 +152,6 @@ export default function App() {
         </div>
       )}
       {capturing && <QuickCapture onClose={() => setCapturing(false)} onChanged={refresh} />}
-      {assisting && canWrite && active && <Assistant world={active.id} onClose={() => setAssisting(false)} onChanged={refresh} />}
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {dating && <CalendarDialog onClose={() => setDating(false)} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
@@ -189,6 +182,7 @@ export default function App() {
         {route.page === "codex" && <Codex tab={route.tab} branches={branches} />}
         {route.page === "history" && <History onChanged={refresh} />}
         {route.page === "machines" && <Machines me={me} />}
+        {route.page === "assistant" && active && <Assistant world={active.id} writable={canWrite} onChanged={refresh} />}
         {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}
       </main>
     </div>

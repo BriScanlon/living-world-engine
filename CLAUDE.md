@@ -76,7 +76,7 @@ backend/
   dungeon/  kinds.py (kinds, XP budgets, traps, hoards), layout.py (levels of rooms + ways, seeded), stock.py (denizens
             by budget, traps, treasure), maps.py (a level -> Map Studio document), service.py (suggest, plan, save via
             found(), to_vtt: studio docs + hidden tokens; plan in <atlas>/dungeons/<uid>.json)
-  assistant/ the DM assistant (header ✦ Assistant, `views/Assistant.tsx`): tools.py (`find`/`look` read-only; changes =
+  assistant/ the DM assistant (page `#/assistant`, header nav, `views/Assistant.tsx`): tools.py (`find`/`look` read-only; changes =
             the cards' own functions (graph.edit/ties/motives/ending) run on a `Draft`, an in-memory stand-in for the
             store over main that keeps writes, so they're checked and build on each other; `apply` reruns one on the
             real store), chat.py (per-user `Conversation` in memory: `turn` = up to `MAX_STEPS` `structured(...,

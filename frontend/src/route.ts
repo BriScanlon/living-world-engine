@@ -11,6 +11,7 @@
 //   #/history                   canon's history (undo)
 //   #/new                       a new world
 //   #/machines                  helper machines (admins)
+//   #/assistant                 the DM assistant: a chat on the open world
 
 export type LibraryTab = "ingest" | "homebrew";
 export type CodexTab = "people" | "factions" | "places" | "things" | "companies";
@@ -23,7 +24,8 @@ export type Route =
   | { page: "codex"; tab: CodexTab }
   | { page: "history" }
   | { page: "new" }
-  | { page: "machines" };
+  | { page: "machines" }
+  | { page: "assistant" };
 
 // the old one-word hashes still open the right screen
 const OLD: Record<string, Route> = {
@@ -59,6 +61,8 @@ export function parse(hash: string): Route {
       return { page: "new" };
     case "machines":
       return { page: "machines" };
+    case "assistant":
+      return { page: "assistant" };
     default:
       return { page: "world" };
   }

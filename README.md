@@ -592,17 +592,17 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   sellsword named Garrick Thorne to watch the docks"), reads it like a note, and shows the ingest review's checklist:
   untick, rename, change the kind, or pick who it already is, then **Save** to canon. *This just happened* dates it today
   as session notes; otherwise it's lore. Ctrl+Enter reads it; the Codex updates as soon as it's saved.
-* **Assistant** — **✦ Assistant** in the header opens a chat beside the page about the open world, on its today. Ask
+* **Assistant** — the header's **Assistant** page (`#/assistant`) is a chat about the open world, on its today. Ask
   ("What does Sela Marrow want, and who does she trust?") and it answers from the cards; tell it what to change ("Add a
   smithy in Greywater run by a dwarf called Dorn, and have Sela distrust him") and it proposes the changes: places,
   people, creatures, things and factions, edits (moving someone, who holds a place), ties, who knows what, motives,
-  goals and endings. Nothing is written until you tick changes under the chat and **Save**: each is then made the way
+  goals and endings. Nothing is written until you tick changes in the column beside the chat and **Save**: each is then made the way
   its card makes it, in order, one `[dm]` commit each, so the card's Undo takes it back. Unticked ones are dropped; if
   one you kept needs one you dropped (the smith in the smithy), saving stops there and says why. The proposals are
   checked as they are made (on a copy of the world in memory, so later ones build on earlier ones), and the model sees
   any refusal and can try again. Saving is refused if canon changed since the chat began (*Save anyway* checks each
   change again as it is made). The model is `LLM_MODEL` (or `LLM_MODEL_ASSISTANT`); in mock mode it only looks up the
-  names you write. Chats are kept until the engine restarts. Only on worlds you can change.
+  names you write. Chats are kept until the engine restarts. It answers only on worlds you can change.
 * **Codex** — the header's **Codex** lists the world without the map: **People** (role, where, faction, what drives
   them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
   population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs
