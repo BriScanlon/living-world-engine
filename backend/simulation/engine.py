@@ -26,6 +26,7 @@ import auth
 from atlas import travel
 from config import Settings, get_settings
 from graph import builders as b
+from graph.calendar import Dates
 from graph.store import GraphStore, get_store, to_branch_id
 from graph.world import WorldView
 from llm import mock
@@ -165,7 +166,8 @@ def apply_session_delta(state: SimState, config) -> dict[str, Any]:
         delta = mock.session_delta(req.session_summary, world)
     else:
         delta = c.llm().structured(prompts.SESSION_DELTA_SYSTEM,
-                                   prompts.session_delta_user(req.session_summary, world, req.start_day, req.end_day),
+                                   prompts.session_delta_user(req.session_summary, world, req.start_day, req.end_day,
+                                                               Dates.of(world)),
                                    SessionDelta, temperature=0.1, kind="session")
 
     m = Mutator(world, state["session_label"], (state["seed"], "delta"))
@@ -337,9 +339,11 @@ def run_agent_turns(state: SimState, config) -> dict[str, Any]:
             raw = mock.agent_intent(aid, world, ctx, day=hi, since_day=since, seed=state["seed"], round_no=r,
                                     history=history)
         else:
-            raw = c.llm().structured(prompts.AGENT_SYSTEM, prompts.agent_user(ctx, hi, (lo, hi)), AgentIntentLLM, kind="agent")
+            raw = c.llm().structured(prompts.AGENT_SYSTEM, prompts.agent_user(ctx, hi, (lo, hi), dates), AgentIntentLLM,
+                                     kind="agent")
         return _validate_intent(raw, aid, world, resources_of(aid))
 
+    dates = Dates.of(world)
     agents = [a for a in state.get("active_agents", []) if a["id"] in world.docs]
     if c.mock:
         results = [turn(a) for a in agents]
@@ -441,7 +445,8 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
         # run side by side when LLM_CONCURRENCY allows.
         groups = prompts.arbiter_groups(intents, world)
         with layer:  # built here: the homebrew layer is a ContextVar, which worker threads don't inherit
-            users = [prompts.arbiter_user(g, world, hi) for g in groups]
+            dates = Dates.of(world)
+            users = [prompts.arbiter_user(g, world, hi, dates) for g in groups]
 
         def resolve(user: str) -> list[WorldEventDraft]:
             return c.llm().structured(prompts.ARBITER_SYSTEM, user, ArbiterResult, temperature=0.4, kind="arbiter").events
@@ -627,7 +632,8 @@ def propagate_rumors(state: SimState, config) -> dict[str, Any]:
     elif c.mock:
         batch = mock.rumors(events, world, seed=state["seed"], round_no=r)
     else:
-        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world, near), RumorBatch, kind="rumors")
+        batch = c.llm().structured(prompts.RUMOR_SYSTEM, prompts.rumor_user(events, world, near, Dates.of(world)),
+                                   RumorBatch, kind="rumors")
 
     m = Mutator(world, state["session_label"], (state["seed"], "rumor", r))
     out = []

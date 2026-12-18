@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, Calendar, CalendarState } from "../api";
+import { api, Calendar, CalendarRealm, CalendarState, NamedDoc } from "../api";
 import { dateOf, parts, yearLength } from "../calendar";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 
@@ -16,6 +16,11 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
   const [year, setYear] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [factions, setFactions] = useState<NamedDoc[]>([]);
+
+  useEffect(() => {
+    api.names(["Faction"], "main", null).then(setFactions).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     api.calendar().then((s) => {
@@ -41,6 +46,10 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
     setCal({ ...cal, months: cal.months.map((x, j) => (j === i ? { ...x, ...m } : x)) });
   const setFest = (i: number, f: Partial<Calendar["festivals"][number]>) =>
     setCal({ ...cal, festivals: cal.festivals.map((x, j) => (j === i ? { ...x, ...f } : x)) });
+  const realms = cal.realms ?? [];
+  const setRealm = (i: number, r: Partial<CalendarRealm>) =>
+    setCal({ ...cal, realms: realms.map((x, j) => (j === i ? { ...x, ...r } : x)) });
+  const unnamed = factions.filter((f) => !realms.some((r) => r.realm === f.id));
   const span = at.startsWith("f:")
     ? cal.festivals.find((f) => f.name === at.slice(2))?.days ?? 1
     : cal.months[+at]?.days ?? 30;
@@ -50,7 +59,15 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
     try {
       const y = year.trim() === "" ? null : Math.round(+year);
       if (y !== null && Number.isNaN(y)) throw new Error("The year must be a number, or left empty");
-      await api.setCalendar(cal, {
+      // realms name festivals by the calendar's festival name: a festival renamed or removed loses its realm names
+      const tidy = realms.map((r) => {
+        const months = r.months.slice(0, cal.months.length);
+        while (months.length && !months[months.length - 1].trim()) months.pop();
+        const festivals = Object.fromEntries(Object.entries(r.festivals)
+          .filter(([k, v]) => v.trim() && cal.festivals.some((f) => f.name === k)));
+        return { ...r, months, festivals, era: r.era?.trim() || null };
+      });
+      await api.setCalendar({ ...cal, realms: tidy }, {
         day, date, year: y,
         ...(at.startsWith("f:") ? { festival: at.slice(2) } : { month: +at }),
       });
@@ -117,6 +134,7 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
             <Button variant="ghost" className="!px-1.5 !py-0.5" title="Remove this month" disabled={cal.months.length <= 1}
               onClick={() => setCal({
                 ...cal, months: cal.months.filter((_, j) => j !== i),
+                realms: (cal.realms ?? []).map((r) => ({ ...r, months: r.months.filter((_, j) => j !== i) })),
                 festivals: cal.festivals.map((f) => ({ ...f, after: f.after > i ? f.after - 1 : f.after === i ? i - 1 : f.after })),
               })}>✕</Button>
           </div>
@@ -145,6 +163,53 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
         <Button variant="ghost" className="!py-0.5 text-xs" onClick={() => setCal({ ...cal, festivals: [...cal.festivals, { name: "New festival", after: -1, days: 1 }] })}>
           ＋ Festival
         </Button>
+      </div>
+
+      <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-ink-400">
+        Names by realm <span className="normal-case tracking-normal text-ink-500">· same days, their own words</span>
+      </h3>
+      <p className="mt-1 text-xs text-ink-400">
+        A realm can call the months, festivals and era its own way. In forecasts, people and factions see dates in
+        their realm's names: their own faction's, else whoever holds where they are. Leave a name empty to use the one above.
+      </p>
+      <div className="mt-1 space-y-3">
+        {realms.map((r, i) => (
+          <div key={r.realm} className="rounded-lg border border-ink-700 p-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-ink-100">{factions.find((f) => f.id === r.realm)?.name ?? r.realm}</span>
+              <Field label="Era">
+                <input className={cx(small, "!w-28")} value={r.era ?? ""} placeholder={cal.era ?? "—"} maxLength={30}
+                  onChange={(e) => setRealm(i, { era: e.target.value })} />
+              </Field>
+              <Button variant="ghost" className="ml-auto !px-1.5 !py-0.5" title="Remove this realm's names"
+                onClick={() => setCal({ ...cal, realms: realms.filter((_, j) => j !== i) })}>✕</Button>
+            </div>
+            <div className="mt-1 grid grid-cols-2 gap-1 sm:grid-cols-3">
+              {cal.months.map((m, j) => (
+                <input key={`m${j}`} className={small} value={r.months[j] ?? ""} placeholder={m.name} maxLength={40}
+                  aria-label={`${m.name} in this realm`}
+                  onChange={(e) => {
+                    const months = [...r.months];
+                    while (months.length <= j) months.push("");
+                    months[j] = e.target.value;
+                    setRealm(i, { months });
+                  }} />
+              ))}
+              {cal.festivals.map((f) => (
+                <input key={`f${f.name}`} className={small} value={r.festivals[f.name] ?? ""} placeholder={`${f.name} (festival)`}
+                  maxLength={60} aria-label={`${f.name} in this realm`}
+                  onChange={(e) => setRealm(i, { festivals: { ...r.festivals, [f.name]: e.target.value } })} />
+              ))}
+            </div>
+          </div>
+        ))}
+        {unnamed.length > 0 && (
+          <select className={cx(small, "!w-auto")} value="" aria-label="Add a realm's names"
+            onChange={(e) => e.target.value && setCal({ ...cal, realms: [...realms, { realm: e.target.value, months: [], festivals: {} }] })}>
+            <option value="">＋ Names for a realm…</option>
+            {unnamed.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        )}
       </div>
 
       <div className="mt-3"><ErrorBox error={error} /></div>
