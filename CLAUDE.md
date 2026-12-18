@@ -608,6 +608,19 @@ RATE[band])` (worked share = people / (cells x `WORKERS_PER_CELL`)) + `workings`
 `SUPPLY` price and stock factors; `fishmonger` (last in `SHOPS`, so other kinds' seeded counts didn't move) only where fish
 isn't scarce; no atlas = no supply data (usual prices, no fishmonger). Atlas `RESOURCE_COLORS` (`MATERIALS` lives in
 `MapKey.tsx`), `OutputLine`, `WORKINGS` kinds in `AddHere` with a *Produces* picker.
+Goods on the move (phase 2 step 2, `economy.py`): a trade leg's load lives in its JourneyEdge `note` (`"Trading to X with
+grain worth 600 gp"`, `cargo_of`; no schema field). `set_out(m, trav, lo, hosts, world)`: `supplies(w, day, journeys,
+get)` = per province `made`, `supply` (with `delivered`: loads arrived within `IMPORT_DAYS`, scarce -> usual) and
+`imported`; `pick_cargo(origin, dest)` (a `PER_THOUSAND` material plentiful there and not at dest, scarce first; else
+`LUXURIES` the dest doesn't make; `LOAD_GP`/`LOAD_DAYS`); a caravan without `trade_with` at home takes `market_for`
+(nearest `MARKETS` settlements in other provinces, not `_hostile`, within `TRADE_DAYS`, best pay a day), and away from
+home heads home. `trips` adds `CARGO_MARGIN` x load; plundered: the load to the winner and `to`/`cargo` on the host,
+then `shortages` (dest province scarce in it -> `world` event "X runs short in P", `-SHORT`). `raids(m, reports)`:
+a report whose `action` (now on arbiter reports) is in `RAID_ACTIONS` and targets/sits at a working tags the Event
+`raid`; `resources.idle(w, day)` / `workings_in(w, province, day)` leave raided workings out for `IDLE_DAYS`
+(`production(w, provinces, day)`); `royalties` pays a working's share to its own holder (ControlEdge) if not the
+province's. Mock agent section 2b raids known enemy workings; `brief()` gives workings `produces`; `shops.supply_at`
+counts deliveries. Briefing trade rows carry `cargo`/`load`.
 
 ## Dungeons (`backend/dungeon/`)
 

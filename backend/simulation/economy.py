@@ -1,4 +1,4 @@
-"""The economy in a forecast, phase 1 (docs/economy.md): prosperity, taxes, upkeep and caravans. No goods yet.
+"""The economy in a forecast (docs/economy.md): prosperity, taxes, upkeep, raw materials and caravans carrying them.
 
 Each settlement (and each province, for its countryside) has a ``prosperity`` 0-100, missing meaning ``BASELINE``.
 Fights at a place and a change of holder knock it down; it drifts back towards the baseline a little each day, and
@@ -15,12 +15,20 @@ never set is worked out from ``resources`` (:func:`treasury_of`).
 A caravan (``company_kind`` caravan) with ``trade_with`` shuttles between its faction's seat and that place. Each
 arrival pays its faction takings by the size of the two towns and lifts both; one caught on the road
 (``warfare.intercepts``) is plundered: the takings go to the side that beat it. Caravans don't fight for musters.
+A caravan with no ``trade_with`` finds its own market within ``TRADE_DAYS`` (not one held by an enemy) and comes home
+between trips. Each leg carries a load (:func:`pick_cargo`): what its origin's province has plenty of and the other
+end lacks, else metals or gems it doesn't make. A load keeps the place it reaches supplied for ``IMPORT_DAYS`` (scarce
+counts as usual: shop prices, :func:`supplies`) and earns ``CARGO_MARGIN`` of its worth; a plundered load is the
+raiders', and if the place was short of it, it runs short: an event and ``SHORT`` prosperity.
+Mines and other workings (``atlas.resources.WORKINGS``) hit by a hostile action (``RAID_ACTIONS``) stop for
+``resources.IDLE_DAYS``: the event is tagged ``raid`` (:func:`raids`). One held by someone else pays them its royalty.
 
 Deterministic: rolls come from the forecast's seed. No model call.
 """
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from graph.world import active_at
@@ -143,20 +151,31 @@ def takings(m, a: str | None, b: str | None) -> float:
     return gp_between(pa, pb)
 
 
-def set_out(m, trav, lo: int, hosts: list) -> None:
-    """Idle caravans with somewhere to trade leave for the other end (before the round's interceptions)."""
+def set_out(m, trav, lo: int, hosts: list, world=None) -> None:
+    """Idle caravans leave for the other end of their trade, or a market of their own, or home (before the round's
+    interceptions), carrying a load when ``world`` is given (its provinces' output; none without an atlas)."""
+    sup = supplies(world, lo, _all(m, "JourneyEdge"), lambda i: stored(m, i)) if world is not None else {}
     for c in companies(m, lo):
         if c.get("company_kind") != "caravan" or not c.get("location") or journey_at(m, c["@id"], lo):
             continue
         home, other = _ends(m, c)
+        here = m.settlement(c["location"])
+        if not other and world is not None and home and here == m.settlement(home):
+            other = market_for(m, trav, world, c, home, sup, lo)
+        elif not other and home and here != m.settlement(home):
+            other = here  # back from a market of its own: home next
         if not other:
             continue
-        here = m.settlement(c["location"])
         dest = home if here == m.settlement(other) else other
         if not dest or m.settlement(dest) == here:
             continue
-        march(m, trav, c["@id"], dest, lo, "foot", note=f"{TRADE_NOTE} {(stored(m, dest) or {}).get('name', dest)}",
-              report=hosts)
+        load = None
+        if world is not None:
+            a, z = (_province(lambda i: stored(m, i), x) for x in (here, dest))
+            load = pick_cargo(sup.get(a), sup.get(z))
+        march(m, trav, c["@id"], dest, lo, "foot", report=hosts,
+              note=f"{TRADE_NOTE} {(stored(m, dest) or {}).get('name', dest)}"
+                   + (f" with {load[0]} worth {load[1]} gp" if load else ""))
 
 
 def trips(m, lo: int, hi: int, hosts: list) -> tuple[dict[str, float], dict[str, int]]:
@@ -175,14 +194,19 @@ def trips(m, lo: int, hi: int, hosts: list) -> tuple[dict[str, float], dict[str,
         if c.get("company_kind") != "caravan":
             continue
         worth = takings(m, j.get("from_place"), j.get("to_place"))
+        load = cargo_of(j.get("note"))
         if j.get("ended_by_event"):
             h = beat.get(c["@id"])
             winner = (stored(m, h["winner"]) or {}).get("faction") if h else None
+            lost = worth + (load[1] if load else 0)  # the whole load is theirs
             if winner:
-                gp[winner] = gp.get(winner, 0) + worth
+                gp[winner] = gp.get(winner, 0) + lost
             hosts.append({"kind": "plundered", "who": c["@id"], "name": c.get("name"), "by": winner,
-                          "gp": round(worth), "day": end, "event": j["ended_by_event"]})
+                          "gp": round(lost), "day": end, "event": j["ended_by_event"], "to": j.get("to_place"),
+                          **({"cargo": load[0], "load": load[1]} if load else {})})
             continue
+        if load:
+            worth += CARGO_MARGIN * load[1]
         if c.get("faction"):
             gp[c["faction"]] = gp.get(c["faction"], 0) + worth
         for p in (j.get("from_place"), j.get("to_place")):
@@ -190,8 +214,193 @@ def trips(m, lo: int, hi: int, hosts: list) -> tuple[dict[str, float], dict[str,
             if s:
                 lift[s] = lift.get(s, 0) + TRADE
         hosts.append({"kind": "trade", "who": c["@id"], "name": c.get("name"), "to": j.get("to_place"),
-                      "from": j.get("from_place"), "gp": round(worth), "day": end})
+                      "from": j.get("from_place"), "gp": round(worth), "day": end,
+                      **({"cargo": load[0], "load": load[1]} if load else {})})
     return gp, lift
+
+
+# ------------------------------------------------------------------ goods on the move (phase 2, step 2)
+LOAD_GP = 600          # the most a caravan carries a leg, gp
+LOAD_DAYS = 5          # ...and at most this many days of its origin's output of it
+MIN_LOAD_GP = 20       # less isn't worth the trip
+SURPLUS = 2.0          # a material goes where people have less than half as much of it a head
+CARGO_MARGIN = 0.25    # its faction's profit on a load delivered (on top of the takings)
+IMPORT_DAYS = 30       # a load keeps the province it reaches supplied this long (scarce counts as usual)
+SHORT = 5              # prosperity a place loses when a load it was short of is plundered
+TRADE_DAYS = 12        # a caravan with no set route trades at most this many days' walk from home
+MARKETS = 6            # nearest settlements (as the crow flies) it weighs
+LUXURIES = ("tin", "copper", "silver", "gold", "gems")  # sold for profit where they aren't made; dearest last
+RAID_ACTIONS = ("seize", "sabotage", "attack", "steal")
+RAID_TAG = "raid"
+CARGO_RE = re.compile(r" with ([a-z]+) worth (\d+) gp$")
+
+
+def cargo_of(note: str | None) -> tuple[str, int] | None:
+    """A trade journey's load, from its note: ``"Trading to Hull with grain worth 600 gp"`` -> ("grain", 600)."""
+    hit = CARGO_RE.search(str(note or ""))
+    return (hit.group(1), int(hit.group(2))) if hit else None
+
+
+def _province(get, place: str | None) -> str | None:
+    seen = 0
+    while place and seen < 8:
+        d = get(place) or {}
+        if d.get("@type") == "Province":
+            return place
+        if d.get("province"):
+            return d["province"]
+        place, seen = d.get("parent") or d.get("location"), seen + 1
+    return None
+
+
+def delivered(journeys, get, day: int) -> dict[str, set[str]]:
+    """Province -> the materials caravans brought into it in the ``IMPORT_DAYS`` up to ``day`` (not plundered)."""
+    out: dict[str, set[str]] = {}
+    for j in journeys:
+        if not j or j.get("@type") != "JourneyEdge" or j.get("ended_by_event") \
+                or not str(j.get("note") or "").startswith(TRADE_NOTE):
+            continue
+        end, load = j.get("in_world_end"), cargo_of(j.get("note"))
+        if load and end is not None and day - IMPORT_DAYS < end <= day:
+            p = _province(get, j.get("to_place"))
+            if p:
+                out.setdefault(p, set()).add(load[0])
+    return out
+
+
+def people_of(w, province: dict[str, Any]) -> int:
+    """A province's people, its countryside and towns together."""
+    return int(province.get("population") or 0) + sum(
+        int(l.get("population") or 0) for l in w.of_type("Location")
+        if l.get("province") == province["@id"] and not l.get("parent") and l.get("location_type") in SETTLEMENTS)
+
+
+def supplies(w, day: int | None = None, journeys=None, get=None) -> dict[str, dict[str, Any]]:
+    """Each province's ``made`` (gp a day of each material) and ``supply`` (plentiful / usual / scarce, loads
+    delivered lately counted) and ``imported``. Empty without an atlas."""
+    from atlas.resources import supply
+    day = w.day if day is None else day
+    if day is None:
+        day = w.max_day()
+    provinces = w.of_type("Province")
+    made = production(w, provinces, day)
+    got = delivered(w.all.values() if journeys is None else journeys, get or w.get, day)
+    return {p["@id"]: {"made": made[p["@id"]], "imported": sorted(got.get(p["@id"], ())), "people": people_of(w, p),
+                       "supply": supply(made[p["@id"]], people_of(w, p), got.get(p["@id"], ()))}
+            for p in provinces if made.get(p["@id"])}
+
+
+def pick_cargo(origin: dict[str, Any] | None, dest: dict[str, Any] | None) -> tuple[str, int] | None:
+    """What a leg carries from a province to another: something the origin isn't short of and makes ``SURPLUS``
+    times as much of a head as the other, which hasn't plenty (scarce there first); else a metal or gems the other
+    doesn't make. None with nothing worth the trip, or no atlas."""
+    from atlas.resources import PER_THOUSAND
+    if not origin or not dest:
+        return None
+    best: tuple[float, int, str] | None = None
+    for k, gp in origin["made"].items():
+        if k in PER_THOUSAND:
+            here = gp / max(1, origin.get("people") or 1)
+            there = dest["made"].get(k, 0) / max(1, dest.get("people") or 1)
+            if origin["supply"].get(k) == "scarce" or dest["supply"].get(k) == "plentiful" or here < SURPLUS * there:
+                continue
+            score = 2.0 if dest["supply"].get(k) == "scarce" else 1.0
+        elif k in LUXURIES:
+            if dest["made"].get(k, 0) >= gp:
+                continue
+            score = 0.5 + 0.05 * LUXURIES.index(k)
+        else:
+            continue
+        load = int(min(LOAD_GP, gp * LOAD_DAYS))
+        if load >= MIN_LOAD_GP and (best is None or (score, load, k) > best):
+            best = (score, load, k)
+    return (best[2], best[1]) if best else None
+
+
+def _hostile(world, a: str | None, b: str | None) -> bool:
+    if not a or not b or a == b:
+        return False
+    return any(((world.relationship(x, y) or {}).get("trust_score") or 0) < 0 for x, y in ((a, b), (b, a)))
+
+
+def market_for(m, trav, world, c: dict[str, Any], home: str, sup: dict[str, dict[str, Any]], day: int) -> str | None:
+    """Where a caravan with no set route trades next: the settlement within ``TRADE_DAYS`` on foot, in another
+    province and not held by an enemy of its faction, that pays best a day of the trip for the load it would carry
+    there (and the takings)."""
+    from atlas.travel import haversine_km
+    get = lambda i: stored(m, i)  # noqa: E731
+    me = trav.coords(home)
+    prov = _province(get, home)
+    if not me or not sup.get(prov):
+        return None
+    holders = _holders(m, world, day)
+    near = []
+    for s in settlements(m, day):
+        p = _province(get, s["@id"])
+        at = trav.coords(s["@id"]) if p and p != prov and p in sup else None
+        if at and not _hostile(world, c.get("faction"), holders.get(s["@id"]) or holders.get(p)):
+            near.append((haversine_km(me, at), s["@id"], p))
+    best: tuple[float, str] | None = None
+    for _, sid, p in sorted(near)[:MARKETS]:
+        load = pick_cargo(sup[prov], sup[p])
+        if not load:
+            continue
+        days = trav.days(home, sid, "foot")
+        if not days or days > TRADE_DAYS:
+            continue
+        pay = (CARGO_MARGIN * load[1] + takings(m, home, sid)) / days
+        if best is None or (pay, sid) > best:
+            best = (pay, sid)
+    return best[1] if best else None
+
+
+def shortages(m, world, lo: int, hi: int, hosts: list, apply) -> dict[str, int]:
+    """Loads plundered this round on their way to a place short of them: that place runs short (an event, and
+    ``SHORT`` prosperity). Returns the prosperity changes."""
+    from atlas.resources import LABEL, PER_THOUSAND
+    lost = [h for h in hosts if h.get("kind") == "plundered" and h.get("cargo") in PER_THOUSAND and h.get("to")]
+    if not lost:
+        return {}
+    sup = supplies(world, hi, _all(m, "JourneyEdge"), lambda i: stored(m, i))
+    out: dict[str, int] = {}
+    told: set[tuple[str, str]] = set()
+    for h in lost:
+        where = m.settlement(h["to"])
+        p = _province(lambda i: stored(m, i), where)
+        if not where or (sup.get(p) or {}).get("supply", {}).get(h["cargo"]) != "scarce" or (where, h["cargo"]) in told:
+            continue
+        told.add((where, h["cargo"]))
+        out[where] = out.get(where, 0) - SHORT
+        name = (stored(m, where) or {}).get("name", where)
+        hosts.append({"kind": "shortage", "place": where, "name": name, "cargo": h["cargo"], "day": h["day"],
+                      "caravan": h["who"]})
+        apply(WorldEventDraft(
+            title=f"{LABEL[h['cargo']]} runs short in {name}",
+            summary=(f"The {h.get('name') or 'caravan'} bringing {h['cargo']} to {name} was plundered on the road; "
+                     f"{h['cargo']} is scarce there and dear."),
+            event_type="world", day=max(lo + 1, min(hi, h["day"])), location_id=where, target_ids=[where],
+            visibility="public", witnesses=_locals(m, where, hi)[:WITNESSES]))
+    return out
+
+
+def raids(m, reports: list[dict[str, Any]]) -> list[str]:
+    """Workings hit by a hostile action this round: their events are tagged ``raid`` (the working then stands idle
+    for ``resources.IDLE_DAYS``, :func:`atlas.resources.workings`). Returns the workings' ids."""
+    from atlas.resources import WORKINGS
+    hit = []
+    for r in reports:
+        if r.get("action") not in RAID_ACTIONS:
+            continue
+        ev = m.cur(r.get("event"))
+        if not ev:
+            continue
+        for t in [*(r.get("targets") or []), ev.get("location")]:
+            d = stored(m, t) if t else None
+            if d and d.get("@type") == "Location" and d.get("location_type") in WORKINGS and d.get("produces"):
+                m.put({**ev, "tags": sorted(set(ev.get("tags") or []) | {RAID_TAG})})
+                hit.append(t)
+                break
+    return hit
 
 
 # ------------------------------------------------------------------ prosperity
@@ -255,15 +464,16 @@ def fortunes(m, world, lo: int, hi: int, delta: dict[str, int], apply, hosts: li
 
 
 # ------------------------------------------------------------------ raw materials (atlas.resources)
-def production(w, provinces: list[dict[str, Any]] | None = None) -> dict[str, dict[str, float]]:
+def production(w, provinces: list[dict[str, Any]] | None = None, day: int | None = None) -> dict[str, dict[str, float]]:
     """Each province's output a day, gp of each material: its land's yields as worked by its people at its
-    fortunes' rate, plus the places marked as workings in it. Empty without an atlas (or if it can't be read)."""
+    fortunes' rate, plus the places marked as workings in it (not those idle after a raid on ``day``, default the
+    view's). Empty without an atlas (or if it can't be read)."""
     from atlas import resources
     try:
         table = resources.of_atlas(resources.atlas_dir_of(w))
     except Exception:  # noqa: BLE001 - a world whose atlas is missing or broken still runs, without production
         table = {}
-    marked = resources.workings(w)
+    marked = resources.workings(w, day)
     out: dict[str, dict[str, float]] = {}
     for p in provinces if provinces is not None else w.of_type("Province"):
         rate = RATE[band(p.get("prosperity"))]
@@ -288,16 +498,27 @@ def output_of(w, province: dict[str, Any]) -> dict[str, Any]:
 
 
 def royalties(m, world, lo: int, hi: int) -> dict[str, float]:
-    """Gold each faction takes this round as its share of its provinces' output (metals a fifth)."""
-    from atlas.resources import royalty
+    """Gold each faction takes this round as its share of its provinces' output (metals a fifth). A working held by
+    someone other than its province's holder (seized, say) pays its share to them."""
+    from atlas.resources import ROYALTY, WORKING_GP, royalty, workings_in
     holders = _holders(m, world, hi)
     days = max(1, hi - lo)
     provinces = [s for s in (stored(m, p["@id"]) for p in _all(m, "Province") if p) if s and active_at(s, hi)]
     out: dict[str, float] = {}
-    for pid, made in production(world, provinces).items():
-        side = holder_of(m, holders, stored(m, pid))
+    for pid, made in production(world, provinces, hi).items():
+        prov = stored(m, pid)
+        side = holder_of(m, holders, prov)
         if side:
             out[side] = out.get(side, 0) + royalty(made) * days
+        for wk in workings_in(world, pid, hi):
+            own = holders.get(wk["@id"])
+            f = stored(m, own) if own else None
+            if not f or own == side or f["@type"] != "Faction" or f.get("is_party"):
+                continue
+            share = WORKING_GP * RATE[band(prov.get("prosperity"))] * ROYALTY.get(wk["produces"], 0) * days
+            out[own] = out.get(own, 0) + share
+            if side:
+                out[side] = out.get(side, 0) - share
     return out
 
 
@@ -321,10 +542,13 @@ def taxes(m, world, lo: int, hi: int) -> dict[str, float]:
 def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: list, apply, hosts: list) -> None:
     """The round's economy, after its fights: caravan trips, fortunes, then taxes and royalties in, upkeep out."""
     from simulation import warfare
+    for wk in raids(m, reports):
+        hosts.append({"kind": "raid", "place": wk, "name": (stored(m, wk) or {}).get("name"), "day": hi})
     trade_gp, lift = trips(m, lo, hi, hosts)
     delta = shocks(m, reports)
-    for k, v in lift.items():
-        delta[k] = delta.get(k, 0) + v
+    for part in (lift, shortages(m, world, lo, hi, hosts, apply)):
+        for k, v in part.items():
+            delta[k] = delta.get(k, 0) + v
     fortunes(m, world, lo, hi, delta, apply, hosts)
     income = taxes(m, world, lo, hi)
     for f, gp in list(trade_gp.items()) + list(royalties(m, world, lo, hi).items()):

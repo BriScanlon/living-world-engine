@@ -229,6 +229,24 @@ def agent_intent(agent_id: str, world: WorldView, ctx: dict[str, Any], *, day: i
             else:
                 opt(p * 0.85, "ally", t, f"{name} {kind.lower()} {world.name(t)} as a closer ally.")
 
+    # --- 2b. Raid a mine or other working an enemy holds (it stands idle a while: simulation.economy.raids)
+    from atlas.resources import METALS, WORKINGS
+    if my_faction or me.get("@type") == "Faction":
+        side = my_faction or agent_id
+        for k in ctx["known_world"]:
+            wk = world.get(k["id"]) if k["type"] == "Location" else None
+            if not wk or wk.get("location_type") not in WORKINGS or not wk.get("produces"):
+                continue
+            holder = owner(wk["@id"]) or owner(wk.get("province") or "")
+            if not holder or holder in allies or holder == side:
+                continue
+            tr = min(trust.get(holder, 0), (world.relationship(side, holder) or {}).get("trust_score", 0))
+            if tr < 0:
+                rich = 0.15 if wk["produces"] in METALS else 0
+                opt(0.55 + rich, "seize" if resources >= 40 else "sabotage", wk["@id"],
+                    f"{world.name(holder)} grows rich on {world.name(wk['@id'])}'s {wk['produces']}; "
+                    f"{name} means to stop it.")
+
     for g in ctx["goals"]:
         if g.get("target_id"):
             continue

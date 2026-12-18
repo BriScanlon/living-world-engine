@@ -59,6 +59,7 @@ WORKINGS = ("mine", "quarry", "lumber camp", "fishery", "farm")  # places the DM
 WORKING_GP = 200               # what a marked working adds a day, of its ``produces``
 ROYALTY = {**{m: 0.20 for m in METALS}, "timber": 0.05, "stone": 0.05, "fish": 0.05, "grain": 0.0, "livestock": 0.0}
 VERSION = 1
+IDLE_DAYS = 30                 # a working raided (an event tagged raid, simulation.economy.raids) stands idle this long
 
 
 def _seed(lon: float, lat: float, what: str) -> float:
@@ -202,30 +203,62 @@ def royalty(made: dict[str, float]) -> float:
     return sum(v * ROYALTY.get(k, 0) for k, v in made.items())
 
 
-def workings(w) -> dict[str, dict[str, float]]:
-    """Places the DM marked as producing: province id -> {material: gp a day}, and each one's own output."""
-    out: dict[str, dict[str, float]] = {}
-    for l in w.of_type("Location"):
-        what = (l.get("produces") or "").strip().lower()
-        if l.get("location_type") in WORKINGS and what in MATERIALS:
-            prov = l.get("province")
-            p = l
-            seen = 0
-            while not prov and p and p.get("parent") and seen < 6:
-                p, seen = w.get(p["parent"]), seen + 1
-                prov = (p or {}).get("province")
-            if prov:
-                d = out.setdefault(prov, {})
-                d[what] = d.get(what, 0) + WORKING_GP
+def _province_of(w, l: dict[str, Any]) -> str | None:
+    prov, p, seen = l.get("province"), l, 0
+    while not prov and p and p.get("parent") and seen < 6:
+        p, seen = w.get(p["parent"]), seen + 1
+        prov = (p or {}).get("province")
+    return prov
+
+
+def idle(w, day: int | None) -> set[str]:
+    """Workings raided in the ``IDLE_DAYS`` up to ``day`` (targets or places of events tagged raid)."""
+    if day is None:
+        return set()
+    out: set[str] = set()
+    for e in w.all.values():
+        if e.get("@type") == "Event" and "raid" in (e.get("tags") or []) \
+                and day - IDLE_DAYS < (e.get("in_world_start") or 0) <= day:
+            out.update(e.get("targets") or [])
+            if e.get("location"):
+                out.add(e["location"])
     return out
 
 
-def supply(made: dict[str, float], people: int) -> dict[str, str]:
-    """Plenty / usual / scarce of each material for a province's shops, by what it makes per head."""
+def workings_in(w, province: str | None = None, day: int | None = None) -> list[dict[str, Any]]:
+    """Places the DM marked as producing (in ``province``, if given) that are working on ``day`` (default the
+    view's): not idle after a raid."""
+    day = getattr(w, "day", None) if day is None else day
+    down = idle(w, day)
+    out = []
+    for l in w.of_type("Location"):
+        what = (l.get("produces") or "").strip().lower()
+        if l.get("location_type") in WORKINGS and what in MATERIALS and l["@id"] not in down:
+            if province is None or _province_of(w, l) == province:
+                out.append({**l, "produces": what})
+    return out
+
+
+def workings(w, day: int | None = None) -> dict[str, dict[str, float]]:
+    """Places the DM marked as producing, by province: province id -> {material: gp a day} (idle ones left out)."""
+    out: dict[str, dict[str, float]] = {}
+    for l in workings_in(w, None, day):
+        prov = _province_of(w, l)
+        if prov:
+            d = out.setdefault(prov, {})
+            d[l["produces"]] = d.get(l["produces"], 0) + WORKING_GP
+    return out
+
+
+def supply(made: dict[str, float], people: int, imported=()) -> dict[str, str]:
+    """Plenty / usual / scarce of each material for a province's shops, by what it makes per head; a material
+    caravans brought in lately (``imported``) is never scarce."""
     out = {}
     for k, per_k in PER_THOUSAND.items():
         have = made.get(k, 0) / max(1, people) * 1000
         out[k] = "plentiful" if have >= per_k * 2 else "scarce" if have < per_k / 4 else "usual"
+        if out[k] == "scarce" and k in imported:
+            out[k] = "usual"
     return out
 
 
