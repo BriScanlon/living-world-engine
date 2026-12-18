@@ -333,7 +333,7 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-ink-100">{e.title}</span>
-                      <Badge tone="slate">{e.event_type.replace("_", " ")}</Badge>
+                      <Badge tone="slate">{e.event_type === "letter" ? "✉ letter" : e.event_type.replace("_", " ")}</Badge>
                       <Badge tone={visibilityTone(e.visibility)}>{e.visibility}</Badge>
                       {e.location && <span className="text-xs text-ink-400">@ {e.location.name}</span>}
                       <OpenInVtt place={e.place} day={e.day} />
@@ -590,6 +590,7 @@ function Rumors({ data }: { data: BriefingT }) {
               <figcaption className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-400">
                 <span>— {r.speaker ?? "someone"}, {r.location.name}, <Day day={r.day} short /></span>
                 <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>
+                {!!r.hops && <span title="Carried here by travellers from a town that heard it first">passed on{r.hops > 1 ? ` ×${r.hops}` : ""}</span>}
                 <span className="ml-auto flex items-center gap-2">
                   <OpenInVtt place={r.place} day={r.day} />
                   <button className="text-ember-300 hover:text-ember-400" onClick={() => navigator.clipboard?.writeText(r.dialogue)}>copy</button>

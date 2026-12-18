@@ -245,6 +245,8 @@ SCHEMA: list[dict[str, Any]] = [
         "accuracy": "Accuracy",
         "about_event": _opt("Event"),
         "location": "Location",
+        "heard_from": _opt("xsd:string"),  # the rumour it was passed on from (simulation.news.onward)
+        "hops": _opt("xsd:integer"),  # tellings since it was first heard near its event
     },
     # ---------------------------------------------------------------- edges
     {
