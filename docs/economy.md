@@ -100,6 +100,20 @@ town was short of it, it runs short: an event, -5 prosperity, dearer prices. A h
 attack, steal) at a mine or other working stops it for 30 days; one held by someone other than its province's holder
 pays the royalty to them. The load is written in the journey's note, so there's no new schema.
 
+## Treasure and magic (done)
+
+Agreed with the DM on 2026-12-14 (items 1 to 4 of "treasure and magic from adventurers", plus the magic attitude):
+- **Hoards come home.** NPC adventurers who clear a lair bring back coin by the strongest monster's tier (the dungeon
+  builder's hoard sizes) and spend it in the nearest town, as far as that town can pay.
+- **Treasure-trove law.** The land's holder takes a fifth. A holder that shuns magic seizes the magic items found.
+- **Boom towns.** Loot coin spent lately raises a town's prices, up to +25% when it has taken all it can.
+- **Black market.** The party can sell magic where it's shunned only on the black market: secret, with no lift or
+  toll, and a 25% chance the holder learns of it.
+- **Lairs** lower the fortunes nearby towns settle at (-5 each within 25 km, -15 at most) and fall on caravans whose
+  road passes within 10 km (30% a lair), until they're cleared.
+
+Later, with goods and harvests: spellcasting services, magic that works the land, magic items counted as wealth.
+
 ## Phase 2: market towns with goods bands (after the calendar)
 
 - About 8 categories: grain/food, livestock, timber, ore/metal, cloth, tools/arms, luxuries, reagents.

@@ -581,6 +581,18 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   days (the event is tagged *raid*), and agents who know of one held by an enemy may go after it. A working held by
   someone other than its province's holder (seized, say) pays the royalty to them. The briefing's **Trade &
   fortunes** shows what each caravan carried.
+* **Treasure and magic** (`backend/simulation/treasure.py`) — an NPC adventuring company that clears a lair brings
+  its **hoard** home: coin by the strongest monster's challenge (the dungeon builder's hoard sizes). The land's holder
+  takes a fifth (**treasure-trove law**), the rest goes to the company's faction, and it's spent in the nearest town
+  as far as that town can pay, which lifts it like a sale. **Boom towns:** coin from loot spent in a town over the
+  last 30 days, the party's sales included, puts its shop prices up, by as much as 25% once it has taken all it can
+  pay (the Shops tab says *loot money: +N%*). **Magic where it's shunned:** a holder whose *Magic* is *shunned*
+  seizes the magic items adventurers find on its land, and the party can't sell magic openly there. Tick *It's magic*
+  and *On the black market* on the Shops tab's sale: a secret sale with no lift for the town and no cut for the
+  holder, and a one-in-four chance the holder hears of it. **Lairs** with living monsters (out in the country: not a town's own sewers, nor a province's wilds) weigh on every settlement
+  within 25 km: their fortunes settle 5 lower for each (15 at most) until the lair is cleared, so clearing the
+  Blackfen lets Greywater thrive. A caravan whose road passes within 10 km of a lair is set on 30% of the time
+  (an event); it loses its load and takings, and a town short of what it carried runs short.
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;
@@ -1126,7 +1138,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
 | GET | `/api/world/shops?place=` | a settlement's shops, generated: counts by kind, the first few with keeper and stock |
 | POST | `/api/world/shops` | make one shop of the sheet real (`{place, kind, index}`): the shop, keeper, staff, stock |
-| POST | `/api/world/sell` | the party sells loot in a settlement (`{place, gp, what}`); refused past what it can pay |
+| POST | `/api/world/sell` | the party sells loot in a settlement (`{place, gp, what, magic?, black_market?}`); refused past what it can pay, and magic where it's shunned unless on the black market |
 | GET | `/api/dungeons/suggest?lon=&lat=` | the dungeon wizard's choices for a spot: kinds (names, hooks, denizens, masters), the party, creatures nearby |
 | POST | `/api/dungeons/plan` | preview a dungeon from the wizard's spec (nothing saved): levels, rooms, keys |
 | POST | `/api/dungeons` | make it in the world; `to_vtt` draws its levels for the VTT (a job) |

@@ -20,6 +20,8 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [gp, setGp] = useState("");
   const [what, setWhat] = useState("");
+  const [magic, setMagic] = useState(false);
+  const [black, setBlack] = useState(false);
   const [sold, setSold] = useState<SaleResult | null>(null);
 
   const load = () => {
@@ -48,9 +50,11 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
     setBusy("sell");
     setErr(null);
     try {
-      setSold(await api.sell({ place, gp: n, what: what.trim(), branch, day }));
+      setSold(await api.sell({ place, gp: n, what: what.trim(), branch, day, magic, black_market: magic && black }));
       setGp("");
       setWhat("");
+      setMagic(false);
+      setBlack(false);
       load();
       onChanged();
     } catch (e: any) {
@@ -70,6 +74,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
         {sheet.prosperity != null && <span className="font-mono text-xs text-ink-400"> ({sheet.prosperity})</span>}
         {" · "}prices {pct === 0 ? "as the book" : pct > 0 ? `+${pct}%` : `${pct}%`}
         {" · "}serves about {sheet.catchment.toLocaleString()} people
+        {!!sheet.boom && <span className="text-amber-300" title="Coin from loot spent here lately has put prices up"> · loot money: +{Math.round(sheet.boom * 100)}%</span>}
       </p>
       {sheet.supply && Object.values(sheet.supply).some((v) => v !== "usual") && (
         <p className="text-xs text-ink-400" title="From what the province's land produces for its people: plentiful is cheaper and fuller, scarce dearer and thin">
@@ -133,10 +138,22 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
             onChange={(e) => setWhat(e.target.value)} />
           <Button disabled={!gp || busy === "sell"} onClick={sell}>{busy === "sell" ? "Selling…" : "Sell"}</Button>
         </div>
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-300">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={magic} onChange={(e) => setMagic(e.target.checked)} /> It's magic
+          </label>
+          {magic && (
+            <label className="flex items-center gap-1.5" title="Where the holder shuns magic: a secret sale, no lift for the town, and a chance the holder hears of it">
+              <input type="checkbox" checked={black} onChange={(e) => setBlack(e.target.checked)} /> On the black market
+            </label>
+          )}
+        </div>
         {sold && (
           <p className="mt-1 text-xs text-emerald-300">
-            Sold for {sold.gp} gp; {sheet.name} {sold.prosperity.after > sold.prosperity.before ? "is the richer for it" : "took it"}
-            {sold.toll && ` (the holder's cut: ${sold.toll.points} point${sold.toll.points === 1 ? "" : "s"})`}.
+            {sold.black_market
+              ? `Sold on the black market for ${sold.gp} gp${sold.caught ? ", and word of it reached the holder" : ", quietly"}. `
+              : <>Sold for {sold.gp} gp; {sheet.name} {sold.prosperity && sold.prosperity.after > sold.prosperity.before ? "is the richer for it" : "took it"}
+                {sold.toll && ` (the holder's cut: ${sold.toll.gp} gp)`}. </>}
             It can pay about {sold.left} gp more this month.
           </p>
         )}
