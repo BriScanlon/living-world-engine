@@ -510,6 +510,8 @@ class SellBody(BaseModel):
     what: str = ""
     branch: str = MAIN
     day: int | None = None
+    magic: bool = False          # magic items: refused where the holder shuns magic...
+    black_market: bool = False   # ...unless sold on the black market (secret, may be found out)
 
 
 @router.post("/world/sell")
@@ -517,7 +519,7 @@ def world_sell(body: SellBody) -> dict[str, Any]:
     """The party sells loot in a settlement (simulation.economy.sell): refused past what the town can pay."""
     from simulation.economy import sell
     try:
-        return sell(_store(), body.place, body.gp, body.what, body.branch, body.day)
+        return sell(_store(), body.place, body.gp, body.what, body.branch, body.day, body.magic, body.black_market)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 

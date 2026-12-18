@@ -478,11 +478,14 @@ export interface ShopSheet {
   place: string; name: string; day: number;
   /** ruined | poor | steady | thriving (simulation/economy.py) */
   fortunes: string; prosperity: number | null; catchment: number; buildings: Record<string, number>;
-  price_change: number; supply?: Partial<Record<Material, "plentiful" | "usual" | "scarce">>; kinds: { kind: string; label: string; count: number; shops: Shop[] }[];
+  price_change: number; /** prices up from loot coin spent here lately (simulation/treasure.py) */ boom?: number;
+  supply?: Partial<Record<Material, "plentiful" | "usual" | "scarce">>; kinds: { kind: string; label: string; count: number; shops: Shop[] }[];
 }
 export interface SaleResult {
-  event: string; day: number; gp: number; prosperity: { before: number; after: number };
-  toll: { faction: string; points: number } | null; left: number;
+  event: string; day: number; gp: number; prosperity: { before: number; after: number } | null;
+  toll: { faction: string; gp: number } | null; left: number;
+  /** a sale of magic: the holder's attitude (open | distrusted | shunned); black-market sales say if they were found out */
+  attitude?: string | null; black_market?: boolean; caught?: boolean; caught_by?: string | null;
 }
 
 export interface PlaceDetail {
@@ -830,7 +833,8 @@ export const api = {
     req<ShopSheet>(`/world/shops?place=${enc(place)}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   shopReal: (body: { place: string; kind: string; index: number; branch: string; day: number | null }) =>
     req<{ id: string; day: number }>("/world/shops", json(body)),
-  sell: (body: { place: string; gp: number; what: string; branch: string; day: number | null }) =>
+  sell: (body: { place: string; gp: number; what: string; branch: string; day: number | null; magic?: boolean;
+    black_market?: boolean }) =>
     req<SaleResult>("/world/sell", json(body)),
   dungeonTable: (id: string, body: { level: number; redraw?: boolean; branch: string }) =>
     req<{ job?: string | null; asset_id?: string }>(`/dungeons/${id.replace(/^Location\//, "")}/table`, json(body)),

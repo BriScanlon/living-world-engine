@@ -173,10 +173,11 @@ def money(gp: float) -> str:
 
 def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_province: int, day: int,
           atlas_dir: Path | None = None, catalogue_prices: dict[str, float] | None = None,
-          supply: dict[str, str] | None = None, magic: float = 1.0) -> dict[str, Any]:
+          supply: dict[str, str] | None = None, magic: float = 1.0, boom: float = 0.0) -> dict[str, Any]:
     """The shops of ``place`` (a settlement Location doc) on ``day``: counts by kind, the first few in full.
     ``supply``: plentiful / usual / scarce of each material in its province (atlas.resources.supply); ``magic``: the
-    share of magic shops its holder allows (:data:`MAGIC`)."""
+    share of magic shops its holder allows (:data:`MAGIC`); ``boom``: prices up from loot coin spent there lately
+    (simulation.treasure.boom)."""
     from simulation.economy import PRICES as BY_BAND, band
     fortunes = band(place.get("prosperity"))
     people = catchment(place, province, towns_in_province)
@@ -192,7 +193,7 @@ def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_provi
             rng = _rng("shop", place["@id"], kind, i)       # who and what: the same every day
             name, keeper = _name(kind, rng)
             local = SUPPLY[supply.get(MADE_OF.get(kind, ""), "usual")]
-            dear = (1 + BY_BAND[fortunes] + rng.uniform(-HAGGLE, HAGGLE)) * local[0]
+            dear = (1 + BY_BAND[fortunes] + boom + rng.uniform(-HAGGLE, HAGGLE)) * local[0]
             today = _rng("stock", place["@id"], kind, i, day // 7)  # what's on the shelves changes weekly
             stock = []
             for key in lines:
@@ -207,7 +208,7 @@ def sheet(place: dict[str, Any], province: dict[str, Any] | None, towns_in_provi
         kinds.append({"kind": kind, "label": label, "count": total, "shops": shops})
     return {"place": place["@id"], "name": place.get("name"), "day": day, "fortunes": fortunes,
             "prosperity": place.get("prosperity"), "catchment": people, "buildings": buildings,
-            "price_change": BY_BAND[fortunes], "kinds": kinds,
+            "price_change": round(BY_BAND[fortunes] + boom, 3), "boom": boom, "kinds": kinds,
             "supply": {MADE_OF[k["kind"]]: supply.get(MADE_OF[k["kind"]], "usual") for k in kinds if k["kind"] in MADE_OF}}
 
 
@@ -284,7 +285,8 @@ def for_place(store, place_id: str, branch: str = "main", day: int | None = None
     except ValueError:
         folder = None
     prices = {p["item"].lower(): float(p["gp"]) for p in catalogue.load().get("prices", []) if p.get("gp") is not None}
-    return sheet(place, province, towns, day, folder, prices, supply, magic)
+    from simulation.treasure import boom
+    return sheet(place, province, towns, day, folder, prices, supply, magic, boom(w, place, day))
 
 
 def counts_for(w, place: dict[str, Any] | None) -> dict[str, int] | None:

@@ -1,7 +1,8 @@
 """Adventuring parties in a forecast: a company of kind ``adventurers`` with nothing to do picks a lair it knows of
 (what its people and faction know, and the talk of the town where it stands), one it can likely
 beat, sooner one somebody fears (a bounty), and marches there. Arrived, it fights whatever lairs there: won, the
-monsters are slain and the loot there is its leader's; lost, it loses men, maybe one of its own, and falls back home.
+monsters are slain and the loot there is its leader's (but magic is seized where the land's holder shuns it), and
+the lair's coin comes home (``simulation.treasure.bring_home``); lost, it loses men, maybe one of its own, and falls back home.
 Deterministic: strengths from ``simulation.strength``, rolls from the forecast's seed.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from typing import Any
 from llm.mock import rng_for
 from simulation.models import ControlChange, WorldEventDraft
 from simulation.strength import force, unit
+from simulation.treasure import bring_home, seized
 from simulation.warfare import LOSS, _all, companies, home_of, journey_at, lose, march, stored
 
 QUEST_DAYS = 12      # the furthest a party goes for a lair, in days on foot
@@ -110,13 +112,19 @@ def fight(m, world, c: dict[str, Any], lair: str, mons: list[dict[str, Any]], da
                 ({lair} | {l["@id"] for l in _all(m, "Location") if l and l.get("parent") == lair})
                 and (stored(m, i["@id"]) or {}).get("in_world_end") is None]
         taker = c.get("leader") or (people[0]["@id"] if people else c.get("faction"))
+        crown, magic = seized(world, lair, c.get("faction"), loot)  # a land that shuns magic takes it
+        kept = [i for i in loot if i["@id"] not in magic]
         draft = WorldEventDraft(
             title=f"{c['name']} clear {world.name(lair)}", event_type="conflict", day=day, actor_ids=who,
             summary=f"{c['name']} fought {names} at {world.name(lair)} and won"
-                    + (f", carrying off {', '.join(world.name(i['@id']) for i in loot[:3])}." if loot and taker else "."),
+                    + (f", carrying off {', '.join(world.name(i['@id']) for i in kept[:3])}" if kept and taker else "")
+                    + (f"; {world.name(crown)}, which shuns magic, seized "
+                       f"{', '.join(world.name(i) for i in sorted(magic)[:3])}" if magic else "") + ".",
             target_ids=[x["@id"] for x in mons], location_id=lair, killed_ids=[x["@id"] for x in mons],
-            control_changes=[ControlChange(target_id=i["@id"], new_controller_id=taker, kind="OWNS") for i in loot]
-            if taker else [], witnesses=[x for x in [c.get("faction"), *who[1:]] if x])
+            control_changes=([ControlChange(target_id=i["@id"], new_controller_id=taker, kind="OWNS") for i in kept]
+                             if taker else [])
+                            + [ControlChange(target_id=i, new_controller_id=crown, kind="OWNS") for i in sorted(magic)],
+            witnesses=[x for x in [c.get("faction"), *who[1:], crown] if x])
     else:
         fallen = min(people, key=lambda x: (x.get("level") or 0, x["@id"])) if people and rng.random() < DEATH else None
         draft = WorldEventDraft(
@@ -127,6 +135,8 @@ def fight(m, world, c: dict[str, Any], lair: str, mons: list[dict[str, Any]], da
             killed_ids=[fallen["@id"]] if fallen else [], witnesses=[x for x in [c.get("faction"), *who[1:]] if x])
     rep = apply(draft)
     lose(m, c["@id"], LOSS["won" if won else "lost"], day, rep["event"], "battle", hosts)
+    if won:
+        bring_home(m, trav, world, c, lair, mons, day, seed, round_no, hosts)  # the coin, spent in the nearest town
     hosts.append({"kind": "quest", "who": c["@id"], "name": c["name"], "lair": lair, "won": won,
                   "chance": round(p, 2), "day": day, "event": rep["event"],
                   "slain": [x["@id"] for x in mons] if won else [], "loot": [cc.target_id for cc in draft.control_changes]})

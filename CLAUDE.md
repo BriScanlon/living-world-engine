@@ -621,6 +621,18 @@ a report whose `action` (now on arbiter reports) is in `RAID_ACTIONS` and target
 (`production(w, provinces, day)`); `royalties` pays a working's share to its own holder (ControlEdge) if not the
 province's. Mock agent section 2b raids known enemy workings; `brief()` gives workings `produces`; `shops.supply_at`
 counts deliveries. Briefing trade rows carry `cargo`/`load`.
+Treasure and magic (`simulation/treasure.py`): `quests.fight` won -> `seized(world, lair, side, loot)` (the lair's
+`spies._holder` with `magic` shunned and not the finders' side takes `is_magic` items: OWNS in the same event) and
+`bring_home` (`hoard_gp` = `dungeon.kinds.HOARD_COINS[tier_of(mons)]` seeded; `TROVE` to the holder; `spent` =
+min(rest, `economy.liquidity`) in `nearest_town` as a `sale` Event tagged `hoard` + `gp:`; host kind `hoard`).
+`economy.step` adds hoard income (faction and holder), `SOLD` for each spent hoard, `fortunes(..., menace)` with
+`treasure.menace(m, trav, day)` (settlements within `LAIR_KM` of `quests.lairs` outside settlements and not `AMBIENT` wilds, lower their target by `LAIR_WEIGH`
+each, `LAIR_MAX`), and `trips(..., trav, seed, round_no)` asks `treasure.ambushed` (route within `AMBUSH_KM` of a lair,
+seeded `AMBUSH`; the same lairs): a `plundered` host with `lair`, a `conflict` Event, and the
+JourneyEdge `ended_by_event` so `delivered` leaves the load out. `treasure.boom(w, place, day)` (`BOOM_MAX` x sold
+lately / liquidity cap) goes into `shops.sheet(boom=)` (`boom`, `price_change`). `economy.sell(magic=, black_market=)`:
+`treasure.attitude` shunned refuses unless black market (secret Event tagged `black market`, no lift or toll, `CAUGHT`
+seeded by the sale's salt -> the holder KNOWS it). Shops tab: *It's magic* / *On the black market*.
 
 ## Dungeons (`backend/dungeon/`)
 

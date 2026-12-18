@@ -32,6 +32,7 @@ import re
 from typing import Any
 
 from graph.world import active_at
+from simulation import treasure
 from simulation.models import WorldEventDraft
 from simulation.warfare import _all, _locals, _set, companies, home_of, journey_at, march, stored
 
@@ -178,7 +179,8 @@ def set_out(m, trav, lo: int, hosts: list, world=None) -> None:
                    + (f" with {load[0]} worth {load[1]} gp" if load else ""))
 
 
-def trips(m, lo: int, hi: int, hosts: list) -> tuple[dict[str, float], dict[str, int]]:
+def trips(m, lo: int, hi: int, hosts: list, trav=None, seed: Any = None,
+          round_no: int = 0) -> tuple[dict[str, float], dict[str, int]]:
     """Caravan legs that ended this round: arrived (takings to its faction, both ends lifted) or cut short by an
     interception (takings to whoever beat it). Returns (gp by faction, prosperity by place)."""
     gp: dict[str, float] = {}
@@ -204,6 +206,13 @@ def trips(m, lo: int, hi: int, hosts: list) -> tuple[dict[str, float], dict[str,
             hosts.append({"kind": "plundered", "who": c["@id"], "name": c.get("name"), "by": winner,
                           "gp": round(lost), "day": end, "event": j["ended_by_event"], "to": j.get("to_place"),
                           **({"cargo": load[0], "load": load[1]} if load else {})})
+            continue
+        lair = treasure.ambushed(m, trav, j, end, seed, round_no) if trav is not None and seed is not None else None
+        if lair:  # monsters on the road: the load and the takings are lost
+            hosts.append({"kind": "plundered", "who": c["@id"], "name": c.get("name"), "by": None, "lair": lair,
+                          "journey": j["@id"],
+                          "gp": round(worth + (load[1] if load else 0)), "day": end, "event": None,
+                          "to": j.get("to_place"), **({"cargo": load[0], "load": load[1]} if load else {})})
             continue
         if load:
             worth += CARGO_MARGIN * load[1]
@@ -429,15 +438,18 @@ def drift(p: int, days: int, target: int = BASELINE) -> int:
     return p
 
 
-def fortunes(m, world, lo: int, hi: int, delta: dict[str, int], apply, hosts: list) -> None:
-    """Move each place's prosperity (drift, then the round's shocks and trade); a change of band is an event."""
+def fortunes(m, world, lo: int, hi: int, delta: dict[str, int], apply, hosts: list,
+             menace: dict[str, int] | None = None) -> None:
+    """Move each place's prosperity (drift, then the round's shocks and trade); a change of band is an event.
+    ``menace``: how far living lairs nearby pull down what a place settles at (``treasure.menace``)."""
+    menace = menace or {}
     places = {d["@id"]: d for d in settlements(m, hi)}
     places.update({p["@id"]: stored(m, p["@id"]) for p in _all(m, "Province") if p and stored(m, p["@id"])})
     holders = _holders(m, world, hi)
     target = {}
     for i, d in places.items():
         side = holder_of(m, holders, d)
-        target[i] = BASELINE + BURDENS[burden_of(stored(m, side) if side else None)][1]
+        target[i] = BASELINE + BURDENS[burden_of(stored(m, side) if side else None)][1] + menace.get(i, 0)
     for pid in sorted(set(delta) | {i for i, d in places.items()
                                     if d.get("prosperity") is not None or target[i] != BASELINE}):
         d = places.get(pid)
@@ -544,14 +556,33 @@ def step(m, trav, world, lo: int, hi: int, seed: Any, round_no: int, reports: li
     from simulation import warfare
     for wk in raids(m, reports):
         hosts.append({"kind": "raid", "place": wk, "name": (stored(m, wk) or {}).get("name"), "day": hi})
-    trade_gp, lift = trips(m, lo, hi, hosts)
+    trade_gp, lift = trips(m, lo, hi, hosts, trav, seed, round_no)
+    for h in hosts:
+        if h.get("kind") == "plundered" and h.get("lair") and lo < h["day"] <= hi:
+            to = (stored(m, h["to"]) or {}).get("name", "the road") if h.get("to") else "the road"
+            rep = apply(WorldEventDraft(
+                title=f"Monsters fall on {h.get('name') or 'a caravan'}",
+                summary=f"Creatures out of {world.name(h['lair'])} fell on {h.get('name') or 'a caravan'} on its way "
+                        f"to {to}" + (f" and the {h['cargo']} it carried was lost." if h.get("cargo") else "."),
+                event_type="conflict", day=h["day"], actor_ids=[h["who"]], location_id=h["lair"], visibility="public",
+                witnesses=[x for x in [(stored(m, h["who"]) or {}).get("faction")] if x]))
+            h["event"] = rep["event"]
+            j = m.cur(h["journey"])
+            if j:  # the load never got there (``delivered`` leaves it out; the briefing shows it lost)
+                m.put({**j, "ended_by_event": rep["event"]})
     delta = shocks(m, reports)
-    for part in (lift, shortages(m, world, lo, hi, hosts, apply)):
+    spent = {}
+    for h in hosts:
+        if h.get("kind") == "hoard" and h.get("spent") and h.get("town"):
+            spent[h["town"]] = spent.get(h["town"], 0) + SOLD  # coin from a hoard spent there
+    for part in (lift, shortages(m, world, lo, hi, hosts, apply), spent):
         for k, v in part.items():
             delta[k] = delta.get(k, 0) + v
-    fortunes(m, world, lo, hi, delta, apply, hosts)
+    fortunes(m, world, lo, hi, delta, apply, hosts, treasure.menace(m, trav, hi) if trav is not None else None)
     income = taxes(m, world, lo, hi)
-    for f, gp in list(trade_gp.items()) + list(royalties(m, world, lo, hi).items()):
+    hoards = [(h["faction"], h["gp"] - h["trove"]) for h in hosts if h.get("kind") == "hoard" and h.get("faction")] \
+        + [(h["holder"], h["trove"]) for h in hosts if h.get("kind") == "hoard" and h.get("holder")]
+    for f, gp in list(trade_gp.items()) + list(royalties(m, world, lo, hi).items()) + hoards:
         income[f] = income.get(f, 0) + gp
     for f in _all(m, "Faction"):
         s = stored(m, f["@id"]) if f else None
@@ -666,9 +697,12 @@ def liquidity(w, place: dict[str, Any], day: int) -> float:
 TOLL = 0.10  # the holder's cut of a sale, in its treasury
 
 
-def sell(store, place_id: str, gp: int, what: str = "", branch: str = "main", day: int | None = None) -> dict[str, Any]:
+def sell(store, place_id: str, gp: int, what: str = "", branch: str = "main", day: int | None = None,
+         magic: bool = False, black_market: bool = False) -> dict[str, Any]:
     """The party sells loot for ``gp`` in a settlement: refused past what the place can pay lately (``liquidity``);
-    else an Event (tags carry the gold), the place's prosperity up ``SOLD``, the holder's toll in its treasury."""
+    else an Event (tags carry the gold), the place's prosperity up ``SOLD``, the holder's toll in its treasury.
+    ``magic`` where the holder shuns magic is refused unless ``black_market``: then a secret sale, no lift, no toll,
+    and a ``treasure.CAUGHT`` chance the holder hears of it (it then KNOWS the event)."""
     import uuid
     from graph import builders as b
     from graph.world import WorldView
@@ -680,18 +714,36 @@ def sell(store, place_id: str, gp: int, what: str = "", branch: str = "main", da
         raise ValueError("Loot is sold in a settlement: a village, a town or a city")
     if gp <= 0:
         raise ValueError("Sell for some gold")
+    stance = treasure.attitude(w, place_id) if magic else "open"
+    if stance == "shunned" and not black_market:
+        raise ValueError(f"Magic can't be sold openly in {place['name']}: its holder shuns magic. "
+                         f"Try the black market, or another realm")
     can = liquidity(w, place, day)
     if gp > can:
         raise ValueError(f"Nobody in {place['name']} can pay {gp} gp just now: {int(can)} gp at most "
                          f"(it is {band(place.get('prosperity'))}, and paid out {int(sold_lately(w, place_id, day))} gp "
                          f"in the last {LIQUIDITY_DAYS} days)")
+    hidden = magic and black_market and stance == "shunned"
     party = w.party
-    title = f"{party['name'] if party else 'The party'} sells {what or 'loot'} in {place['name']}"
+    title = (f"{party['name'] if party else 'The party'} sells {what or 'loot'} in {place['name']}"
+             + (" on the black market" if hidden else ""))
+    salt = uuid.uuid4().hex
     ev = b.event(title, f"{title} for {gp} gp.", day=day, event_type="sale",
                  actors=[party["@id"]] if party else [], location=place_id, session="dm/economy",
-                 salt=uuid.uuid4().hex)
-    ev["tags"] = ["sale", f"{SALE_TAG}{gp}"]
+                 salt=salt, visibility="secret" if hidden else "public")
+    ev["tags"] = ["sale", f"{SALE_TAG}{gp}"] + (["magic"] if magic else []) + (["black market"] if hidden else [])
     out = [ev]
+    if hidden:
+        from llm.mock import rng_for
+        from simulation.spies import _holder
+        holder = _holder(w, place_id)
+        caught = bool(holder) and rng_for(salt, 0, "caught").random() < treasure.CAUGHT
+        if caught:
+            out.append(b.knows(holder, ev["@id"], start=day, session="dm/economy", note="a black-market sale found out"))
+        store.upsert(out, branch, f"[dm] {title} for {gp} gp")
+        return {"event": ev["@id"], "day": day, "gp": gp, "prosperity": None, "toll": None,
+                "left": int(can - gp), "black_market": True, "caught": caught,
+                "caught_by": holder if caught else None}
     saved = dict(w.saved(place_id))
     before = prosperity_of(saved)
     saved["prosperity"] = min(100, before + SOLD)
@@ -705,4 +757,5 @@ def sell(store, place_id: str, gp: int, what: str = "", branch: str = "main", da
         out.append({**f, **purse(treasury_of(f) + toll)})
     store.upsert(out, branch, f"[dm] {title} for {gp} gp")
     return {"event": ev["@id"], "day": day, "gp": gp, "prosperity": {"before": before, "after": saved["prosperity"]},
-            "toll": {"faction": side, "gp": toll} if toll and f else None, "left": int(can - gp)}
+            "toll": {"faction": side, "gp": toll} if toll and f else None, "left": int(can - gp),
+            "attitude": stance if magic else None}
