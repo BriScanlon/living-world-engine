@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import type { AssistantProposal } from "../api";
 import { api, ApiError, Conversation } from "../api";
 import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
 
 const KEY = (world: string) => `lwe-assistant:${world}`;
+// a phone or tablet: no Enter-to-send (Enter is a new line; the Send button sends), no keyboard popping up unasked
+const touch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+const wide = () => window.matchMedia?.("(min-width: 1024px)").matches ?? true; // Tailwind lg: two columns
 
 /** The DM assistant's page (#/assistant): a chat about the open world. It answers questions from the world and
  * proposes changes, which wait in the column beside the chat until the DM ticks and saves them (one [dm] commit each,
@@ -24,7 +28,7 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
       const n = await api.assistantStart();
       sessionStorage.setItem(KEY(world), n.id);
       setC(n); setTicked(new Set()); seen.current = new Set();
-      box.current?.focus();
+      if (!touch()) box.current?.focus();
     } catch (e) { setErr((e as Error).message); }
   };
   useEffect(() => { // pick the chat up again, or start one
@@ -34,29 +38,39 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
     api.assistant(id).then(setC).catch(() => fresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, writable]);
-  useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => { if (!touch()) box.current?.focus(); }, []);
+  const [showChanges, setShowChanges] = useState(false); // phones: the proposed changes, opened over the composer
   useEffect(() => { // follow it while it thinks
     if (c?.status !== "thinking") return;
     const t = setTimeout(() => api.assistant(c.id).then(setC).catch((e) => setErr((e as Error).message)), 1000);
     return () => clearTimeout(t);
   }, [c]);
-  useEffect(() => { // new proposals start ticked
+  useEffect(() => { // new proposals start ticked (and, on a phone, show themselves)
     if (!c) return;
+    // worked out here, not in the state updater: React may run an updater twice
+    const unseen = c.proposals.filter((p) => p.status === "proposed" && !seen.current.has(p.n)).map((p) => p.n);
+    c.proposals.forEach((p) => seen.current.add(p.n));
     setTicked((old) => {
       const next = new Set([...old].filter((n) => c.proposals.some((p) => p.n === n && p.status === "proposed")));
-      for (const p of c.proposals) if (p.status === "proposed" && !seen.current.has(p.n)) next.add(p.n);
-      c.proposals.forEach((p) => seen.current.add(p.n));
+      unseen.forEach((n) => next.add(n));
       return next;
     });
-    const s = scroller.current; // the newest message in view (the chat scrolls, not the page)
-    if (s) s.scrollTop = s.scrollHeight;
+    if (unseen.length && c.status !== "thinking") setShowChanges(true);
+    // the newest message in view: the chat box scrolls on a wide screen, the page on a phone
+    if (wide()) {
+      const s = scroller.current;
+      if (s) s.scrollTop = s.scrollHeight;
+    } else {
+      requestAnimationFrame(() => window.scrollTo({ top: document.documentElement.scrollHeight }));
+    }
   }, [c]);
   const send = async () => {
-    if (!c || !text.trim()) return;
+    if (!c || !text.trim() || c.status === "thinking") return;
     setErr(null);
     try {
       setC(await api.assistantSend(c.id, text.trim()));
       setText("");
+      if (box.current) box.current.style.height = "auto"; // the box grew with what was typed
     } catch (e) { setErr((e as Error).message); }
   };
   const save = async (force = false) => {
@@ -67,6 +81,7 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
       setC(out.conversation); setStale(false);
       if (out.saved.length) onChanged();
       if (out.failed) setErr(`Change ${out.failed.n} couldn't be made: ${out.failed.error}`);
+      else setShowChanges(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && /changed/.test(e.details)) setStale(true);
       else setErr((e as Error).message);
@@ -79,33 +94,47 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
   if (!writable) {
     return <p className="text-sm text-ink-400">The assistant works on worlds you can change: make your own copy of this one first.</p>;
   }
+  const changes = (
+    <Proposals open={open} done={done} ticked={ticked} thinking={thinking} saving={saving} stale={stale}
+      onTick={(n, on) => setTicked((t) => { const x = new Set(t); if (on) x.add(n); else x.delete(n); return x; })}
+      onSave={save} />
+  );
   return (
-    <div className="grid gap-4 lg:h-[calc(100vh-8.5rem)] lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <section aria-label="Chat" className="flex min-h-[60vh] flex-col rounded-xl border border-ink-800 bg-ink-950/40 lg:min-h-0">
-        <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-3">
-          <h1 className="font-display text-xl text-ink-100">Assistant</h1>
-          <span className="text-xs text-ink-500">Ask about your world, or say what to change. Changes are made on today.</span>
-          <Button variant="ghost" className="ml-auto py-0.5 text-xs" disabled={thinking} onClick={fresh}>New chat</Button>
+    // A phone: one column; the page scrolls and the composer stays at the bottom of the screen, with the proposed
+    // changes opening above it. Wide: the chat and the changes side by side, each scrolling in its own box.
+    <div className="-mx-3 -mb-4 sm:mx-0 sm:mb-0 lg:grid lg:h-[calc(100vh-8.5rem)] lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-4">
+      <section aria-label="Chat" className="flex min-h-[calc(100dvh-9rem)] flex-col lg:min-h-0 lg:rounded-xl lg:border lg:border-ink-800 lg:bg-ink-950/40">
+        <div className="flex items-center gap-2 border-b border-ink-800 px-3 py-2 sm:px-4 sm:py-3">
+          <h1 className="font-display text-lg text-ink-100 sm:text-xl">Assistant</h1>
+          <span className="hidden text-xs text-ink-500 sm:inline">Ask about your world, or say what to change. Changes are made on today.</span>
+          <Button variant="ghost" className="ml-auto py-1 text-xs" disabled={thinking} onClick={fresh}>New chat</Button>
         </div>
-        <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-sm">
+        <div ref={scroller} className="flex-1 space-y-3 px-3 py-3 text-[15px] sm:px-4 sm:py-4 sm:text-sm lg:overflow-y-auto">
           {!c?.messages.length && (
             <div className="space-y-2 text-ink-400">
-              <p>For example:</p>
-              <ul className="list-disc space-y-1 pl-5 text-ink-500">
-                <li>What does Sela Marrow want, and who does she trust?</li>
-                <li>Add a smithy in Greywater run by a dwarf called Dorn.</li>
-                <li>Hollis now hates the Ashen Guild, and knows of their hideout.</li>
+              <p>Ask about your world, or say what to change: changes wait for you to tick and save them. For example:</p>
+              <ul className="space-y-1.5">
+                {["What does Sela Marrow want, and who does she trust?",
+                  "Add a smithy in Greywater run by a dwarf called Dorn.",
+                  "Hollis now hates the Ashen Guild, and knows of their hideout."].map((x) => (
+                  <li key={x}>
+                    <button type="button" onClick={() => { setText(x); box.current?.focus(); }}
+                      className="w-full rounded-lg px-3 py-2 text-left text-ink-300 ring-1 ring-ink-800 hover:bg-ink-900 active:bg-ink-900">
+                      {x}
+                    </button>
+                  </li>
+                ))}
               </ul>
             </div>
           )}
           {c?.messages.map((m, i) => (
             <div key={i} className={cx("flex flex-col", m.role === "dm" ? "items-end" : "items-start")}>
-              <div className={cx("max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2",
+              <div className={cx("max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 sm:max-w-[85%] sm:rounded-lg",
                 m.role === "dm" ? "bg-ember-500/15 text-ink-100 ring-1 ring-ember-500/30" : "bg-ink-900 text-ink-200 ring-1 ring-ink-800")}>
                 {m.text}
               </div>
               {!!m.steps?.length && (
-                <ul className="mt-1 max-w-[85%] space-y-0.5 text-xs text-ink-500">
+                <ul className="mt-1 max-w-[92%] space-y-0.5 break-words text-xs text-ink-500 sm:max-w-[85%]">
                   {m.steps.map((s, j) => (
                     <li key={j} title={s.error} className={s.ok ? "" : "text-red-300/80"}>
                       {s.ok ? "·" : "✗"} {s.what}{s.error ? `: ${s.error}` : ""}
@@ -118,52 +147,85 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
           {thinking && <div className="flex items-center gap-2 text-ink-400"><Spinner /> Thinking…</div>}
           <ErrorBox error={err ?? (c?.status === "error" ? `The assistant stopped: ${c.error}` : null)} />
         </div>
-        <div className="border-t border-ink-800 p-3">
-          <textarea ref={box} rows={2} className={cx(inputCls, "font-sans")} value={text} disabled={!c}
-            placeholder={thinking ? "Thinking…" : "Ask, or say what to change (Enter to send, Shift+Enter for a new line)"}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !thinking) { e.preventDefault(); send(); } }} />
+
+        <div className="sticky bottom-0 z-10 border-t border-ink-800 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:static lg:bg-transparent lg:pb-0 lg:backdrop-blur-none">
+          {(open.length > 0 || done.length > 0) && (
+            <div className="lg:hidden">
+              <button type="button" onClick={() => setShowChanges((s) => !s)} aria-expanded={showChanges}
+                className={cx("flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm",
+                  open.length ? "text-ember-300" : "text-ink-400")}>
+                <span className="font-medium">
+                  {open.length ? `${open.length} proposed ${open.length === 1 ? "change" : "changes"}` : "Changes"}
+                </span>
+                {!!open.length && <span className="text-xs text-ink-500">{ticked.size} ticked</span>}
+                <span className="ml-auto text-ink-500">{showChanges ? "▾" : "▴"}</span>
+              </button>
+              {showChanges && <div className="max-h-[55dvh] overflow-y-auto border-t border-ink-800">{changes}</div>}
+            </div>
+          )}
+          <div className="flex items-end gap-2 p-2 sm:p-3">
+            <textarea ref={box} rows={touch() ? 1 : 2} className={cx(inputCls, "max-h-40 min-h-[2.75rem] flex-1 resize-none font-sans text-base sm:text-sm")}
+              value={text} disabled={!c} enterKeyHint={touch() ? "enter" : "send"}
+              placeholder={thinking ? "Thinking…" : touch() ? "Ask, or say what to change" : "Ask, or say what to change (Enter to send, Shift+Enter for a new line)"}
+              onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !touch()) { e.preventDefault(); send(); } }} />
+            <Button variant="primary" className="h-11 shrink-0 px-4" disabled={!c || thinking || !text.trim()} onClick={send} title="Send">
+              {thinking ? <Spinner /> : "Send"}
+            </Button>
+          </div>
         </div>
       </section>
 
-      <aside aria-label="Proposed changes" className="flex flex-col rounded-xl border border-ink-800 bg-ink-950/40 lg:min-h-0">
+      <aside aria-label="Proposed changes" className="hidden flex-col rounded-xl border border-ink-800 bg-ink-950/40 lg:flex lg:min-h-0">
         <div className="border-b border-ink-800 px-4 py-3 text-sm font-medium text-ink-200">Proposed changes</div>
-        <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3 text-sm">
-          {!open.length && !done.length && (
-            <p className="text-ink-500">Nothing yet. Changes the assistant proposes wait here until you tick and save them.</p>
-          )}
-          {open.map((p) => (
-            <label key={p.n} className="flex items-start gap-2 text-ink-200">
-              <input type="checkbox" className="mt-1 accent-amber-500" checked={ticked.has(p.n)} disabled={thinking}
-                onChange={(e) => setTicked((t) => { const n = new Set(t); if (e.target.checked) n.add(p.n); else n.delete(p.n); return n; })} />
-              <span>{p.summary}</span>
-            </label>
-          ))}
-          {done.map((p) => (
-            <div key={p.n} className={cx("flex gap-2 text-xs", p.status === "failed" ? "text-red-300/80" : "text-ink-500")} title={p.error}>
-              <span className="shrink-0">{{ saved: "✓ saved", skipped: "– dropped", failed: "✗ failed", proposed: "" }[p.status]}</span>
-              <span className={p.status === "skipped" ? "line-through" : ""}>{p.summary}{p.error ? `: ${p.error}` : ""}</span>
-            </div>
-          ))}
-        </div>
-        {open.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-ink-800 px-4 py-3">
-            {stale ? (
-              <>
-                <span className="text-xs text-amber-300">The world changed since this chat began.</span>
-                <Button variant="primary" className="ml-auto py-0.5" disabled={saving} onClick={() => save(true)}>Save anyway</Button>
-              </>
-            ) : (
-              <>
-                <span className="text-xs text-ink-500">Unticked ones are dropped.</span>
-                <Button variant="primary" className="ml-auto py-0.5" disabled={saving || thinking || !ticked.size} onClick={() => save()}>
-                  {saving ? <Spinner /> : `Save ${ticked.size} ${ticked.size === 1 ? "change" : "changes"}`}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+        {!open.length && !done.length
+          ? <p className="px-4 py-3 text-sm text-ink-500">Nothing yet. Changes the assistant proposes wait here until you tick and save them.</p>
+          : <div className="flex min-h-0 flex-1 flex-col">{changes}</div>}
       </aside>
     </div>
+  );
+}
+
+/** The proposed changes: tick boxes for the open ones, what became of the rest, and Save. Shared by the wide
+ * column and the phone's sheet. */
+function Proposals({ open, done, ticked, thinking, saving, stale, onTick, onSave }: {
+  open: AssistantProposal[]; done: AssistantProposal[]; ticked: Set<number>; thinking: boolean; saving: boolean;
+  stale: boolean; onTick: (n: number, on: boolean) => void; onSave: (force?: boolean) => void;
+}) {
+  return (
+    <>
+      <div className="flex-1 space-y-1 overflow-y-auto px-2 py-2 text-[15px] sm:text-sm lg:px-4 lg:py-3">
+        {open.map((p) => (
+          <label key={p.n} className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 text-ink-200 active:bg-ink-900 lg:px-0 lg:py-1">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-amber-500 lg:h-4 lg:w-4" checked={ticked.has(p.n)} disabled={thinking}
+              onChange={(e) => onTick(p.n, e.target.checked)} />
+            <span className="break-words">{p.summary}</span>
+          </label>
+        ))}
+        {done.map((p) => (
+          <div key={p.n} className={cx("flex gap-2 px-2 py-1 text-xs lg:px-0", p.status === "failed" ? "text-red-300/80" : "text-ink-500")} title={p.error}>
+            <span className="shrink-0">{{ saved: "✓ saved", skipped: "– dropped", failed: "✗ failed", proposed: "" }[p.status]}</span>
+            <span className={cx("break-words", p.status === "skipped" && "line-through")}>{p.summary}{p.error ? `: ${p.error}` : ""}</span>
+          </div>
+        ))}
+      </div>
+      {open.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-ink-800 px-3 py-2.5 lg:px-4 lg:py-3">
+          {stale ? (
+            <>
+              <span className="text-xs text-amber-300">The world changed since this chat began.</span>
+              <Button variant="primary" className="ml-auto h-10 lg:h-auto lg:py-0.5" disabled={saving} onClick={() => onSave(true)}>Save anyway</Button>
+            </>
+          ) : (
+            <>
+              <span className="text-xs text-ink-500">Unticked ones are dropped.</span>
+              <Button variant="primary" className="ml-auto h-10 lg:h-auto lg:py-0.5" disabled={saving || thinking || !ticked.size} onClick={() => onSave()}>
+                {saving ? <Spinner /> : `Save ${ticked.size} ${ticked.size === 1 ? "change" : "changes"}`}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }
