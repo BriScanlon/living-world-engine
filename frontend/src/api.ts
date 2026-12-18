@@ -543,6 +543,25 @@ export interface PlaceDetail {
   day?: number | null;
 }
 
+/** The DM assistant (backend assistant/): a chat on the open world; changes wait as proposals until saved. */
+export interface AssistantStep { tool: string; what: string; ok: boolean; error?: string }
+export interface AssistantMessage { role: "dm" | "assistant"; text: string; steps?: AssistantStep[] }
+export interface AssistantProposal {
+  n: number;
+  tool: string;
+  summary: string;
+  status: "proposed" | "saved" | "skipped" | "failed";
+  error?: string;
+}
+export interface Conversation {
+  id: string;
+  day: number;
+  messages: AssistantMessage[];
+  status: "idle" | "thinking" | "error";
+  error: string | null;
+  proposals: AssistantProposal[];
+}
+
 /** Our own city generator drawing a town's plan (atlas/citygen): polled until done or failed. */
 export interface OwnPlanJob {
   job: string;
@@ -755,6 +774,13 @@ export const api = {
   forecasts: () => req<RunSummary[]>("/forecasts"),
   resumeForecast: (id: string) => req<{ run_id: string; branch: string }>(`/forecasts/${id}/resume`, { method: "POST" }),
   seed: () => req<any>("/admin/seed?reset=true", { method: "POST" }),
+  assistantStart: () => req<Conversation>("/assistant", { method: "POST" }),
+  assistant: (id: string) => req<Conversation>(`/assistant/${id}`),
+  assistantSend: (id: string, text: string) => req<Conversation>(`/assistant/${id}/messages`, json({ text })),
+  /** make the ticked proposals in canon (409: the world changed since the chat began; ``force`` saves anyway) */
+  assistantSave: (id: string, chosen: number[], force = false) =>
+    req<{ saved: number[]; failed: { n: number; error: string } | null; conversation: Conversation }>(
+      `/assistant/${id}/save`, json({ chosen, force })),
   /** save a preview as reviewed (409: the world changed since; ``force`` saves anyway) */
   ingestSave: (jobId: string, body: IngestReview & { force?: boolean }) =>
     req<{ written: number; branch: string; results: { source: string; documents_written: number }[] }>(

@@ -580,6 +580,17 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   sellsword named Garrick Thorne to watch the docks"), reads it like a note, and shows the ingest review's checklist:
   untick, rename, change the kind, or pick who it already is, then **Save** to canon. *This just happened* dates it today
   as session notes; otherwise it's lore. Ctrl+Enter reads it; the Codex updates as soon as it's saved.
+* **Assistant** — **✦ Assistant** in the header opens a chat beside the page about the open world, on its today. Ask
+  ("What does Sela Marrow want, and who does she trust?") and it answers from the cards; tell it what to change ("Add a
+  smithy in Greywater run by a dwarf called Dorn, and have Sela distrust him") and it proposes the changes: places,
+  people, creatures, things and factions, edits (moving someone, who holds a place), ties, who knows what, motives,
+  goals and endings. Nothing is written until you tick changes under the chat and **Save**: each is then made the way
+  its card makes it, in order, one `[dm]` commit each, so the card's Undo takes it back. Unticked ones are dropped; if
+  one you kept needs one you dropped (the smith in the smithy), saving stops there and says why. The proposals are
+  checked as they are made (on a copy of the world in memory, so later ones build on earlier ones), and the model sees
+  any refusal and can try again. Saving is refused if canon changed since the chat began (*Save anyway* checks each
+  change again as it is made). The model is `LLM_MODEL` (or `LLM_MODEL_ASSISTANT`); in mock mode it only looks up the
+  names you write. Chats are kept until the engine restarts. Only on worlds you can change.
 * **Codex** — the header's **Codex** lists the world without the map: **People** (role, where, faction, what drives
   them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
   population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs
@@ -1079,6 +1090,10 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/add` | the DM adds a doc: `{type, fields, branch, day, locals_know}` (a place inside a town: `fields.parent`; at a spot: `fields.lon`/`lat`) |
 | POST | `/api/world/tie` | how one person/faction feels about another from a day: `{a, b, trust, label, both, end, branch, day}` |
 | POST | `/api/ingest/jobs/{id}/save` | save a preview as reviewed: `skip` ids, `rename`/`retype`/`merge` new things, `force` if the world moved |
+| POST | `/api/assistant` | a new DM assistant chat on the open world (`messages`, `proposals`, `status`) |
+| GET | `/api/assistant/{id}` | a chat as it stands (poll while `status` is `thinking`) |
+| POST | `/api/assistant/{id}/messages` | ask (`text`); answered in the background, proposing changes without writing |
+| POST | `/api/assistant/{id}/save` | make the `chosen` proposals in canon, in order, one `[dm]` commit each; 409 if the world moved (`force`) |
 | GET | `/api/world/countdowns` | things set for a coming day, open on today (`coming`, with `in_days`) and the last settled (`past`) |
 | POST | `/api/world/countdowns` | a new countdown `{name, due_day, description, actors, location, visibility, known_by}`, a change (`countdown`), or `{countdown, settle: happened\|failed\|called_off, outcome}` |
 | PUT | `/api/world/today` | `{day}`: today on canon, the party's day (writes and the atlas start there) |
@@ -1173,8 +1188,8 @@ LLM_TIMEOUT_SECONDS=300
 
 **A model per kind of call.** `LLM_MODEL` is used for every call unless that kind has its own:
 `LLM_MODEL_SESSION` (the session notes), `LLM_MODEL_AGENT` (each NPC's and faction's intent, by far the most calls),
-`LLM_MODEL_ARBITER` (what happens), `LLM_MODEL_RUMORS`, `LLM_MODEL_EXTRACT` (lore from notes) and `LLM_MODEL_PROSE`
-(the wizard's descriptions). For example a small fast model for agents and rumours and the big one for the session
+`LLM_MODEL_ARBITER` (what happens), `LLM_MODEL_RUMORS`, `LLM_MODEL_EXTRACT` (lore from notes), `LLM_MODEL_PROSE`
+(the wizard's descriptions) and `LLM_MODEL_ASSISTANT` (the DM assistant's chat). For example a small fast model for agents and rumours and the big one for the session
 and the arbiter:
 
 ```bash

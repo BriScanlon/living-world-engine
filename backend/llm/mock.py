@@ -500,3 +500,47 @@ def wizard_prose(user: str):
     from wizard.prose import ProseBatch, ProseEntry
     entries = _json.loads(user).get("entries", [])
     return ProseBatch(entries=[ProseEntry(id=e["id"], text=e.get("placeholder") or "") for e in entries])
+
+
+_NOT_NAMES = {"what", "who", "where", "when", "why", "how", "does", "do", "is", "are", "can", "could", "would",
+              "should", "move", "add", "make", "give", "set", "end", "let", "tell", "show", "find", "the", "a", "an",
+              "i", "please", "now", "and", "or", "has", "have", "put", "create"}
+
+
+def assistant(payload: dict[str, Any]):
+    """Mock twin of the DM assistant: finds the names the DM wrote (capitalised words), reads their cards and says
+    what they are. It proposes no changes: that needs a real model."""
+    from assistant.chat import AssistantTurn, ToolCall
+    steps = payload.get("steps") or []
+    if not payload.get("note") and not steps:
+        names = []
+        for m in re.finditer(r"[A-Z][\w'’-]+(?:\s+(?:of\s+|the\s+)?[A-Z][\w'’-]+)*", payload.get("request", "")):
+            words = m.group(0).split()
+            while words and words[0].lower() in _NOT_NAMES:
+                words = words[1:]
+            if words and " ".join(words) not in names:
+                names.append(" ".join(words))
+        if names:
+            return AssistantTurn(calls=[ToolCall(tool="find", args={"query": n}) for n in names[:3]])
+        return AssistantTurn(reply="Mock mode (no AI model): name someone or somewhere with a capital letter and "
+                                   "I'll look them up. Changes need a real model.")
+    looked = {s["args"].get("id") for s in steps if s["tool"] == "look"}
+    if not payload.get("note") and not looked:
+        ids = []
+        for s in steps:
+            hits = (s["answer"].get("result") or []) if s["tool"] == "find" else []
+            if isinstance(hits, list) and hits and hits[0]["id"] not in ids:
+                ids.append(hits[0]["id"])
+        if ids:
+            return AssistantTurn(calls=[ToolCall(tool="look", args={"id": i}) for i in ids])
+    found = []
+    for s in steps:
+        card = s["answer"].get("result") if s["tool"] == "look" else None
+        if isinstance(card, dict):
+            where = (card.get("location") or card.get("parent") or card.get("headquarters") or {})
+            found.append(f"{card['name']} ({card['type'].lower()}" + (f", in {where['name']})" if isinstance(
+                where, dict) and where.get("name") else ")"))
+    if not found:
+        return AssistantTurn(reply="Mock mode (no AI model): I couldn't find anyone or anywhere by those names.")
+    return AssistantTurn(reply="Mock mode (no AI model). I found: " + "; ".join(found) + ". Changes need a real "
+                                                                                           "model.")

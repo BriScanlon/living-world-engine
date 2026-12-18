@@ -49,7 +49,9 @@ def schema_outline(schema: dict) -> str:
     enough for the model to know the fields when the server already enforces the full schema (json_schema mode)."""
     defs = schema.get("$defs", {})
 
-    def walk(node: dict, depth: int) -> str:
+    def walk(node: dict | bool, depth: int) -> str:
+        if not isinstance(node, dict):  # ``true``: any value (``additionalProperties: true``)
+            return "any"
         if "$ref" in node:
             node = defs.get(node["$ref"].split("/")[-1], {})
         if "anyOf" in node:
@@ -62,6 +64,8 @@ def schema_outline(schema: dict) -> str:
             req = set(node.get("required", []))
             return "{" + ", ".join(f"{k}{'' if k in req else '?'}: {walk(v, depth + 1)}"
                                    for k, v in node["properties"].items()) + "}"
+        if kind == "object" and node.get("additionalProperties") is True:
+            return "{...}"  # any fields (``dict[str, Any]``)
         if kind == "object":
             return "{id: " + walk(node.get("additionalProperties") or {}, depth + 1) + "}"
         if kind == "array":

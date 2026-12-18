@@ -178,7 +178,7 @@ def test_the_engine_tags_each_call_with_its_kind():
     from config import LLM_KINDS
     root = Path(__file__).resolve().parents[1]
     seen = set()
-    for f in ("simulation/engine.py", "ingestion/extract.py", "wizard/builder.py"):
+    for f in ("simulation/engine.py", "ingestion/extract.py", "wizard/builder.py", "assistant/chat.py"):
         text = (root / f).read_text(encoding="utf-8")
         calls = re.findall(r"\.structured\((.*?)\)(?:\.events)?\n", text, re.S)
         assert calls, f
