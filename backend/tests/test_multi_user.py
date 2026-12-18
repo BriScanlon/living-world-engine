@@ -162,4 +162,10 @@ def test_runs_of_other_peoples_worlds_are_hidden(api, monkeypatch):
     access.set_owner("campaign_a", ALICE)
     monkeypatch.setattr(registry, "all", lambda: [FakeRun("r1", "campaign_a"), FakeRun("r2", access.demo_db())])
     assert [r["id"] for r in api.get("/api/forecasts", headers=hdr("bob")).json()] == ["r2"]
-    assert [r["id"] for r in api.get("/api/forecasts", headers=hdr("alice")).json()] == ["r1", "r2"]
+    # Only the open world's runs: alice has her own world open, so not the demo's run; on the demo, only its run.
+    assert [r["id"] for r in api.get("/api/forecasts", headers=hdr("alice")).json()] == ["r1"]
+    access.set_active(ALICE, access.demo_db())
+    assert [r["id"] for r in api.get("/api/forecasts", headers=hdr("alice")).json()] == ["r2"]
+    access.set_owner("campaign_b", BOB)
+    access.set_active(BOB, "campaign_b")
+    assert api.get("/api/forecasts", headers=hdr("bob")).json() == []

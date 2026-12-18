@@ -1946,9 +1946,11 @@ def _branch_gone(run) -> bool:
 
 @router.get("/forecasts")
 def list_forecasts() -> list[dict[str, Any]]:
+    """The open world's runs only: the Play page offers these to resume, so another world's must not show there."""
     out = []
+    store = _store()
     for r in registry.all():
-        if not _run_visible(r):
+        if not _same_campaign(r, store) or not _run_visible(r):
             continue
         d = r.summary()
         if d["resumable"] and _branch_gone(r):
