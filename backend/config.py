@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-LLM_KINDS = ("session", "agent", "arbiter", "rumors", "extract", "prose")  # kinds of LLM call
+LLM_KINDS = ("session", "agent", "arbiter", "rumors", "extract", "prose", "assistant")  # kinds of LLM call
 
 
 class Settings(BaseSettings):
@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     llm_model_rumors: str = ""
     llm_model_extract: str = ""
     llm_model_prose: str = ""
+    llm_model_assistant: str = ""
 
     def model_for(self, kind: str | None = None) -> str:
         """The model for a kind of call (``LLM_KINDS``): its own setting, else LLM_MODEL."""

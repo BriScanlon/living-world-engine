@@ -70,6 +70,13 @@ backend/
   dungeon/  kinds.py (kinds, XP budgets, traps, hoards), layout.py (levels of rooms + ways, seeded), stock.py (denizens
             by budget, traps, treasure), maps.py (a level -> Map Studio document), service.py (suggest, plan, save via
             found(), to_vtt: studio docs + hidden tokens; plan in <atlas>/dungeons/<uid>.json)
+  assistant/ the DM assistant (header ✦ Assistant, `views/Assistant.tsx`): tools.py (`find`/`look` read-only; changes =
+            the cards' own functions (graph.edit/ties/motives/ending) run on a `Draft`, an in-memory stand-in for the
+            store over main that keeps writes, so they're checked and build on each other; `apply` reruns one on the
+            real store), chat.py (per-user `Conversation` in memory: `turn` = up to `MAX_STEPS` `structured(...,
+            AssistantTurn, kind="assistant")` calls of tool calls or a reply (a JSON loop, not server tool calling),
+            changes become `proposals`; `save` runs the chosen ones in order, one [dm] commit each, stops at the first
+            that fails, 409 if main's head moved unless `force`); mock twin `llm.mock.assistant` (find + look only)
   jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
   agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
@@ -686,7 +693,7 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
 
 - `llm/client.py`: OpenAI SDK against `LLM_BASE_URL` (Ollama/vLLM/LM Studio/OpenAI). `structured(system, user,
   PydanticModel, kind=)` validates against the model; `kind` (`config.LLM_KINDS`: session, agent, arbiter, rumors,
-  extract, prose; every call site passes one, a test checks) picks `settings.model_for(kind)` = `LLM_MODEL_<KIND>`
+  extract, prose, assistant; every call site passes one, a test checks) picks `settings.model_for(kind)` = `LLM_MODEL_<KIND>`
   else `LLM_MODEL`, and the pool (`pool.take(model)`, `parallelism(model)`) looks for servers with that model: `LLM_BASE_URL` only
   when `base_serves` (LLM_MODEL, its Ollama `/api/tags` lists it, or no tags to read), so a small model can live on a
   helper alone; `pool.available(model)` false (no server has it now) = the call falls back to `LLM_MODEL`. `LLM_MAX_RETRIES` is the only retry policy (SDK `max_retries=0`):
@@ -707,8 +714,8 @@ target, or once it's held (`capped_goal_progress`): off-screen ticks stop one se
   Monster `threat` > NPC role via `ROLE_TEMPLATES`/`ROLE_WORDS` > level/2 > commoner). The mock arbiter adds it to
   `_power`; `arbiter_user` adds a `forces` list. `world_arbiter` builds prompts on the main thread inside the
   homebrew layer (ContextVars don't reach the pool's threads), so homebrew CRs count.
-- Five call sites, each with a mock twin in `llm/mock.py`: session delta, agent intent, arbiter, rumors
-  (`simulation/engine.py`), lore extraction (`ingestion/extract.py`). The VTT has its own optional LLM (prompt
+- Call sites, each with a mock twin in `llm/mock.py`: session delta, agent intent, arbiter, rumors
+  (`simulation/engine.py`), lore extraction (`ingestion/extract.py`), wizard prose, the DM assistant (`assistant/chat.py`). The VTT has its own optional LLM (prompt
   expansion) behind `VTT_MOCK_AI_PIPELINE`.
 - **Status: whole forecasts run on the real model** (24K context, before the #26 arbiter split; the split is
   not yet checked on 16K). `scripts/llm_smoke.py` checks all five calls

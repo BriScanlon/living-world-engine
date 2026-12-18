@@ -2104,6 +2104,71 @@ def ingest_jobs() -> list[dict[str, Any]]:
     return [j.dump() for j in sorted(JOBS.values(), key=lambda j: -j.created_at)]
 
 
+# =========================================================================== DM assistant
+# A chat on the open world: questions answered from it, changes proposed and saved only as the DM ticks them
+# (assistant/chat.py). Conversations are per user and kept in memory until the engine restarts.
+
+class AssistantMessage(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class AssistantSave(BaseModel):
+    chosen: list[int] = Field(default_factory=list)  # proposal numbers to make
+    force: bool = False  # save even though canon changed since the chat began
+
+
+def _conversation(cid: str):
+    from assistant import chat
+    from auth import current
+    try:
+        return chat.get(cid, current().name, _store().db)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.post("/assistant")
+def assistant_start() -> dict[str, Any]:
+    """A new conversation with the DM assistant about the open world, on its today."""
+    from assistant import chat
+    from auth import current
+    return chat.start(_store(), current().name).dump()
+
+
+@router.get("/assistant/{cid}")
+def assistant_get(cid: str) -> dict[str, Any]:
+    return _conversation(cid).dump()
+
+
+@router.post("/assistant/{cid}/messages")
+def assistant_send(cid: str, body: AssistantMessage) -> dict[str, Any]:
+    """Ask: the assistant answers in the background (``status`` thinking until it replies); poll the conversation."""
+    from assistant import chat
+    c = _conversation(cid)
+    try:
+        chat.send(_store(), c, body.text)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return c.dump()
+
+
+@router.post("/assistant/{cid}/save")
+def assistant_save(cid: str, body: AssistantSave) -> dict[str, Any]:
+    """Make the ticked proposals in canon, one ``[dm]`` commit each, in order; the rest are dropped. 409 when the
+    world changed since the chat began (``force`` saves anyway, each change checked again as it is made)."""
+    from assistant import chat
+    c = _conversation(cid)
+    try:
+        return chat.save(_store(), c, body.chosen, force=body.force)
+    except (LookupError, RuntimeError) as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 # =========================================================================== helper machines (epic #137)
 # /api/machines: admins (signed in as usual). /api/agents: the machines themselves, by their key (outside sign-in).
 
