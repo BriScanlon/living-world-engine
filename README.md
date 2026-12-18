@@ -593,6 +593,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   doesn't count them). The time slider, the map's caption, event pop-ups, the Codex and the briefing then show dates
   ("Party action · 20 Weeping Fog"), with the day number on hover. One `[dm] Calendar` save on canon, stored with the
   world; *Remove calendar* goes back to plain day numbers (`GET`/`PUT`/`DELETE /api/world/calendar`).
+* **Dates in forecasts, in each realm's words** — with a calendar, the forecast's AI calls see dates beside the day
+  numbers: an agent's today and what it knows happened or is coming ("the Midwinter Solstice", "19 Nebulis"), the
+  arbiter's round, each rumoured event and the session's days, and the prompts ask for dates, not day numbers, in what
+  the model writes. *Names by realm* in the Calendar dialog lets a realm (any faction) call the months, festivals and
+  era its own way: same days, other words. Each agent sees dates in its realm's names: its own (a faction with names),
+  its faction's, else those of whoever holds where it is (the place, its parents, its province); otherwise the
+  calendar's. Rumours use the names of the realm where the event happened, the arbiter the calendar's own.
 * **Today** — each world keeps the party's day apart from canon's last day: a forecast taken into canon brings the
   world's moves past the session (an envoy arriving in ten days, news on its way), but today stays where the table is.
   Taking in a session's forecast moves today on to the session's last day; the atlas opens on today, new places,
@@ -1076,7 +1083,7 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/countdowns` | a new countdown `{name, due_day, description, actors, location, visibility, known_by}`, a change (`countdown`), or `{countdown, settle: happened\|failed\|called_off, outcome}` |
 | PUT | `/api/world/today` | `{day}`: today on canon, the party's day (writes and the atlas start there) |
 | GET | `/api/world/calendar` | the world's calendar (null: plain day numbers), a preset, canon's last day and its date |
-| PUT | `/api/world/calendar` | save it: `calendar` (months, festivals, era), `today` (`day` is `date` of `month` or `festival`, in `year`) |
+| PUT | `/api/world/calendar` | save it: `calendar` (months, festivals, era, `realms`: `{realm, months, festivals, era}` names), `today` (`day` is `date` of `month` or `festival`, in `year`) |
 | DELETE | `/api/world/calendar` | back to plain day numbers |
 | GET | `/api/world/codex` | the codex's rows: `kind` people \| factions \| places \| things, `branch`, `day` |
 | GET | `/api/world/shops?place=` | a settlement's shops, generated: counts by kind, the first few with keeper and stock |

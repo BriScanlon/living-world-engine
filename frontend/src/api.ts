@@ -653,8 +653,12 @@ export function friendly(raw: string, status = 0): string {
 export type CalendarMonth = { name: string; days: number; folk?: string | null };
 /** ``after``: the month index it follows; -1 = the year's first day(s). */
 export type CalendarFestival = { name: string; after: number; days: number };
+/** How one realm (a Faction) names the year: months by index, festivals by the calendar's own festival name; an
+ * empty name is the calendar's. The forecast's agents see dates in their realm's names. */
+export type CalendarRealm = { realm: string; months: string[]; festivals: Record<string, string>; era?: string | null };
 export type Calendar = {
   months: CalendarMonth[]; festivals: CalendarFestival[]; year_start_day: number; year: number | null; era: string | null;
+  realms?: CalendarRealm[];
 };
 export type CalendarToday = { day: number; month?: number | null; festival?: string | null; date: number; year: number | null };
 export type CalendarDate = { day: number; year: number | null; month: number | null; festival: string | null; date: number; text: string };

@@ -33,7 +33,9 @@ Valid actions: seize, sabotage, negotiate, threaten, bribe, ally, investigate, f
 recruit, spread_rumor, hide, flee, observe, trade, travel (go to the target place, e.g. home).
 You are where your context's location says; acting on a far place means going there first.
 coming_up lists things set for a coming day that you know of, with the days left (in_days): make ready for them,
-or work against them."""
+or work against them.
+Days are counted in numbers; a "date" beside one is that day as your own people name it. In your reasoning, speak
+of dates, never of day numbers."""
 
 ARBITER_SYSTEM = """You are the impartial World Arbiter of a living fantasy world.
 You receive every agent's simultaneous intent for this round plus the relevant world state.
@@ -48,6 +50,7 @@ Contested intents come with "forces": each side's fighting strength from the cha
 creatures it can field there (a lair's creatures always defend it). Weigh strength heavily for attack, seize, steal and
 sabotage: a weak band does not overrun a troll's den, though cunning, spending and surprise can still turn a close one.
 visibility: public (everyone nearby sees), secret (only participants), leaked (secret but got out).
+"date" is the round's day in the world's calendar: in summaries write dates, never day numbers.
 People who act at an event's location end up there. Use moves for anyone else who ends up elsewhere (a flight, a
 return home, a prisoner taken away, a stolen thing carried off)."""
 
@@ -62,7 +65,8 @@ RUMOR_SYSTEM = """You write tavern rumors for a tabletop RPG game master.
 For each public or leaked event, write 1 rumor heard at one of that event's "heard_at" venues (the places nearest
 where it happened: news spreads outward from there, it doesn't jump to a distant town). Mix accuracy: roughly half
 "True", some "Exaggerated" (embellished), some "False" (wrong culprit or wrong outcome).
-`dialogue` is a ready-to-read line in an NPC's voice (in quotes); `speaker` is who says it."""
+`dialogue` is a ready-to-read line in an NPC's voice (in quotes); `speaker` is who says it.
+An event's "date" is when it happened as the locals name the day: speak of dates or how long ago, never day numbers."""
 
 
 def catalogue(world: WorldView) -> list[dict[str, Any]]:
@@ -134,17 +138,29 @@ def catalogue_for(world: WorldView, summary: str) -> list[dict[str, Any]]:
     return [c for c in full if c["id"] in keep_set]
 
 
-def session_delta_user(summary: str, world: WorldView, start_day: int, end_day: int) -> str:
+def session_delta_user(summary: str, world: WorldView, start_day: int, end_day: int, dates=None) -> str:
+    party = (world.party or {}).get("@id")
     return _dump({
         "session_days": [start_day, end_day],
+        **({"session_dates": [dates.text(start_day, party), dates.text(end_day, party)]} if dates else {}),
         "party_id": (world.party or {}).get("@id"),
         "catalogue": catalogue_for(world, summary),
         "session_summary": summary,
     })
 
 
-def agent_user(ctx: dict[str, Any], day: int, round_days: tuple[int, int]) -> str:
-    return _dump({"today": day, "round_covers_days": list(round_days), "you": ctx})
+def agent_user(ctx: dict[str, Any], day: int, round_days: tuple[int, int], dates=None) -> str:
+    """``dates`` (graph.calendar.Dates, None without a calendar): today, events and what's coming up also get a
+    ``date``, in the names of the agent's own realm."""
+    if not dates:
+        return _dump({"today": day, "round_covers_days": list(round_days), "you": ctx})
+    who = (ctx.get("self") or {}).get("@id")
+    ctx = {**ctx,
+           "coming_up": [{**c, "date": dates.text(c["day"], who)} for c in ctx.get("coming_up") or []],
+           "known_world": [{**k, "date": dates.text(k["day"], who)} if k.get("day") is not None else k
+                           for k in ctx.get("known_world") or []]}
+    return _dump({"today": day, "today_date": dates.text(day, who), "round_covers_days": list(round_days),
+                  "you": ctx})
 
 
 def brief_intent(intent: dict[str, Any]) -> dict[str, Any]:
@@ -198,7 +214,7 @@ def arbiter_groups(intents: list[dict], world: WorldView, max_group: int | None 
     return calls
 
 
-def arbiter_user(intents: list[dict], world: WorldView, day: int) -> str:
+def arbiter_user(intents: list[dict], world: WorldView, day: int, dates=None) -> str:
     involved: set[str] = set()
     for it in intents:
         involved |= {it["agent_id"], it.get("target_id")} - {None}
@@ -225,15 +241,17 @@ def arbiter_user(intents: list[dict], world: WorldView, day: int) -> str:
     for c in contests:  # the arbiter needs strengths and who fought, not XP sums
         for side in ("attacker", "defender"):
             c[side].pop("xp", None)
-    payload = {"day": day, "intents": [brief_intent(i) for i in intents], "world": state}
+    payload = {"day": day, **({"date": dates.text(day)} if dates else {}),
+               "intents": [brief_intent(i) for i in intents], "world": state}
     if contests:
         payload["forces"] = contests
     return _dump(payload)
 
 
-def rumor_user(events: list[dict], world: WorldView, near: dict[str, list[str]] | None = None) -> str:
+def rumor_user(events: list[dict], world: WorldView, near: dict[str, list[str]] | None = None, dates=None) -> str:
     """``near``: each event's nearest venues (engine.rumor_venues); only those are offered for it. Without it (or for
-    an event with no place to measure from), the world's taverns, towns and districts."""
+    an event with no place to measure from), the world's taverns, towns and districts. ``dates``: each event's
+    ``date`` as the realm where it happened names it."""
     near = near or {}
     fallback = [l["@id"] for l in world.of_type("Location") if l.get("location_type") in ("tavern", "town", "district")]
     evs, used = [], set()
@@ -242,7 +260,8 @@ def rumor_user(events: list[dict], world: WorldView, near: dict[str, list[str]] 
         used |= set(at)
         evs.append({"id": e["@id"], "title": e["name"], "summary": e.get("summary"), "visibility": e.get("visibility"),
                     "location": e.get("location"), "actors": [world.name(a) for a in e.get("actors", [])],
-                    "heard_at": at})
+                    "heard_at": at,
+                    **({"date": dates.text(e.get("in_world_start"), e.get("location"))} if dates else {})})
     venues = [{"id": i, "name": world.name(i), "type": (world.get(i) or {}).get("location_type")} for i in sorted(used)]
     locals_ = [{"name": c["name"], "location": c.get("location")} for c in world.of_type("Character")
                if c.get("location") in used]
