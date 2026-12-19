@@ -114,6 +114,16 @@ Agreed with the DM on 2026-12-14 (items 1 to 4 of "treasure and magic from adven
 
 Later, with goods and harvests: spellcasting services, magic that works the land, magic items counted as wealth.
 
+## Living dungeons (done)
+
+`simulation/dungeons.py`, after the round's fights and before `economy.step`:
+- **Raids.** Raider lairs (warren, hideout, lair kinds, or their creatures) fall on the nearest settlement within
+  25 km (25% a round). Defence = companies standing there + a guard (CR 1/8) per 50 people; the fight is the
+  adventurers' logistic. Won: a `conflict` at the town (`shocks` -15) and the holder FEARS the lair (`quests.BOUNTY`).
+  Lost: the raiders' weakest band is killed.
+- **Scattering.** A lair's strongest creature slain (anyone's event) -> the weaker ones left are ended, a `world` event.
+- **Restocking.** A dungeon emptied 30+ days ago: 30% a round, creatures of its kind worth 75% of the XP it lost.
+
 ## Phase 2: market towns with goods bands (after the calendar)
 
 - About 8 categories: grain/food, livestock, timber, ore/metal, cloth, tools/arms, luxuries, reagents.

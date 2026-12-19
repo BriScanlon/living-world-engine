@@ -30,7 +30,7 @@ from graph.calendar import Dates
 from graph.store import GraphStore, get_store, to_branch_id
 from graph.world import WorldView
 from llm import mock
-from simulation import economy, news, prompts, quests, spies, warfare
+from simulation import dungeons, economy, news, prompts, quests, spies, warfare
 from simulation.models import (
     AgentIntent,
     AgentIntentLLM,
@@ -567,6 +567,8 @@ def world_arbiter(state: SimState, config) -> dict[str, Any]:
     warfare.intercepts(m, trav, world, lo, hi, clash, hosts)
     spies.report(m, trav, world, lo, hi, reports, hosts)  # what spy rings saw of the round's events
     spies.hunt(m, trav, world, lo, hi, reports, state["seed"], r, clash, hosts)
+    with catalogue.homebrew(homebrew.overlay_entries(c.store)):  # new tenants may be homebrew creatures
+        dungeons.live(m, trav, world, lo, hi, state["seed"], r, reports, clash, hosts)  # raids, scattering, restocking
     economy.step(m, trav, world, lo, hi, state["seed"], r, reports, clash, hosts)  # trade, fortunes, taxes, upkeep
     reports += news.send_letters(m, world, trav, letters, lo, state["seed"], r)  # after spies: they read them apart
     c.store.upsert(m.docs(), state["branch"],
