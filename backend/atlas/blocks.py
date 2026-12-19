@@ -230,16 +230,20 @@ def save(fr: Frame, out_dir: Path) -> None:
     os.replace(js, out_dir / "frame.json")  # last: its presence (and version) says the frame is whole
 
 
-def load(out_dir: Path) -> Frame | None:
+def load(out_dir: Path, lands: bool = True) -> Frame | None:
+    """The frame saved in ``out_dir``, or None if it's missing, of another version, or (``lands``) made under other
+    lands than the folder's ``lands.json``. A helper passes ``lands=False``: it is sent the frame alone, and the engine
+    checks which frame a block is for."""
     js = out_dir / "frame.json"
     if not js.exists() or not (out_dir / "frame.npz").exists():
         return None
     d = json.loads(js.read_text(encoding="utf-8"))
     if d["meta"].get("version") != FRAME_VERSION:
         return None
-    from atlas import shaped
-    if (d["meta"].get("lands") or {}).get("stamp") != shaped.stamp(shaped.load(out_dir.parent)):
-        return None  # made under other lands
+    if lands:
+        from atlas import shaped
+        if (d["meta"].get("lands") or {}).get("stamp") != shaped.stamp(shaped.load(out_dir.parent)):
+            return None  # made under other lands
     with np.load(out_dir / "frame.npz") as z:
         arrays = {k: z[k] for k in ARRAYS}
     blocks = [Block(b["id"], b["col"], b["row"], tuple(b["bounds"]), b["land_cells"], b["region"])

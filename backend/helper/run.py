@@ -377,7 +377,7 @@ def build_block(frame_dir: str, slug: str, block_id: str) -> bytes:
     """In a worker process: one world block from the frame in ``frame_dir/outer``, as a tar of its files."""
     from atlas import blockgen, blocks
     folder = Path(frame_dir)
-    fr = blocks.load(folder / "outer")
+    fr = blocks.load(folder / "outer", lands=False)  # the engine's lands.json isn't sent: the frame is the word
     if fr is None:
         raise RuntimeError("the frame didn't load (a different frame version?)")
     blockgen.build_block(folder, slug, fr, block_id)

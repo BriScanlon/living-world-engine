@@ -172,3 +172,19 @@ def test_making_the_world_leaves_the_lands_as_given(made):
     """outer.build stamps the file's lands: if making them changed them, the world would never count as made."""
     assert made["spec"] == made["given"]
     assert shaped.stamp([made["spec"]]) == shaped.stamp([made["given"]])
+
+
+def test_a_helper_loads_the_frame_it_was_sent_without_the_lands_file(tmp_path, monkeypatch):
+    """Helpers get frame.json + frame.npz only: a frame made under lands must still load there."""
+    from atlas import blocks
+    out = tmp_path / "outer"
+    out.mkdir()
+    arrays = {k: np.zeros(1) for k in blocks.ARRAYS}
+    np.savez(out / "frame.npz", **arrays)
+    meta = {"version": blocks.FRAME_VERSION, "lands": {"stamp": shaped.stamp([LAND])}}
+    (out / "frame.json").write_text(json.dumps({"meta": meta, "rivers": [], "routes": [], "states": [],
+                                                "capitals": [], "blocks": []}), encoding="utf-8")
+    assert blocks.load(out) is None                     # on the engine, with no lands.json: made under other lands
+    assert blocks.load(out, lands=False) is not None    # on a helper: the frame it was sent
+    (tmp_path / shaped.FILE).write_text(json.dumps({"lands": [LAND]}), encoding="utf-8")
+    assert blocks.load(out) is not None
