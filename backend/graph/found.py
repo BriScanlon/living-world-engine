@@ -24,7 +24,8 @@ def _put(w: WorldView, docs: list[dict[str, Any]]) -> None:
     w._adj = None
 
 
-def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int | None = None) -> dict[str, Any]:
+def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int | None = None,
+          w: WorldView | None = None, write: bool = True) -> dict[str, Any]:
     """Found the place in ``spec`` with all its details. ``spec``:
 
     - ``place``: the Location's fields (name, location_type, lon, lat, population, tags, description, controller...)
@@ -38,10 +39,16 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
     - ``locals_know``: everyone here (and the holder) knows of the place and the places inside it (only of the place
       itself with ``known_inside: false``); ``known_from``: a place whose people know of it too (a dungeon's nearby town)
     - ``party``: ``"visited"`` | ``"heard"`` | None, what the players know of it
+
+    ``w``: a world view to build against (several foundings in one save share one, each seeing the last's docs);
+    ``write=False``: don't save, the docs are returned as ``docs``.
     """
-    docs = store.all_documents(branch)
-    day = day if day is not None else WorldView(docs).today()
-    w = WorldView(docs, day)
+    if w is None:
+        docs = store.all_documents(branch)
+        day = day if day is not None else WorldView(docs).today()
+        w = WorldView(docs, day)
+    else:
+        day = day if day is not None else w.day
     out: list[dict[str, Any]] = []
 
     def add(doc_type: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -140,7 +147,8 @@ def found(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: in
     parts = [f"{len(inside)} places" if inside else "", f"{people} people and creatures" if people else "",
              f"{things} things" if things else "", f"{moved} moved in" if moved else ""]
     detail = ", ".join(p for p in parts if p)
-    store.upsert(out, branch, f"[dm] Founded {place['name']}" + (f" ({detail})" if detail else ""))
+    if write:
+        store.upsert(out, branch, f"[dm] Founded {place['name']}" + (f" ({detail})" if detail else ""))
     return {"id": place["@id"], "day": day, "places": inside, "known_by": len(knowers), "moved": moved,
-            "ruler": ruler, "holder": holder,
+            "ruler": ruler, "holder": holder, "docs": out,
             "made": [d["@id"] for d in out if d["@type"] in ("Monster", "Item")]}

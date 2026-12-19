@@ -608,6 +608,16 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   It is ruined…*. A lich too strong for the party is away, with its phylactery hidden in the deepest vault; a dragon's
   colour follows its land (blue in desert, white in the cold, black in marsh…) and its age the party's level, asleep
   on a real hoard. Dragons raid like goblins do.
+* **Dungeons across the world** (`backend/dungeon/placing.py`) — the world wizard's History step has **Dungeons
+  across the world** (none, a few, some: about one for every two provinces, many), **Legendary lairs** (0-3) and **A
+  lost civilisation** (blank: named for you). For a world you already have, the Codex's Places tab has **⛏ Dungeons
+  across the world…**, with the same choices and the party's levels, a **Preview** of every one (kind, flavour, age,
+  province, nearest town, level) and **Place them**: one `[dm]` commit, so History can take them all back. Spots are
+  on land, outside towns, 15 km or more from each other and from dungeons already there, one a province; the kind and
+  flavour suit the land (a sun-kings' tomb in the desert, a frost barrow in the tundra), and about a third of the
+  built ones are the lost civilisation's, in their land's own style. Legendary lairs (a dragon's lair, a lich's vault)
+  go far from the party's town, made for a party six levels above the band, and every realm has heard the legend.
+  Each dungeon gets a founding event in the world's past and its nearest town knows the way in.
 * **Living dungeons** (`backend/simulation/dungeons.py`) — lairs act between sessions. **Raids:** a goblin warren,
   bandit hideout or beast's den (or creatures of those kinds, orcs, gnolls, giants and the like, wherever they lair) may fall on the nearest settlement
   within 25 km, a one-in-four chance a round. The town is defended by the companies standing in it and its own people
@@ -1166,6 +1176,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/dungeons/suggest?lon=&lat=` | the dungeon wizard's choices for a spot: kinds (names, hooks, denizens, masters), the party, creatures nearby |
 | POST | `/api/dungeons/plan` | preview a dungeon from the wizard's spec (nothing saved): levels, rooms, keys |
 | POST | `/api/dungeons` | make it in the world; `to_vtt` draws its levels for the VTT (a job) |
+| POST | `/api/dungeons/across` | dungeons across the whole world (`{count: few\|some\|many, legendary, band, lost, seed, preview}`): a preview, or one `[dm] Placed` commit |
 | GET | `/api/dungeons/{uid}` | a dungeon's plan and the VTT maps made of it |
 | POST | `/api/dungeons/{uid}/table` | put a level on the table (`{level, redraw}`; draws first if needed) |
 | POST | `/api/world/march` | send a company (with its people) or a person to a place: `{id, to, branch, day, pace (army\|foot\|horse)}` -> days, arrival, km |

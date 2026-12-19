@@ -107,7 +107,8 @@ def defaults(focus: str = "classic-realms") -> dict[str, Any]:
         "local": {"town_name": "", "tavern_name": "", "local_factions": f["local_factions"], "n_notables": 5,
                   "party_name": "The Company", "macguffin_rarity": "Very Rare"},
         "history": {"years_back": 600, "eras": 3, "cataclysm": f["cataclysm"], "saga": True, "prose": True,
-                    "monster_density": f["monster_density"], "level_band": "1-4"},
+                    "monster_density": f["monster_density"], "level_band": "1-4",
+                    "dungeons": "some", "legendary_lairs": 1, "lost_people": ""},
     }
 
 
@@ -165,6 +166,14 @@ def spec() -> dict[str, Any]:
                  "options": {"low": "Few", "normal": "Normal", "high": "Many"}},
                 {"key": "level_band", "label": "Party level band (sets monster challenge)", "type": "select",
                  "options": {k: f"Levels {k}" for k in LEVEL_BANDS}},
+                {"key": "dungeons", "label": "Dungeons across the world", "type": "select",
+                 "options": {"none": "None", "few": "A few", "some": "Some (about one for every two provinces)",
+                             "many": "Many"},
+                 "hint": "Tombs, ruins, warrens and more, each suited to its land, with who made it and how long ago"},
+                {"key": "legendary_lairs", "label": "Legendary lairs (a dragon, a lich)", "type": "number",
+                 "min": 0, "max": 3, "hint": "Far from the starting town, made for a party well above the band"},
+                {"key": "lost_people", "label": "A lost civilisation", "type": "text",
+                 "hint": "Its ruins turn up everywhere. Blank = named for you"},
                 {"key": "prose", "label": "Have the model write descriptions (real model only; a few minutes)",
                  "type": "checkbox"},
             ]},

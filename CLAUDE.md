@@ -666,6 +666,15 @@ and `maps.level_document` (floor/base, rubble) read it. `service.plan` takes `st
 gets `absent_master` + a phylactery. `suggest` gives each kind its `styles` for the spot (`styles_for`), names and
 hooks per flavour; tags gain style and age. `stock.pool` fills a missing catalogue `xp` from the CR.
 
+Across a world (`dungeon/placing.py`): `choose(w, atlas_dir, count=, legendary=, band=, lost=, seed=, start_town=)`
+(pure: `_spots` per province via `atlas.local.look`, on land, no settlement, `TOWN_CLEAR_KM`, `MIN_APART_KM` from each
+other and existing dungeons; kind from `suggest_kinds`, flavour `styles_for` 85%, `LOST_SHARE` of built makers ->
+`lost` with `makers_name`; legendary dragon/vault first, far from `start_town`, `LEGEND_LEVELS` above the band) and
+`place` (preview, else `service.save_many`: `found(..., w=shared, write=False)` per dungeon, a `<name> is made` Event
+`years` back, legendary -> BELIEVES for every non-party Faction, one upsert, plan files after it). Wizard: History
+fields `dungeons`/`legendary_lairs`/`lost_people`, a `[setup] Dungeons: N across the world` commit after step 5
+(summary `dungeons`). Route `POST /api/dungeons/across`; frontend `views/WorldDungeons.tsx` from the Codex's Places tab.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of
