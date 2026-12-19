@@ -604,7 +604,7 @@ export interface DungeonSpec {
   style?: string | null; maker?: string | null; age?: string | null; biome?: number | null;
 }
 export interface DungeonsAcross {
-  lost: string; band: string; seed: string;
+  lost: string; band: string; seed: string; job?: string;
   dungeons: { name: string; kind: string; flavour: string; maker: string; age: string; legendary: boolean;
     province: string | null; town: string | null; lon: number; lat: number; party_level: number }[];
   made: { id: string; name: string; kind: string; style: string; age: string; legendary: boolean; rooms: number; xp: number }[];

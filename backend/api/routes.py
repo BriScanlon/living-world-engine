@@ -633,14 +633,14 @@ def dungeons_across(body: DungeonsPlace) -> dict[str, Any]:
     from srd import catalogue
     from srd.homebrew import overlay_entries
     st = _store()
+    if not body.preview:
+        return _dungeons_across_job(st, body)
     with catalogue.homebrew(overlay_entries(st)):
         try:
             out = place(st, count=body.count, legendary=body.legendary, band=body.band, lost=body.lost,
-                        seed=body.seed, branch=body.branch, preview=body.preview)
+                        seed=body.seed, branch=body.branch, preview=True)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-    if not body.preview and body.branch == MAIN:
-        _sync_added()
     w = None
     names = {}
     if out["dungeons"]:
@@ -654,6 +654,36 @@ def dungeons_across(body: DungeonsPlace) -> dict[str, Any]:
                         "province": names.get(d["province"]), "town": d["town"], "lon": d["lon"], "lat": d["lat"],
                         "party_level": d["party_level"]} for d in out["dungeons"]]
     return out
+
+
+def _dungeons_across_job(st, body: DungeonsPlace) -> dict[str, Any]:
+    """Making many dungeons takes minutes (longer than a proxy waits), so it runs in the job tray; one at a time per
+    world, so a second press can't make a second set."""
+    import auth
+    import jobs
+    from dungeon.placing import place
+    from srd import catalogue
+    from srd.homebrew import overlay_entries
+    busy = [j for j in jobs.for_user() if j["kind"] == "dungeons" and j["status"] == "running"
+            and j["campaign"] == jobs._campaign()]
+    if busy:
+        raise HTTPException(409, "Dungeons are already being placed in this world: see the job tray")
+    job = jobs.track("dungeons", "Dungeons across the world", branch=body.branch, give_up_s=3600)
+
+    def work() -> None:
+        try:
+            jobs.update(job, {"message": "Making the dungeons…"})
+            with catalogue.homebrew(overlay_entries(st)):
+                out = place(st, count=body.count, legendary=body.legendary, band=body.band, lost=body.lost,
+                            seed=body.seed, branch=body.branch, preview=False)
+            if body.branch == MAIN:
+                _sync_added()
+            jobs.update(job, {"status": "done", "message": f"Made {len(out['made'])} dungeons (History can undo them)"})
+        except Exception as e:  # noqa: BLE001 - shown in the tray
+            jobs.update(job, {"status": "failed", "error": str(e)})
+    auth.spawn(work, f"dungeons-{job['id']}")
+    return {"job": job["id"], "lost": body.lost or "", "band": body.band or "", "seed": body.seed or "",
+            "dungeons": [], "made": []}
 
 
 def _dungeon_maps_job(place_id: str, name: str, branch: str, push: int | None = None) -> str | None:
