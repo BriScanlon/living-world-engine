@@ -42,8 +42,10 @@ def made(tmp_path_factory):
     x0, y0, x1, y1 = outer.region_land(land_fc).bounds
     spec = {**LAND, "centre": [round(x1 + 32, 2), 12.0]}  # well inside the shrunk planet (it ends at 36 degrees)
     plain, _ = outer.generate_world(land_fc, "shaped-test")
+    given = json.loads(json.dumps(spec))
     world, carve = outer.generate_world(land_fc, "shaped-test", lands=[spec])
-    yield {"plain": plain, "world": world, "carve": carve, "spec": spec, "land_fc": land_fc, "folder": folder}
+    yield {"plain": plain, "world": world, "carve": carve, "spec": spec, "land_fc": land_fc, "folder": folder,
+           "given": given}
     mp.undo()
 
 
@@ -164,3 +166,9 @@ def test_a_world_made_while_someone_waits_goes_on_to_its_blocks(tmp_path, monkey
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_making_the_world_leaves_the_lands_as_given(made):
+    """outer.build stamps the file's lands: if making them changed them, the world would never count as made."""
+    assert made["spec"] == made["given"]
+    assert shaped.stamp([made["spec"]]) == shaped.stamp([made["given"]])
