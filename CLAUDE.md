@@ -671,7 +671,11 @@ Across a world (`dungeon/placing.py`): `choose(w, atlas_dir, count=, legendary=,
 other and existing dungeons; kind from `suggest_kinds`, flavour `styles_for` 85%, `LOST_SHARE` of built makers ->
 `lost` with `makers_name`; legendary dragon/vault first, far from `start_town`, `LEGEND_LEVELS` above the band) and
 `place` (preview, else `service.save_many`: `found(..., w=shared, write=False)` per dungeon, a `<name> is made` Event
-`years` back, legendary -> BELIEVES for every non-party Faction, one upsert, plan files after it). Wizard: History
+`years` back, legendary -> BELIEVES for every non-party Faction, one upsert, plan files after it; `place` holds the
+homebrew layer for the whole save and `edit._catalogue` reuses an active one: `catalogue.layered()`). Taken names
+get another `name_for` (`RENAME_TRIES`) before a numeral. `layout._place` checks rooms by bounding boxes (exact for
+two rectangles) and turns down a cave whose `BLOB_CORE` disc can't fit before drawing it: same layouts, ~20x faster.
+The Codex's places leave out `room`s. Wizard: History
 fields `dungeons`/`legendary_lairs`/`lost_people`, a `[setup] Dungeons: N across the world` commit after step 5
 (summary `dungeons`). Route `POST /api/dungeons/across`; frontend `views/WorldDungeons.tsx` from the Codex's Places tab.
 

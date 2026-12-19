@@ -80,6 +80,8 @@ def codex(w: WorldView, kind: str) -> list[dict[str, Any]]:
         fortunes = ledger(w)["places"]
         people = Counter(c.get("location") for c in w.of_type("Character"))
         for p in w.of_type("Location"):
+            if p.get("location_type") == "room":
+                continue  # a dungeon's rooms: its plan lists them (hundreds of "1. Entrance" rows otherwise)
             me = p["@id"]
             rows.append({"id": me, "name": p["name"], "kind": p.get("location_type"),
                          "inside": ref(p.get("parent")) or ref(p.get("province")), "population": p.get("population"),

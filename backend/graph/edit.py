@@ -221,8 +221,8 @@ def _catalogue(store: GraphStore, fields: dict[str, Any]):
     from contextlib import nullcontext
 
     from srd import catalogue, homebrew
-    if not fields.get("srd_ref"):
-        return nullcontext()
+    if not fields.get("srd_ref") or catalogue.layered():
+        return nullcontext()  # nothing to check, or the caller already holds the campaign's layer (many docs at once)
     return catalogue.homebrew(homebrew.overlay_entries(store))
 
 

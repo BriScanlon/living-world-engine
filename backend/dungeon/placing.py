@@ -24,6 +24,7 @@ LOST_SHARE = 0.35          # built dungeons (not dens) that are the lost civilis
 MIN_APART_KM = 15          # two dungeons are at least this far apart
 TOWN_CLEAR_KM = 3          # and this far from any town
 TRIES = 6                  # spots tried in a province before giving up on it
+RENAME_TRIES = 8           # other names tried for one already in the world before numbering it
 REPEAT = 1.5               # each dungeon of a kind already made divides its weight by 1 + this
 LEGEND_LEVELS = 6          # a legendary lair is made for a party this many levels above the band's top
 ORDINARY = [k for k in KINDS if not KINDS[k].get("legendary")]
@@ -116,6 +117,7 @@ def choose(w, atlas_dir, *, count: str | int = "some", legendary: int = 1, band:
            lost: str | None = None, seed: Any = "world", start_town: str | None = None) -> dict[str, Any]:
     """The dungeons for a world: specs, and the lost civilisation's name."""
     from atlas.travel import coords, haversine_km
+    from dungeon.service import name_for
     rng = random.Random(f"{seed}|dungeons")
     provinces = [p for p in w.of_type("Province") if p.get("lon") is not None and p.get("lat") is not None]
     lost = (lost or "").strip() or lost_name(seed)
@@ -145,8 +147,12 @@ def choose(w, atlas_dir, *, count: str | int = "some", legendary: int = 1, band:
         kind = rng.choices(suited, weights)[0]
         used[kind] = used.get(kind, 0) + 1
         specs.append(_spec(rng, spot, kind, f"{seed}|{i}", party, lost))
-    for s in specs:  # names stay unique in the world
-        base, k = s["name"], 2
+    for s in specs:  # names stay unique in the world: another name of its kind first, a number only after that
+        base, k = s["name"], 0
+        while s["name"] in names and k < RENAME_TRIES:
+            s["name"] = name_for(s["kind"], f"{s['seed']}|again|{k}", s["town"], s["style"])
+            k += 1
+        k = 2
         while s["name"] in names:
             s["name"] = f"{base} {['', '', 'II', 'III', 'IV', 'V', 'VI'][k] if k < 7 else k}".strip()
             k += 1
@@ -174,6 +180,11 @@ def place(store, *, count: str | int = "some", legendary: int = 1, band: str | N
                     start_town=start_town)
     if preview or not chosen["dungeons"]:
         return {**chosen, "made": [], "band": band, "seed": str(seed)}
-    made = save_many(store, chosen["dungeons"], branch, w.day,
-                     (message or "[dm] Placed {n} dungeons across the world").format(n=len(chosen["dungeons"])))
+    from contextlib import nullcontext
+
+    from srd import catalogue, homebrew
+    # the campaign's homebrew once for the whole save (else every room's catalogue check fetches it again)
+    with nullcontext() if catalogue.layered() else catalogue.homebrew(homebrew.overlay_entries(store)):
+        made = save_many(store, chosen["dungeons"], branch, w.day,
+                         (message or "[dm] Placed {n} dungeons across the world").format(n=len(chosen["dungeons"])))
     return {**chosen, "made": made, "band": band, "seed": str(seed)}
