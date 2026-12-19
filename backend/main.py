@@ -144,6 +144,34 @@ class UserMiddleware:
             auth.reset(user_token)
 
 
+SLOW_S = 1.0  # requests slower than this (to their first byte) are logged: what to speed up next
+
+
+class SlowLog:
+    """Logs ``slow request <method> <path> <s>`` for any API request whose answer took more than ``SLOW_S`` to start
+    (a stream's first byte, so live feeds aren't counted as slow). Read with ``docker compose logs backend | grep
+    'slow request'``."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+        import time
+        began = time.perf_counter()
+
+        async def timed(message) -> None:
+            if message["type"] == "http.response.start":
+                took = time.perf_counter() - began
+                if took > SLOW_S:
+                    log.warning("slow request %s %s %.2fs (%s)", scope["method"], scope["path"], took,
+                                message.get("status"))
+            await send(message)
+        await self.app(scope, receive, timed)
+
+
 def _open_for(user: auth.User) -> str:
     access.touch(user)
     return access.active_for(user)
@@ -152,6 +180,7 @@ def _open_for(user: auth.User) -> str:
 app = FastAPI(title="Living World Engine", version="0.1.0", lifespan=lifespan,
               description="Bi-temporal knowledge graph + multi-agent world simulator for tabletop RPGs.")
 app.add_middleware(UserMiddleware)
+app.add_middleware(SlowLog)  # outermost but CORS: times the whole request, opening the user's world included
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)

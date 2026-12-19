@@ -149,6 +149,13 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   and `march`, fighting on arrival if within the round. `fight`: p = logistic((mine - theirs) / `SPREAD`), seeded
   roll; won = monsters `killed_ids`, items there OWNS to the leader; lost = losses, `DEATH` chance of the weakest
   member dying, march home.
+- **Reads are kept by commit** (`GraphStore.all_documents`): a branch read asks for its head (~0.03 s) and gives a
+  copy (JSON text in `_DOCS`, `DOCS_KEPT` entries, shared by every store/request) of what was read at that commit,
+  fetching (`_fetch`, the document API at `commit/<id>`, not the client library: 0.5 s quicker) only when something
+  was saved since. Orelin's 3,859 docs took ~1.6 s on every request; now ~0.04 s. Callers may change their copy.
+  `main.SlowLog` logs `slow request <method> <path> <s>` past `SLOW_S` (1 s): grep the backend's logs for what to
+  speed up next. The Atlas's automatic load skips a request it already has (`loadedFor`): opening on today used to
+  fetch the state three times.
 - **Branches.** TerminusDB branch ids can't contain `/`: `forecast/session-14-…` is stored as
   `forecast--session-14-…` (`to_branch_id`); API and UI use the slash form. `main` is canon.
 - **Campaigns** = one TerminusDB database each (`campaign_<slug>_<n>`); the active one is remembered in

@@ -441,14 +441,23 @@ export default function Atlas({ branches, route }: {
   });
 
   // ------------------------------------------------------------------ data
-  const load = useCallback(async () => {
+  // What the map holds (or is fetching): opening on "today" learns the day and sets it, which would fetch the same
+  // state again; the automatic load skips a request it already has, edits and timers call load() and always fetch.
+  const loadedFor = useRef<string | null>(null);
+  const load = useCallback(async (again: unknown = true) => {
+    const key = JSON.stringify([branch, day, compareTo, view]);
+    if (again === false && key === loadedFor.current) return;
+    loadedFor.current = key;
     setLoading(true);
     setError(null);
     try {
       const s = await api.atlas(branch, day, compareTo, view);
+      if (loadedFor.current !== key) return;  // something newer was asked for meanwhile
+      loadedFor.current = JSON.stringify([branch, s.day, compareTo, view]);
       setState(s);
       if (day === null) setDay(s.day);
     } catch (e) {
+      if (loadedFor.current === key) loadedFor.current = null;
       setError((e as Error).message);
     } finally {
       setLoading(false);
@@ -456,7 +465,7 @@ export default function Atlas({ branches, route }: {
   }, [branch, day, compareTo, view]);
 
   useEffect(() => {
-    load();
+    void load(false);
   }, [load]);
 
   useEffect(() => {
