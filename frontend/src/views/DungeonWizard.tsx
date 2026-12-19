@@ -26,6 +26,9 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   const [partyLevel, setPartyLevel] = useState(3);
   const [partySize, setPartySize] = useState(4);
   const [story, setStory] = useState("");
+  const [style, setStyle] = useState("plain");
+  const [maker, setMaker] = useState("monsters");
+  const [age, setAge] = useState("old");
   const [seed, setSeed] = useState("");
   const [localsKnow, setLocalsKnow] = useState(true);
   const [party, setParty] = useState<"visited" | "heard" | null>(null);
@@ -37,8 +40,10 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
 
   useEffect(() => {
     api.dungeonSuggest(at.lon, at.lat, branch, day).then((s) => {
-      setSug(s); setKind(s.kinds[0]?.id ?? "lair"); setName(s.kinds[0]?.name ?? "");
-      setStory(s.kinds[0]?.hooks[0] ?? ""); setSeed(s.seed);
+      const k0 = s.kinds[0];
+      setSug(s); setKind(k0?.id ?? "lair"); setName(k0?.name ?? "");
+      setStory(k0?.hooks[0] ?? ""); setSeed(s.seed);
+      setStyle(k0?.styles[0]?.id ?? "plain"); setMaker(k0?.maker ?? "monsters"); setAge(k0?.age ?? "old");
       setLevels(s.levels); setRooms(s.rooms); setPartyLevel(s.party.level); setPartySize(s.party.size);
     }).catch((e) => setErr(String(e?.message ?? e)));
   }, [at.lon, at.lat, branch, day]);
@@ -49,16 +54,30 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   }, [onClose]);
 
   const k = sug?.kinds.find((x) => x.id === kind);
+  const offered = (h: string) => !h || !!sug?.kinds.some((x) => x.hooks.includes(h) || x.styles.some((f) => f.hooks.includes(h)));
   const chooseKind = (id: string) => {
     const nk = sug?.kinds.find((x) => x.id === id);
     setKind(id); setDenizens([]); setBoss("");
-    if (nk && !named) setName(nk.name);
-    if (nk && (!story || sug?.kinds.some((x) => x.hooks.includes(story)))) setStory(nk.hooks[0]);
+    if (!nk) return;
+    const f = nk.styles[0];
+    setStyle(f?.id ?? "plain"); setMaker(f?.maker ?? nk.maker); setAge(nk.age);
+    if (!named) setName(f?.name ?? nk.name);
+    if (offered(story)) setStory((f?.hooks ?? nk.hooks)[0]);
   };
+  const chooseStyle = (id: string) => {
+    const f = k?.styles.find((x) => x.id === id);
+    setStyle(id);
+    if (!f) return;
+    setMaker(f.maker);
+    if (!named) setName(f.name);
+    if (offered(story)) setStory(f.hooks[0]);
+  };
+  const flavour = k?.styles.find((x) => x.id === style);
   const spec = (): DungeonSpec => ({
     lon: at.lon, lat: at.lat, kind, name: name.trim() || null, levels, rooms, party_level: partyLevel,
     party_size: partySize, denizens, boss: lairOf ? null : boss || null, lair_of: lairOf || null,
     story: story.trim() || null, seed, town: sug?.town ?? null, locals_know: localsKnow, party, to_vtt: toVtt,
+    style, maker, age, biome: sug?.biome?.index ?? null,
   });
   const preview = async (s?: string) => {
     setBusy(true); setErr(null);
@@ -107,10 +126,32 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
                 {sug.kinds.map((x, i) => (
                   <button key={x.id} type="button" onClick={() => chooseKind(x.id)}
                     className={cx("rounded-lg border p-2 text-left", x.id === kind ? "border-ember-400 bg-ember-500/10" : "border-ink-700 hover:border-ink-500")}>
-                    <div className="text-sm font-medium text-ink-100">{x.label}{i < 2 && <span className="ml-1 text-xs text-ember-300">suits this spot</span>}</div>
+                    <div className="text-sm font-medium text-ink-100">{x.label}{i < 2 && <span className="ml-1 text-xs text-ember-300">suits this spot</span>}
+                      {x.legendary && <span className="ml-1 text-xs text-amber-300">legendary</span>}</div>
                     <div className="text-xs text-ink-400">{x.blurb}</div>
                   </button>
                 ))}
+              </div>
+              {k && k.styles.length > 1 && (
+                <Field label="Flavour" hint={flavour?.blurb}>
+                  <div className="flex flex-wrap gap-1">
+                    {k.styles.map((f) => (
+                      <button key={f.id} type="button" className={chip(style === f.id)} onClick={() => chooseStyle(f.id)}>{f.label}</button>
+                    ))}
+                  </div>
+                </Field>
+              )}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Field label="Made by" hint={sug.makers.find((m) => m.id === maker)?.blurb}>
+                  <select className={inputCls} value={maker} onChange={(e) => setMaker(e.target.value)}>
+                    {sug.makers.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Age" hint={`Its state: ${sug.ages.find((a) => a.id === age)?.condition ?? ""}. Older is more fallen in, its traps more often broken (a sealed tomb's only deadlier), its hoard richer.`}>
+                  <select className={inputCls} value={age} onChange={(e) => setAge(e.target.value)}>
+                    {sug.ages.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                  </select>
+                </Field>
               </div>
               <Field label="Name">
                 <input className={inputCls} value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setNamed(true); }} />
@@ -168,7 +209,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
             <div className="space-y-3">
               <Field label="Why would anyone go there?" hint="Pick a hook or write your own; it goes in the dungeon's description.">
                 <div className="mb-2 flex flex-col gap-1">
-                  {k.hooks.map((h) => <button key={h} type="button" className={cx(chip(story === h), "text-left")} onClick={() => setStory(h)}>{h}</button>)}
+                  {(flavour?.hooks ?? k.hooks).map((h) => <button key={h} type="button" className={cx(chip(story === h), "text-left")} onClick={() => setStory(h)}>{h}</button>)}
                 </div>
                 <textarea className={inputCls} rows={3} value={story} maxLength={2000} onChange={(e) => setStory(e.target.value)} />
               </Field>
@@ -194,6 +235,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
                   <Button variant="ghost" className="ml-auto" disabled={busy}
                     onClick={() => void preview(`${sug?.seed ?? "d"}|${Math.random().toString(36).slice(2, 8)}`)}>↻ Another layout</Button>
                 </div>
+                {plan.history && <p className="text-xs italic text-ink-300">{plan.history}{plan.legendary ? " A legendary lair: its name is known far and wide." : ""}</p>}
                 {plan.levels.length > 1 && (
                   <div className="flex gap-1">
                     {plan.levels.map((l) => (

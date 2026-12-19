@@ -579,8 +579,10 @@ export interface OwnPlanJob {
 }
 
 /** The dungeon wizard (backend dungeon/): what a spot suggests, the plan its choices make, and the saved plan. */
+export interface DungeonFlavour { id: string; label: string; blurb: string; name: string; hooks: string[]; maker: string }
 export interface DungeonKind {
   id: string; label: string; blurb: string; cave: boolean; name: string; hooks: string[]; denizens: string[]; bosses: string[];
+  legendary: boolean; maker: string; age: string; styles: DungeonFlavour[];
 }
 export interface DungeonSuggest {
   lon: number; lat: number; day: number; seed: string;
@@ -588,6 +590,9 @@ export interface DungeonSuggest {
   town: string | null; province: { id: string; name: string } | null;
   party: { level: number; size: number; name: string | null };
   kinds: DungeonKind[];
+  makers: { id: string; label: string; blurb: string }[];
+  ages: { id: string; label: string; condition: string }[];
+  coast: boolean;
   creatures: { id: string; name: string; km: number; challenge: string | null; where: string }[];
   levels: number; rooms: number;
 }
@@ -596,6 +601,7 @@ export interface DungeonSpec {
   party_level?: number | null; party_size?: number | null; denizens?: string[]; boss?: string | null;
   lair_of?: string | null; story?: string | null; seed?: string | null; town?: string | null;
   locals_know?: boolean; party?: "visited" | "heard" | null; to_vtt?: boolean;
+  style?: string | null; maker?: string | null; age?: string | null; biome?: number | null;
 }
 export interface DungeonRoom {
   id: string; n: number; role: string; title: string; key: string; pts: [number, number][]; cx: number; cy: number;
@@ -611,6 +617,7 @@ export interface DungeonLevel {
 export interface DungeonPlan {
   id?: string; kind: string; name: string; seed: string; story: string; party_level: number; party_size: number;
   tier: number; xp: number; rooms: number; levels: DungeonLevel[];
+  style?: string; maker?: string; age?: string; years?: number; history?: string; condition?: string; legendary?: boolean;
   maps?: { level: number; studio_id: string; asset_id: string; title: string }[];
 }
 

@@ -34,9 +34,16 @@ def pool(names: list[str]) -> list[dict[str, Any]]:
         # "Wolf" takes a Dire Wolf or a Werewolf, not a Giant Wolf Spider; "Troll" not a Troll Limb
         loose = [m for m in mons if m["name"].lower().endswith(wl) and m not in exact]
         for m in exact + loose:
-            if m["id"] not in seen and m.get("xp") is not None:
-                seen.add(m["id"])
-                out.append(m)
+            if m["id"] in seen:
+                continue
+            if m.get("xp") is None:  # a few catalogue entries lack it: work it out from the challenge rating
+                from simulation.strength import cr_number, xp_for
+                cr = cr_number(m.get("cr_value", m.get("cr")))
+                if cr is None:
+                    continue
+                m = {**m, "xp": xp_for(cr)}
+            seen.add(m["id"])
+            out.append(m)
     return out
 
 
@@ -82,8 +89,9 @@ def _row(m: dict[str, Any], n: int) -> dict[str, Any]:
     return {"ref": m["id"], "name": m["name"], "cr": m.get("cr"), "xp": m["xp"], "count": n}
 
 
-def trap(rng: random.Random, level: int) -> dict[str, Any]:
-    t = dict(rng.choice(TRAPS))
+def trap(rng: random.Random, level: int, extra: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """A trap of the party's tier; ``extra`` (a flavour's own traps) are as likely as all the common ones together."""
+    t = dict(rng.choice(extra) if extra and rng.random() < 0.5 else rng.choice(TRAPS))
     tr = tier(level)
     return {"name": t["name"], "trigger": t["trigger"], "effect": t["effect"], "dc": TRAP_DC[tr],
             "save": t["save"], "damage": f"{t['damage'][tr - 1]} {t['type']}"}
@@ -104,9 +112,19 @@ def hoard(rng: random.Random, level: int, k: int) -> dict[str, Any]:
 
 
 def stock(seed: Any, kind: str, levels: list[dict[str, Any]], *, party_level: int = 3, party_size: int = 4,
-          denizens: list[str] | None = None, boss: str | None = None) -> None:
-    """Fill each room (in place) with ``monsters``, ``trap``, ``treasure`` and ``secret``."""
-    d = KINDS[kind]
+          denizens: list[str] | None = None, boss: str | None = None, d: dict[str, Any] | None = None,
+          age: str | None = None, maker: str | None = None) -> None:
+    """Fill each room (in place) with ``monsters``, ``trap``, ``treasure`` and ``secret``. ``d`` is the kind as its
+    flavour makes it; ``age`` and ``maker`` (``dungeon.flavours``) leave the makers' guardians in some rooms, break
+    or sharpen traps, and make old hoards richer."""
+    d = d or KINDS[kind]
+    _stock(seed, d, levels, party_level, party_size, denizens, boss)
+    if age:
+        _aged(seed, d, levels, party_level, party_size, age, maker)
+
+
+def _stock(seed: Any, d: dict[str, Any], levels: list[dict[str, Any]], party_level: int, party_size: int,
+           denizens: list[str] | None, boss: str | None) -> None:
     names = denizens or d["denizens"]
     mons = pool(names)
     minions = pool(d.get("minions", [])) or mons
@@ -122,26 +140,57 @@ def stock(seed: Any, kind: str, levels: list[dict[str, Any]], *, party_level: in
             if role == BOSS:
                 cap = budget(party_level, party_size, "hard") * 1.3
                 fit = [m for m in bosses if m["xp"] <= cap] or sorted(bosses, key=lambda m: m["xp"])[:1]
-                lead = max(fit, key=lambda m: (m["xp"], m["id"])) if fit else None
+                lead = max(fit, key=lambda m: (m["xp"], -bosses.index(m))) if fit else None  # ties: first named
                 rest = int(cap - (lead["xp"] if lead else 0))
                 r["monsters"] = group(rng, minions, rest // 2, lead) if lead else group(rng, mons, int(cap))
-                r["treasure"] = {"gp": coins(rng, COINS[tier(party_level)]) * 2, "items": []}
+                r["treasure"] = hoard(rng, party_level, 2) if d.get("legendary") else \
+                    {"gp": coins(rng, COINS[tier(party_level)]) * 2, "items": []}  # a legend sleeps on its hoard
                 continue
             if role == TREASURE:
                 r["treasure"] = hoard(rng, party_level, 1 + tier(party_level) // 2 + (1 if deep > 2 else 0))
                 if rng.random() < 0.6:
-                    r["trap"] = trap(rng, party_level)
+                    r["trap"] = trap(rng, party_level, d.get("style_traps"))
                 continue
             if role in (STAIRS_UP,):
                 continue
             if rng.random() >= d["empty"] or role in (ENTRANCE, STAIRS_DOWN) and rng.random() < 0.5:
                 r["monsters"] = group(rng, mons, budget(party_level, party_size, hard))
             if rng.random() < d["traps"] and role != ENTRANCE:
-                r["trap"] = trap(rng, party_level)
+                r["trap"] = trap(rng, party_level, d.get("style_traps"))
             if r["monsters"] and rng.random() < 0.5:
                 r["treasure"] = {"gp": coins(rng, COINS[tier(party_level)]), "items": []}
             if r.get("hidden") or rng.random() < 0.15:
                 r["secret"] = rng.choice(SECRETS)
+
+
+def _aged(seed: Any, d: dict[str, Any], levels: list[dict[str, Any]], party_level: int, party_size: int,
+          age: str, maker: str | None) -> None:
+    from dungeon.flavours import AGES, WARDED_DC
+    a = AGES.get(age) or AGES["old"]
+    guards = pool(d.get("guardians") or []) if maker and maker != "monsters" else []
+    deep = len(levels)
+    for lv in levels:
+        for r in lv["rooms"]:
+            rng = random.Random(f"{seed}|aged|{r['id']}")
+            t = r.get("trap")
+            if t:
+                if d.get("warded"):
+                    if a["broken"] >= 0.4:  # the deadliest old tombs only grow worse
+                        t["dc"] += WARDED_DC
+                        t["warded"] = True
+                elif rng.random() < a["broken"]:
+                    t["broken"] = True
+            tr = r.get("treasure")
+            if tr:
+                tr["gp"] = int(round(tr["gp"] * a["coins"] / 5) * 5) or tr["gp"]
+                if r["role"] == TREASURE and a["magic"]:
+                    more = hoard(rng, party_level, len(tr.get("items") or []) + a["magic"])["items"]
+                    have = {i["ref"] for i in tr.get("items") or []}
+                    tr["items"] = (tr.get("items") or []) + [i for i in more if i["ref"] not in have][:a["magic"]]
+            if guards and r["role"] != BOSS and r["monsters"] and rng.random() < a["remain"]:
+                hard = "hard" if lv["index"] == deep - 1 else "moderate" if lv["index"] else "easy"
+                r["monsters"] = group(rng, guards, budget(party_level, party_size, hard))
+                r["guardians"] = True
 
 
 def xp_total(levels: list[dict[str, Any]]) -> int:

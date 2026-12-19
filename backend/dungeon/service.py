@@ -18,13 +18,14 @@ import random
 from pathlib import Path
 from typing import Any
 
-from dungeon import layout, maps, stock
+from dungeon import flavours, layout, maps, stock
 from dungeon.kinds import (BOSS, ENTRANCE, KINDS, STAIRS_DOWN, STAIRS_UP, TREASURE, XP_BUDGET, suggest_kinds, tier)
 from graph.store import GraphStore
 from graph.world import WorldView
 
 MAX_LEVELS, MAX_ROOMS = 4, 15
 KNOWN_KM = 40                 # the nearest town knows of a dungeon this close
+COAST_KM = 5                  # a spot this near the sea may take a seaside flavour
 NEAR_KM = 30                  # creatures this close may be offered as the dungeon's master
 SIZE_SQUARES = {"Tiny": 0.5, "Small": 1, "Medium": 1, "Large": 2, "Huge": 3, "Gargantuan": 4}
 
@@ -43,6 +44,16 @@ NAMES = {
              ["Mine", "Diggings", "Shafts", "Workings", "Delve"]),
     "tower": (["The"], ["Starless", "Sundered", "Hollow", "Glass", "Quiet", "Crooked"],
               ["Sanctum", "Tower", "Spire", "Study", "Observatory"]),
+    "tomb": (["The"], ["Sealed", "Kings'", "Silent", "Gilded", "Last", "Hollow"],
+             ["Tomb", "Sepulchre", "Mausoleum", "Necropolis", "Vault"]),
+    "halls": (["The"], ["Deep", "Fallen", "Iron", "Echoing", "Lost", "Rune-cut"],
+              ["Halls", "Delve", "Hold", "Deeps", "Forge"]),
+    "ruin": (["The"], ["Fallen", "Broken", "Lost", "Sunken", "Nameless", "Shattered"],
+             ["City", "Ruins", "Stones", "Spires", "Citadel"]),
+    "vault": (["The"], ["Deathless", "Hidden", "Black", "Whispering", "Eternal", "Bone"],
+              ["Vault", "Sanctum", "Archive", "Reliquary", "Crypt"]),
+    "dragon": (["The"], ["Burning", "Smoking", "Gilded", "Scorched", "Wyrm's", "Ashen"],
+               ["Caverns", "Peak", "Lair", "Hoard", "Throne"]),
 }
 HOOKS = {
     "lair": ["Livestock and a shepherd have gone missing; the tracks lead here.",
@@ -66,6 +77,21 @@ HOOKS = {
     "tower": ["The mage who lived here hasn't been seen in a year, yet the lights still burn.",
               "Apprentices fled with tales of the master's last experiment.",
               "A spellbook everyone wants is said to be kept here."],
+    "tomb": ["The seals on the tomb have been broken from the inside.",
+             "An heir needs the crown buried with their ancestor to be believed.",
+             "Grave robbers found the way in, and their guide came back alone and changed."],
+    "halls": ["The old halls under the mountain have been lit again.",
+              "A delver's map shows a vault the old masters sealed and never opened.",
+              "Something has been coming up out of the deep halls at night."],
+    "ruin": ["Scholars want what the lost city's archive held.",
+             "A traveller came out of the ruins with a coin no one can read.",
+             "Lights move among the broken towers on certain nights."],
+    "vault": ["Those who die near the old place don't stay dead.",
+              "A cult seeks the hidden vault to wake its master.",
+              "A sage says the deathless one can be ended only if its phylactery is found."],
+    "dragon": ["The dragon has woken, and it is hungry; the herds go first, then the villages.",
+               "A share of the hoard has been promised to whoever kills it.",
+               "The dragon demands tribute, and the town can't pay this year."],
 }
 
 
@@ -73,9 +99,15 @@ def _seed_of(*parts: Any) -> str:
     return "|".join(str(p) for p in parts)
 
 
-def name_for(kind: str, seed: Any, town: str | None = None) -> str:
+def name_for(kind: str, seed: Any, town: str | None = None, style: str | None = None) -> str:
     rng = random.Random(_seed_of(seed, "name"))
     the, adj, noun = NAMES[kind]
+    s = flavours.STYLES.get(style or "") or {}
+    if s.get("names"):
+        own = flavours.make_name(style, seed)
+        if own:
+            return own
+        return f"{random.Random(_seed_of(seed, 'flavour')).choice(s['names'][0])} {rng.choice(noun)}"
     if town and rng.random() < 0.35:
         return f"The {rng.choice(noun)} of {town}"
     a = rng.choice(the)
@@ -107,6 +139,7 @@ def suggest(store: GraphStore, lon: float, lat: float, branch: str = "main", day
     town = near.get("name") if near and near.get("km", 99) <= KNOWN_KM else None
     in_town = bool(seen.get("settlement"))
     party = party_of(w)
+    coast = (seen.get("coast_km") if seen.get("coast_km") is not None else 99) <= COAST_KM
     kinds = suggest_kinds(biome, bool(town) or in_town, False)
     creatures = []
     for m in w.of_type("Monster"):
@@ -131,11 +164,33 @@ def suggest(store: GraphStore, lon: float, lat: float, branch: str = "main", day
         "biome": seen.get("biome"), "nearest": near or None, "town": town, "settlement": seen.get("settlement"),
         "province": seen.get("province"),
         "party": party,
-        "kinds": [{"id": k, "label": KINDS[k]["label"], "blurb": KINDS[k]["blurb"], "cave": KINDS[k]["cave"],
-                   "name": name_for(k, seed, town), "hooks": HOOKS[k], **options[k]} for k in kinds],
+        "kinds": [_offer(k, seed, town, biome, coast, options[k]) for k in kinds],
+        "makers": [{"id": m, **v} for m, v in flavours.MAKERS.items()],
+        "ages": [{"id": a, "label": v["label"], "condition": v["condition"]} for a, v in flavours.AGES.items()],
+        "coast": coast,
         "creatures": creatures[:8],
         "levels": 2, "rooms": 7,
     }
+
+
+def _offer(k: str, seed: str, town: str | None, biome: int | None, coast: bool, opts: dict[str, Any]) -> dict[str, Any]:
+    """A kind as the wizard offers it: its flavours for this spot (best first), each with its own name and hooks."""
+    styles = flavours.styles_for(k, biome, coast)
+    first = styles[0]
+    return {"id": k, "label": KINDS[k]["label"], "blurb": KINDS[k]["blurb"], "cave": KINDS[k]["cave"],
+            "legendary": bool(KINDS[k].get("legendary")),
+            "name": name_for(k, seed, town, first), "hooks": _hooks(k, first), **opts,
+            "maker": flavours.STYLES[first].get("maker") or flavours.DEFAULT_MAKER.get(k, "monsters"),
+            "age": flavours.DEFAULT_AGE.get(k, "old"),
+            "styles": [{"id": st, "label": flavours.STYLES[st]["label"], "blurb": flavours.STYLES[st]["blurb"],
+                        "name": name_for(k, seed, town, st), "hooks": _hooks(k, st),
+                        "maker": flavours.STYLES[st].get("maker") or flavours.DEFAULT_MAKER.get(k, "monsters")}
+                       for st in styles]}
+
+
+def _hooks(kind: str, style: str | None) -> list[str]:
+    own = (flavours.STYLES.get(style or "") or {}).get("hooks") or []
+    return list(own) + [h for h in HOOKS[kind] if h not in own]
 
 
 def _plural(name: str, n: int) -> str:
@@ -163,16 +218,24 @@ def room_key(r: dict[str, Any], lv: dict[str, Any], by_id: dict[str, dict[str, A
     if r.get("hidden"):
         lines.append("Hidden: reached only by a secret way.")
     if r["monsters"]:
-        lines.append("Denizens: " + ", ".join(f"{m['count']} {_plural(m['name'], m['count'])} (CR {m['cr']})"
-                                              for m in r["monsters"]) + ".")
+        lines.append(("Guardians left by its makers: " if r.get("guardians") else "Denizens: ")
+                     + ", ".join(f"{m['count']} {_plural(m['name'], m['count'])} (CR {m['cr']})"
+                                 for m in r["monsters"]) + ".")
+    if r.get("absent_master"):
+        lines.append(r["absent_master"])
     t = r.get("trap")
-    if t:
-        lines.append(f"Trap: {t['name']}. Set off by {t['trigger']}: {t['effect']} (DC {t['dc']} {t['save']} save, "
+    if t and t.get("broken"):
+        lines.append(f"Trap (broken by age): {t['name']}, set off by {t['trigger']}; it no longer works, though the "
+                     "signs of it are plain to see.")
+    elif t:
+        lines.append(f"Trap{' (warded: as deadly as the day it was set)' if t.get('warded') else ''}: {t['name']}. "
+                     f"Set off by {t['trigger']}: {t['effect']} (DC {t['dc']} {t['save']} save, "
                      f"{t['damage']}; spotted with DC {t['dc']} Wisdom (Perception), disarmed with DC {t['dc']} "
                      "Dexterity (Sleight of Hand).")
     tr = r.get("treasure")
     if tr:
-        bits = [f"{tr['gp']} gp"] + [f"{i['name']} ({i['rarity'].lower()})" for i in tr.get("items") or []]
+        bits = [f"{tr['gp']} gp"] + [f"{i['name']} ({i['rarity'].lower()})" for i in tr.get("items") or []] \
+            + (["the lich's phylactery, hidden (destroy it and the lich can't return)"] if tr.get("phylactery") else [])
         lines.append("Treasure: " + ", ".join(bits) + ".")
     if r.get("secret"):
         lines.append(f"Secret: {r['secret']} (DC {10 + 2 * levels} Wisdom (Perception) or Intelligence "
@@ -208,10 +271,28 @@ def plan(spec: dict[str, Any], party: dict[str, Any] | None = None, homebrew: li
     party = party or {}
     lvl = max(1, min(20, int(spec.get("party_level") or party.get("level") or 3)))
     size = max(1, min(8, int(spec.get("party_size") or party.get("size") or 4)))
-    lv = layout.make(seed + "|" + kind, kind, levels, rooms)
+    biome = spec.get("biome")
+    biome = int(biome) if biome not in (None, "") else None
+    style = spec.get("style") or "plain"
+    if style not in flavours.STYLES:
+        raise ValueError(f"Unknown flavour: {style}")
+    maker = spec.get("maker") or flavours.STYLES[style].get("maker") or flavours.DEFAULT_MAKER.get(kind, "monsters")
+    age = spec.get("age") or flavours.DEFAULT_AGE.get(kind, "old")
+    if maker not in flavours.MAKERS or age not in flavours.AGES:
+        raise ValueError("Unknown maker or age")
+    d = flavours.definition(kind, style, biome)
+    lv = layout.make(seed + "|" + kind, kind, levels, rooms, d)
     with catalogue.homebrew(homebrew):
         stock.stock(seed + "|" + kind, kind, lv, party_level=lvl, party_size=size,
-                    denizens=spec.get("denizens") or None, boss=spec.get("boss") or None)
+                    denizens=spec.get("denizens") or None, boss=spec.get("boss") or None, d=d, age=age, maker=maker)
+    if kind == "vault":  # a lich too strong for the party is away; its phylactery is the way to end it
+        for level in lv:
+            for r in level["rooms"]:
+                if r["role"] == BOSS and not any(m["name"] == "Lich" for m in r["monsters"]):
+                    r["absent_master"] = ("The lich who made this vault is not here: it sleeps elsewhere, or walks "
+                                          "the world. Its servant rules in its place.")
+                if r["role"] == TREASURE and r.get("treasure") is not None and level["index"] == len(lv) - 1:
+                    r["treasure"]["phylactery"] = True
     master = spec.get("lair_of")
     if master:  # a creature of the world rules here: it takes the master's room instead of a made-up boss
         for level in lv:
@@ -224,16 +305,26 @@ def plan(spec: dict[str, Any], party: dict[str, Any] | None = None, homebrew: li
         for r in level["rooms"]:
             r["title"] = room_title(r)
             r["key"] = room_key(r, level, by_id, levels)
-    name = (spec.get("name") or "").strip() or name_for(kind, seed, spec.get("town"))
+    name = (spec.get("name") or "").strip() or name_for(kind, seed, spec.get("town"), style)
     xp = stock.xp_total(lv)
+    years = int(spec.get("years") or flavours.years_of(age, seed))
+    makers_name = (spec.get("makers_name") or "").strip()[:80] or None
     return {"kind": kind, "name": name[:80], "seed": seed, "story": (spec.get("story") or "").strip()[:2000],
+            "style": style, "maker": maker, "age": age, "years": years, "makers_name": makers_name,
+            "history": flavours.history(maker, age, style, years, seed, makers_name),
+            "condition": flavours.AGES[age]["condition"], "legendary": bool(KINDS[kind].get("legendary")),
             "party_level": lvl, "party_size": size, "tier": tier(lvl), "xp": xp, "levels": lv,
             "rooms": sum(len(level["rooms"]) for level in lv)}
 
 
 def description(p: dict[str, Any]) -> str:
     k = KINDS[p["kind"]]
-    lines = [k["blurb"]]
+    s = flavours.STYLES.get(p.get("style") or "plain")
+    lines = [k["blurb"] if not s or p.get("style") in (None, "plain") else f"{k['blurb']} {s['blurb']}"]
+    if p.get("history"):
+        lines.append(p["history"])
+    if p.get("legendary"):
+        lines.append("A legendary lair: its name is known far and wide.")
     if p.get("story"):
         lines.append(p["story"])
     lines.append(f"{len(p['levels'])} level{'s' if len(p['levels']) > 1 else ''}, {p['rooms']} rooms; made for "
@@ -295,7 +386,8 @@ def save(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int
     master_room = next((i for i, r in enumerate(rooms) if r.get("master")), None)
     result = found(store, {
         "place": {"name": p["name"], "location_type": "dungeon", "lon": lon, "lat": lat,
-                  "description": description(p), "tags": ["dungeon", p["kind"]]},
+                  "description": description(p),
+                  "tags": ["dungeon", p["kind"]] + [t for t in (p.get("style"), p.get("age")) if t and t != "plain"]},
         "places": [{"name": r["title"], "location_type": "room", "description": r["key"]} for r in rooms],
         "creatures": creatures, "things": things,
         "move": [master] if master else [],

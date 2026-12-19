@@ -31,10 +31,10 @@ MILITIA_CR = 0.125    # a guard's challenge
 RESTOCK_DAYS = 30     # an emptied dungeon lies empty at least this long
 RESTOCK = 0.3         # then, a round, the chance something moves in
 RESTOCK_SHARE = 0.75  # worth this much of what it lost (XP)
-RAIDERS = ("warren", "hideout", "lair")
+RAIDERS = ("warren", "hideout", "lair", "dragon")
 # creatures named in the DM's own words that raid too (matched as words, plurals included)
 RAIDER_WORDS = ("orc", "goblin", "hobgoblin", "bugbear", "gnoll", "bandit", "brigand", "outlaw", "raider", "pirate",
-                "reaver", "ogre", "troll", "giant", "worg", "barbarian")
+                "reaver", "ogre", "troll", "giant", "worg", "barbarian", "dragon")
 ROOMISH = ("room", "chamber", "building")
 
 

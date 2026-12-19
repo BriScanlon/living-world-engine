@@ -35,6 +35,26 @@ DRESSING: dict[str, list[tuple[str, int]]] = {  # role word -> (stamp, how many)
     "kennel": [("bones", 2)], "cells": [("bones", 1)], "slave pen": [("bones", 1)],
     "observatory": [("statue", 1)], "vault": [("chest", 2)], "lookout": [("crate", 1)],
     BOSS: [("pillar", 4), ("brazier", 2)], ENTRANCE: [("rubble", 1)],
+    # the newer kinds and the flavours' rooms
+    "antechamber": [("statue", 2)], "false tomb": [("sarcophagus", 1)], "false burial chamber": [("sarcophagus", 1)],
+    "guardian hall": [("statue", 4), ("pillar", 2)], "hall of the sun": [("pillar", 4), ("altar", 1)],
+    "canopic room": [("crate", 3)], "sealed passage": [("rubble", 1)], "hall of pillars": [("pillar", 6)],
+    "great forge": [("brazier", 2), ("table", 2)], "ancestor gallery": [("statue", 4)], "cistern": [],
+    "ore lift": [("crate", 2)], "rune-carved gate": [("pillar", 2)], "throne of the deep king": [("statue", 2)],
+    "fallen plaza": [("rubble", 3), ("statue", 1)], "broken colonnade": [("pillar", 4), ("rubble", 2)],
+    "overgrown court": [("rubble", 2)], "collapsed archive": [("rubble", 3), ("table", 1)], "bath house": [],
+    "watchtower stump": [("rubble", 2)], "hall of bound servants": [("statue", 2), ("bones", 2)],
+    "bone-strewn approach": [("bones", 4)], "hoard cavern": [("chest", 2), ("bones", 2)],
+    "sleeping ledge": [("bones", 2)], "kobold warrens": [("bones", 1), ("crate", 1)],
+    "frozen hall": [("pillar", 2)], "barrow chamber": [("sarcophagus", 1), ("bones", 2)],
+    "mead hall": [("table", 3), ("barrel", 2)], "ship burial": [("chest", 1), ("bones", 2)],
+    "hall of the jarls": [("statue", 3)], "weapon hoard": [("crate", 3)], "stepped sanctum": [("altar", 1), ("brazier", 2)],
+    "serpent pit": [("bones", 2)], "priests' cells": [("bed", 2)], "obsidian altar": [("altar", 1), ("brazier", 2)],
+    "calendar hall": [("pillar", 4)], "silted crypt": [("sarcophagus", 2)], "drowned altar": [("altar", 1)],
+    "weed-hung hall": [("pillar", 2)], "smugglers' landing": [("crate", 3), ("barrel", 2)], "wreck": [("crate", 2)],
+    "ring of stones": [("statue", 4)], "root-split hall": [("rubble", 2)], "fallen archway": [("rubble", 2)],
+    "chieftain's barrow": [("sarcophagus", 1), ("bones", 2)], "palisade gate": [("crate", 1)],
+    "grain pits": [("barrel", 3)], "war-hall": [("table", 2), ("brazier", 1)], "standing stone": [("statue", 1)],
 }
 LIT = {"brazier"}
 
@@ -87,8 +107,10 @@ def _spots(rng: random.Random, room: dict[str, Any], n: int, used: list[tuple[fl
 
 def level_document(plan: dict[str, Any], lv: dict[str, Any]) -> dict[str, Any]:
     """The Map Studio document for one level of a planned dungeon."""
-    kind = KINDS[plan["kind"]]
+    from dungeon.flavours import AGES, definition
+    kind = definition(plan["kind"], plan.get("style"))
     floor, wall = kind["floor"], kind["wall"]
+    rubble = AGES[plan["age"]]["rubble"] if plan.get("age") in AGES else 0  # older is more fallen in
     cave = lv["cave"]
     thick = 0.5 if cave else 0.35
     rooms = {r["id"]: r for r in lv["rooms"]}
@@ -132,6 +154,10 @@ def level_document(plan: dict[str, Any], lv: dict[str, Any]) -> dict[str, Any]:
                             "seed": rng.randrange(1, 10**6)})
                 if stamp in LIT:
                     lights.append({"x": x, "y": y, "radius": 5, "colour": "#ffb060", "intensity": 0.9})
+        if rubble and role not in (ENTRANCE, STAIRS_DOWN, STAIRS_UP):
+            for x, y in _spots(rng, r, rubble, used):
+                put.append({"asset": "rubble", "x": x, "y": y, "rot": rng.choice([0, 90, 180, 270]),
+                            "seed": rng.randrange(1, 10**6)})
         if r.get("treasure") and (r["treasure"].get("items") or role == TREASURE):
             for x, y in _spots(rng, r, 1, used):
                 put.append({"asset": "chest", "x": x, "y": y, "rot": rng.choice([0, 90, 180, 270]),
@@ -156,4 +182,4 @@ def level_document(plan: dict[str, Any], lv: dict[str, Any]) -> dict[str, Any]:
     title = f"{plan['name']}, level {lv['index'] + 1}" if len(plan["levels"]) > 1 else plan["name"]
     return {"version": 1, "title": title[:80], "squares_w": w, "squares_h": h, "px_per_square": PPS,
             "seed": zlib.crc32(str(plan["seed"]).encode()) % 10**6,
-            "base": kind["base"], "layers": layers, "tags": ["dungeon", plan["kind"]]}
+            "base": kind["base"], "layers": layers, "tags": ["dungeon", plan["kind"]] + [t for t in (plan.get("style"), plan.get("age")) if t and t != "plain"]}

@@ -656,6 +656,16 @@ the corridor ends that reach `REACH` into it, and its door cut opens onto them).
 redraw and lays out tokens from the world's Monsters in each room (`tokens_for`), so the map follows what happened
 there. VTT: `PUT /api/maps/{id}/tokens` (`TableService.set_map_tokens`), dungeon stamps in `studio/stamps.py`.
 
+Flavours (`dungeon/flavours.py`): `MAKERS`, `AGES` (years, `condition`, `broken` trap chance, `coins`/`magic` hoard
+boosts, `remain` = guardians' share, map `rubble`), `STYLES` (kinds, `biomes`, `coast`, rooms, `guardians`, `bosses`,
+`traps`, floor/base, `names` lead words + syllables, `people`, hooks). `definition(kind, style, biome)` = the kind's
+dict merged with the flavour (a dragon's `bosses` by `DRAGON_COLOUR[biome]`); `layout.make(..., d)`, `stock.stock(...,
+d=, age=, maker=)` (`_aged`: guardians, broken/`warded` traps, richer hoards; legendary kinds' masters sit on a `hoard`)
+and `maps.level_document` (floor/base, rubble) read it. `service.plan` takes `style`/`maker`/`age`/`makers_name`/`biome`
+(defaults `DEFAULT_MAKER`/`DEFAULT_AGE`) and returns `history`, `years`, `legendary`; a vault whose lich is too strong
+gets `absent_master` + a phylactery. `suggest` gives each kind its `styles` for the spot (`styles_for`), names and
+hooks per flavour; tags gain style and age. `stock.pool` fills a missing catalogue `xp` from the CR.
+
 ## Map Studio (VTT, epic #76; phases #77-#84)
 
 `vtt/backend/app/studio/`: `document.py` (pydantic `Document`: squares, `px_per_square` 140, `base`, `layers` of
