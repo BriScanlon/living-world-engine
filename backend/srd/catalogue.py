@@ -79,6 +79,11 @@ def homebrew(entries: list[dict[str, Any]] | None):
         _homebrew.reset(token)
 
 
+def layered() -> bool:
+    """Whether a homebrew layer is in force here (even an empty one)."""
+    return _homebrew.get() is not None
+
+
 def data() -> dict[str, Any]:
     """The catalogue as lookups see it: the SRD, with the active homebrew first and replacing what it overrides."""
     base = load()

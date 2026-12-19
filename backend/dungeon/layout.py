@@ -36,12 +36,24 @@ def _rect(x: int, y: int, w: int, h: int) -> dict[str, Any]:
             "cx": x + w // 2 + 0.5, "cy": y + h // 2 + 0.5}
 
 
-def _blob(cx: float, cy: float, r: float, rng: random.Random) -> dict[str, Any]:
-    n = 14
+BLOB_N = 14
+BLOB_IN, BLOB_OUT = 0.75, 1.15
+# A blob holds the disc of BLOB_CORE x r round its centre, less CORE_MARGIN: its points lie at BLOB_IN..BLOB_OUT x r,
+# so an edge between two of them passes no nearer the centre than below (worst when one is at each end of the range);
+# rounding off only adds, the 0.15 simplify and 0.01 rounding take away less than the margin. _place turns down a
+# cave whose disc already comes too near a room before drawing it.
+_K, _A = BLOB_OUT / BLOB_IN, 2 * math.pi / BLOB_N
+BLOB_CORE = BLOB_IN * min(k * math.sin(_A) / math.sqrt(1 + k * k - 2 * k * math.cos(_A))
+                          for k in [1 + (_K - 1) * i / 50 for i in range(51)])
+CORE_MARGIN = 0.25
+
+
+def _blob(cx: float, cy: float, r: float, rng: random.Random, radii: list[float] | None = None) -> dict[str, Any]:
+    n = BLOB_N
+    radii = radii if radii is not None else [r * rng.uniform(BLOB_IN, BLOB_OUT) for _ in range(n)]
     pts = []
-    for i in range(n):
+    for i, rr in enumerate(radii):
         a = 2 * math.pi * i / n
-        rr = r * rng.uniform(0.75, 1.15)
         pts.append([round(cx + rr * math.cos(a), 2), round(cy + rr * math.sin(a), 2)])
     poly = Polygon(pts).buffer(0.6).buffer(-0.6)  # rounded off
     xs, ys = zip(*poly.exterior.coords)
@@ -54,14 +66,57 @@ def _poly(room: dict[str, Any]) -> Polygon:
     return Polygon(room["pts"])
 
 
+def _box(room: dict[str, Any]) -> tuple[float, float, float, float]:
+    xs, ys = [p[0] for p in room["pts"]], [p[1] for p in room["pts"]]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _square(room: dict[str, Any]) -> bool:
+    """An upright rectangle (a built room): four corners on two xs and two ys."""
+    pts = room["pts"]
+    return len(pts) == 4 and len({p[0] for p in pts}) == 2 and len({p[1] for p in pts}) == 2
+
+
+def _box_gap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    dx, dy = max(0.0, b[0] - a[2], a[0] - b[2]), max(0.0, b[1] - a[3], a[1] - b[3])
+    return math.hypot(dx, dy)
+
+
+def _clear(cand: dict[str, Any], rooms: list[dict], polys: list, boxes: list, rect: list[bool]) -> bool:
+    """Every room at least GAP away. The boxes' gap is never more than the shapes' (so a wide one settles it), and
+    is the shapes' gap between two rectangles: geometry only for near curved rooms."""
+    box, square = _box(cand), _square(cand)
+    p = None
+    for i, o in enumerate(rooms):
+        gap = _box_gap(box, boxes[i])
+        if gap >= GAP:
+            continue
+        if square and rect[i]:
+            return False
+        p = p or _poly(cand)
+        if p.distance(polys[i]) < GAP:
+            return False
+    return True
+
+
 def _place(rng: random.Random, size: int, rooms: list[dict], cave: bool, role: str,
            at: tuple[float, float] | None = None) -> dict[str, Any] | None:
     lo, hi = SIZES.get(role, SIZE)
+    polys = [_poly(o) for o in rooms]
+    boxes = [_box(o) for o in rooms]
+    rect = [_square(o) for o in rooms]
     for _ in range(400):
         if cave:
             r = rng.uniform(lo, hi) / 2 + 0.5
             cx, cy = at if at else (rng.uniform(r + 1, size - r - 1), rng.uniform(r + 1, size - r - 1))
-            cand = _blob(cx, cy, r, rng)
+            radii = [r * rng.uniform(BLOB_IN, BLOB_OUT) for _ in range(BLOB_N)]
+            core = r * BLOB_CORE - CORE_MARGIN
+            centre = Point(cx, cy)
+            if any(_box_gap((cx, cy, cx, cy), boxes[i]) - core < GAP and centre.distance(polys[i]) - core < GAP
+                   for i in range(len(rooms))):
+                cand = None  # holds a disc that already comes too near a room: it can't fit
+            else:
+                cand = _blob(cx, cy, r, rng, radii)
         else:
             w, h = rng.randint(lo, hi), rng.randint(lo, hi)
             if at:
@@ -74,8 +129,7 @@ def _place(rng: random.Random, size: int, rooms: list[dict], cave: bool, role: s
                 else:
                     continue
             cand = _rect(x, y, w, h)
-        p = _poly(cand)
-        if all(p.distance(_poly(o)) >= GAP for o in rooms):
+        if cand is not None and _clear(cand, rooms, polys, boxes, rect):
             return cand
         if at:  # the stairs must line up: shrink until it fits
             lo, hi = max(3, lo - 1), max(3, hi - 1)
