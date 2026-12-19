@@ -292,3 +292,61 @@ def test_a_tile_asked_for_twice_at_once_is_drawn_once(world, monkeypatch):
         t.join()
     assert got == [b"tile"] * 3 and len(calls) == 1 and not parchment._drawing
     parchment.tile_file(slug, 9, x, y, "colour").unlink()
+
+
+def test_start_up_draws_every_world_ahead_the_named_ones_first(world, monkeypatch):
+    """Only the default campaign's world was drawn ahead at start-up: a user's waited for someone to open it."""
+    import threading
+    from atlas import parchment
+    from atlas.service import atlas_path, atlas_root
+    from config import get_settings
+    slug, _ = world
+    other = atlas_root() / "aaa-other-world"
+    other.mkdir(exist_ok=True)
+    (other / "land.geojson").write_text((atlas_path(slug) / "land.geojson").read_text(), encoding="utf-8")
+    monkeypatch.setenv("PARCHMENT_WARM_ZOOM", "4")
+    get_settings.cache_clear()
+    ran, done = [], threading.Event()
+
+    def fake(s, style, st):
+        ran.append(s)
+        st["running"] = False
+        st["finished"] = True
+        if len(ran) == 2:
+            done.set()
+    monkeypatch.setattr(parchment, "_run_warm", fake)
+    monkeypatch.setattr(parchment, "_warming", {})
+    try:
+        assert parchment.warm_all([slug]) == [slug, "aaa-other-world"]
+        assert done.wait(5) and ran == [slug, "aaa-other-world"]  # one after another, the named one first
+        assert parchment.warm_all([slug]) == []  # done already: not again
+    finally:
+        (other / "land.geojson").unlink()
+        other.rmdir()
+        get_settings.cache_clear()
+
+
+def test_bridges_only_close_in_and_far_tiles_are_redrawn_once(world, monkeypatch):
+    """Far out, every road over every river made a crisscross of bridges over the land: from BRIDGES_FROM only."""
+    from atlas import parchment, symbols
+    slug, (lon, lat) = world
+    calls = []
+    real = symbols.crossings
+    monkeypatch.setattr(symbols, "crossings", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for z in (parchment.BRIDGES_FROM - 1, parchment.BRIDGES_FROM):
+        parchment._draw(slug, z, *_tile_at(lon, lat, z), "colour")
+    assert len(calls) == 1  # the closer one only
+    # tiles cached before: the far ones go once (the near ones stay), then the marker keeps them
+    look = parchment.cache_dir(slug) / parchment.VERSION / "colour"
+    for z in (4, parchment.BRIDGES_FROM):
+        (look / str(z) / "1").mkdir(parents=True, exist_ok=True)
+        (look / str(z) / "1" / "1.webp").write_bytes(b"x")
+    (parchment.cache_dir(slug) / parchment.VERSION / parchment.BRIDGES_REDRAWN).unlink(missing_ok=True)
+    parchment._forget_far_bridges(slug)
+    assert not (look / "4").exists() and (look / str(parchment.BRIDGES_FROM) / "1" / "1.webp").exists()
+    (look / "4" / "1").mkdir(parents=True)
+    (look / "4" / "1" / "1.webp").write_bytes(b"x")
+    parchment._forget_far_bridges(slug)
+    assert (look / "4" / "1" / "1.webp").exists()  # once only
+    for z in (4, parchment.BRIDGES_FROM):
+        (look / str(z) / "1" / "1.webp").unlink()

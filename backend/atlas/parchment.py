@@ -47,6 +47,8 @@ MIN_ZOOM, MAX_ZOOM = 3, 15  # down to street level, where town plans are drawn o
 # The globe asks for tiles about a zoom above the one it shows (high-density screens, the globe's curve), so tile
 # zooms here run one ahead of the atlas's label zooms.
 TOWN_SYMBOLS_FROM = 8  # towns drawn from this tile zoom (about zoom 7 on the globe, with their names); capitals always
+BRIDGES_FROM = TOWN_SYMBOLS_FROM  # bridges and fords from this tile zoom: further out they crowded the land
+BRIDGES_REDRAWN = "bridges-from-8"  # marker in a world's tile cache: its tiles below BRIDGES_FROM were redrawn
 VILLAGES_FROM = 10  # villages (a small symbol) and hamlets (a dot) from this tile zoom (about zoom 9 on the globe, #72)
 PLANS_FROM = 12  # a town with its plan on the globe (atlas/townmap.py) from this tile zoom: no woods on its streets,
 PLAN_CLEAR_M = 120  # nor this far round them, and no town symbol (the globe draws its plan from zoom 11)
@@ -372,7 +374,7 @@ def _draw(slug: str, z: int, x: int, y: int, style: str, start_outer: bool = Tru
                              provinces=reg["provinces"], avoid_boxes=avoid, avoid_shapes=avoid_shapes,
                              cell_px=cell_px, budget=10 ** 7,
                              wobble=False, keep=(margin - band, margin - band, margin + T + band, margin + T + band),
-                             density=terrain_density(z),
+                             density=terrain_density(z), bridges=z >= BRIDGES_FROM,
                              outer={"dir": ow["dir"], "cell_km_deg": ow["cell_km"] / 111.32,
                                     "cell_px": ow["cell_km"] / (40075.016 * math.cos(math.radians(mid_lat)) / probe.world),
                                     "cut": bk["cut"],
@@ -488,6 +490,7 @@ def warm(slug: str, max_zoom: int, cap: int, style: str = "colour", *, status: d
     for d in cache_dir(slug).glob("*"):
         if d.is_dir() and d.name != VERSION:
             shutil.rmtree(d, ignore_errors=True)  # older drawings: nobody asks for them any more
+    _forget_far_bridges(slug)
     from atlas import outer as outer_mod
     outer_mod.ensure(atlas_path(slug), slug, wait=True)  # the world round the region first: every tile draws it
     plan = warm_plan(slug, max_zoom, cap)
@@ -505,39 +508,90 @@ def warm(slug: str, max_zoom: int, cap: int, style: str = "colour", *, status: d
     return drawn
 
 
+def _forget_far_bridges(slug: str) -> None:
+    """Once per world: drop its tiles below BRIDGES_FROM, drawn with bridges before they were left out there (the rest
+    are unchanged, so VERSION stays and they are kept)."""
+    d = cache_dir(slug) / VERSION
+    mark = d / BRIDGES_REDRAWN
+    if mark.exists() or not d.exists():
+        return
+    for look in d.iterdir():
+        if look.is_dir():
+            for z in range(MIN_ZOOM, BRIDGES_FROM):
+                shutil.rmtree(look / str(z), ignore_errors=True)
+    mark.write_text("tiles below zoom %d redrawn without bridges\n" % BRIDGES_FROM, encoding="utf-8")
+
+
 def _key(slug: str, style: str) -> str:
     return f"{atlas_path(slug)}|{VERSION}|{style}"
 
 
-def warm_in_background(slug: str, style: str = "colour") -> bool:
-    """Start drawing ``slug``'s tiles ahead in one look, in a background thread, unless that is turned off
-    (``parchment_warm_zoom`` below 3), already running, or done for this drawing. Returns whether it started.
-    Imports and start-up draw ``colour`` (the Parchment look); ink is drawn ahead once an ink tile is asked for."""
+def _claim(slug: str, style: str) -> dict[str, Any] | None:
+    """The status to fill in for drawing ``slug`` ahead in ``style``, or None: turned off (``parchment_warm_zoom``
+    below 3), no such world, or already running or done for this drawing."""
     from atlas.party_map import STYLES
     from config import get_settings
-    s = get_settings()
-    if style not in STYLES or s.parchment_warm_zoom < MIN_ZOOM or not (atlas_path(slug) / "land.geojson").exists():
-        return False
+    if style not in STYLES or get_settings().parchment_warm_zoom < MIN_ZOOM \
+            or not (atlas_path(slug) / "land.geojson").exists():
+        return None
     with _warm_lock:
         st = _warming.get(_key(slug, style))
         if st and (st["running"] or st["finished"]):
-            return False
+            return None
         st = _warming[_key(slug, style)] = {"running": True, "finished": False, "done": 0, "total": 0}
+        return st
+
+
+def _run_warm(slug: str, style: str, st: dict[str, Any]) -> None:
+    from config import get_settings
+    s = get_settings()
+    t0 = time.monotonic()
+    try:
+        n = warm(slug, s.parchment_warm_zoom, s.parchment_warm_tiles, style, status=st)
+        log.info("Parchment (%s) tiles for %s drawn ahead: %s new, %s in all, %.0f s", style, slug, n,
+                 st["total"], time.monotonic() - t0)
+        st["finished"] = True
+    except Exception:  # noqa: BLE001 - tiles are still drawn when asked for
+        log.exception("Drawing parchment (%s) tiles ahead for %s failed", style, slug)
+    finally:
+        st["running"] = False
+
+
+def warm_in_background(slug: str, style: str = "colour") -> bool:
+    """Start drawing ``slug``'s tiles ahead in one look, in a background thread, unless that is turned off,
+    already running, or done for this drawing. Returns whether it started. Start-up draws every world's ``colour``
+    (:func:`warm_all`); ink is drawn ahead once an ink tile is asked for."""
+    st = _claim(slug, style)
+    if st is None:
+        return False
+    threading.Thread(target=_run_warm, args=(slug, style, st), name=f"parchment-warm-{slug}-{style}",
+                     daemon=True).start()
+    return True
+
+
+def warm_all(first: list[str] | None = None, style: str = "colour") -> list[str]:
+    """Draw every world on disk ahead (every user's, as the world blocks are), one after another in one thread,
+    ``first`` ones first; a world whose drawing is already running or done is left alone. Returns the slugs."""
+    from atlas.service import atlas_root
+    root = atlas_root()
+    if not root.exists():
+        return []
+    slugs = sorted(p.name for p in root.iterdir() if p.is_dir() and (p / "land.geojson").exists())
+    slugs = [x for x in (first or []) if x in slugs] + [x for x in slugs if x not in (first or [])]
+    for slug in slugs:  # every world's far tiles at once, not when its turn to be drawn comes
+        try:
+            _forget_far_bridges(slug)
+        except OSError:
+            log.exception("Could not clear %s's far tiles", slug)
+    jobs = [(slug, st) for slug in slugs if (st := _claim(slug, style)) is not None]
+    if not jobs:
+        return []
 
     def run() -> None:
-        t0 = time.monotonic()
-        try:
-            n = warm(slug, s.parchment_warm_zoom, s.parchment_warm_tiles, style, status=st)
-            log.info("Parchment (%s) tiles for %s drawn ahead: %s new, %s in all, %.0f s", style, slug, n,
-                     st["total"], time.monotonic() - t0)
-            st["finished"] = True
-        except Exception:  # noqa: BLE001 - tiles are still drawn when asked for
-            log.exception("Drawing parchment (%s) tiles ahead for %s failed", style, slug)
-        finally:
-            st["running"] = False
-
-    threading.Thread(target=run, name=f"parchment-warm-{slug}-{style}", daemon=True).start()
-    return True
+        for slug, st in jobs:
+            _run_warm(slug, style, st)
+    threading.Thread(target=run, name="parchment-warm-all", daemon=True).start()
+    return [slug for slug, _ in jobs]
 
 
 def forget_warm(slug: str) -> None:

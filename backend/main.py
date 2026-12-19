@@ -84,11 +84,19 @@ def _world_blocks() -> None:
 
 
 def _warm_parchment(store) -> None:
-    """Draw the active campaign's parchment tiles ahead (a no-op for those already cached)."""
+    """Draw every world's parchment tiles ahead (a no-op for those already cached), the default campaign's first.
+    Only the default campaign's were: a user's world waited until someone opened its parchment map."""
     try:
-        from atlas.parchment import warm_in_background
-        for a in store.all_documents("main", doc_type="WorldAtlas"):
-            warm_in_background(a.get("uid") or a["@id"].split("/", 1)[1])
+        from atlas.parchment import warm_all
+        first = []
+        try:
+            first = [a.get("uid") or a["@id"].split("/", 1)[1]
+                     for a in store.all_documents("main", doc_type="WorldAtlas")]
+        except Exception:  # noqa: BLE001 - no default campaign: every world in name order
+            pass
+        started = warm_all(first)
+        if started:
+            log.info("Drawing parchment tiles ahead: %s", ", ".join(started))
     except Exception:  # noqa: BLE001 - tiles are still drawn when asked for
         log.exception("Could not start drawing parchment tiles ahead")
 

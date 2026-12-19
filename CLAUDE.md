@@ -229,7 +229,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
 - **Drawn ahead, once:** `warm_plan` = the region's land tiles (up to `parchment_warm_zoom`), then the world round
   the region's (`tiles_over_land(outer=True)`, `outer/land.geojson` copied +-360) up to `OUTER_WARM_ZOOM` 6, at
   most `OUTER_WARM_TILES` (zoomed-out views were mostly these, 3-8 s each when first looked at). `render_tile` draws a
-  tile once at a time (`_drawing`: a second request for it waits, `DRAW_WAIT_S`).
+  tile once at a time (`_drawing`: a second request for it waits, `DRAW_WAIT_S`). Start-up draws every world on
+  disk (`warm_all`, the default campaign's first, one after another; it used to be the default campaign's only).
+  Bridges and fords from `BRIDGES_FROM` (tile zoom 8; party map: `SHOW_TOWN_SYMBOLS`): far out they crowded the land.
+  `_forget_far_bridges` drops a world's older tiles below that once (marker `BRIDGES_REDRAWN`), keeping `VERSION`.
 - **Level of detail:** `party_map.closeness(places, proj)` = median town spacing / 40 base px; thresholds
   `SHOW_TOWN_NAMES` (0.75), `SHOW_TOWN_SYMBOLS` (0.5), `SHOW_PROVINCES`/`SHOW_BAYS` (0.6), `SHOW_LAKES` (0.75); terrain
   `density` = closeness clamped to 0.45-1 (`symbols.place(density=)`). Tiles: `parchment.terrain_density(z)`,
