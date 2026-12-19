@@ -28,7 +28,8 @@ from graph.store import MAIN, GraphStore
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 6  # model calls a turn, before it must reply
-RESULT_CHARS = 3500  # a tool result, as the model reads it
+RESULT_CHARS = 9000  # a tool result, as the model reads it (longest lists shortened first, never cut mid-way)
+TEXT_CHARS = 1500  # a long text in a result, when lists alone don't make it fit
 EARLIER = 8  # earlier messages of the conversation the model sees
 KEPT = 20  # conversations kept per user (the oldest go)
 
@@ -144,9 +145,44 @@ def _ask(payload: dict[str, Any]) -> AssistantTurn:
                                 AssistantTurn, temperature=0.2, kind="assistant")
 
 
+def _size(x: Any) -> int:
+    return len(json.dumps(x, ensure_ascii=False, separators=(",", ":"), default=str))
+
+
 def _clip(result: Any) -> Any:
-    text = json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)
-    return result if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + "…(cut)"
+    """A tool result that fits ``RESULT_CHARS``, still whole JSON: the longest lists are halved (saying how many more
+    there are, ``<key>_more``), then long texts shortened. Cutting the text mid-way left the model a broken card."""
+    if _size(result) <= RESULT_CHARS:
+        return result
+    if not isinstance(result, dict):
+        if isinstance(result, list):
+            out = list(result)
+            while len(out) > 1 and _size(out) > RESULT_CHARS:
+                out = out[: len(out) // 2]
+            return out + ([f"…and {len(result) - len(out)} more"] if len(out) < len(result) else [])
+        text = str(result)
+        return text[:RESULT_CHARS] + "…"
+    out = dict(result)
+    if isinstance(out.get("result"), (dict, list)):  # a tool's answer: {"ok", "result"}
+        inner = _clip(out["result"])
+        return {**out, "result": inner} if _size({**out, "result": inner}) <= RESULT_CHARS * 1.1 else inner
+    more: dict[str, int] = {}
+    while _size(out) > RESULT_CHARS:
+        lists = [(len(json.dumps(v, default=str)), k) for k, v in out.items() if isinstance(v, list) and len(v) > 1]
+        if not lists:
+            break
+        _, k = max(lists)
+        keep = len(out[k]) // 2
+        more[k] = more.get(k, 0) + len(out[k]) - keep
+        out[k] = out[k][:keep]
+    for k, v in sorted(out.items(), key=lambda kv: -len(str(kv[1]))):
+        if _size(out) <= RESULT_CHARS:
+            break
+        if isinstance(v, str) and len(v) > TEXT_CHARS:
+            out[k] = v[:TEXT_CHARS] + "…"
+    for k, n in more.items():
+        out[f"{k}_more"] = n
+    return out
 
 
 def _run(c: Conversation, call: ToolCall) -> dict[str, Any]:
