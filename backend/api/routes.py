@@ -565,6 +565,11 @@ class DungeonSpec(BaseModel):
     town: str | None = Field(default=None, max_length=80)
     locals_know: bool = True
     party: str | None = None            # "visited" | "heard"
+    style: str | None = Field(default=None, max_length=40)    # a flavour (dungeon.flavours.STYLES)
+    maker: str | None = Field(default=None, max_length=40)    # who made it (MAKERS)
+    age: str | None = Field(default=None, max_length=40)      # how old (AGES)
+    makers_name: str | None = Field(default=None, max_length=80)
+    biome: int | None = Field(default=None, ge=0, le=20)      # the spot's biome (a dragon's colour)
     to_vtt: bool = True                 # draw its levels for the VTT straight away
     branch: str = MAIN
     day: int | None = None

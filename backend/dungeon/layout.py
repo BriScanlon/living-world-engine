@@ -158,8 +158,8 @@ def _far(g: dict[str, set[str]], start: str, open_only: set[str] | None = None) 
 
 
 def make_level(seed: Any, kind: str, index: int, levels: int, rooms: int, size: int,
-               stairs_at: tuple[float, float] | None, numbering: int) -> dict[str, Any]:
-    d = KINDS[kind]
+               stairs_at: tuple[float, float] | None, numbering: int, d: dict[str, Any] | None = None) -> dict[str, Any]:
+    d = d or KINDS[kind]
     cave = d["cave"]
     rng = random.Random(f"{seed}|level|{index}")
     placed: list[dict] = []
@@ -241,13 +241,14 @@ def make_level(seed: Any, kind: str, index: int, levels: int, rooms: int, size: 
     return {"index": index, "size": [size, size], "cave": cave, "rooms": placed, "ways": ways, "stairs": stairs}
 
 
-def make(seed: Any, kind: str, levels: int, rooms_per_level: int) -> list[dict[str, Any]]:
+def make(seed: Any, kind: str, levels: int, rooms_per_level: int, d: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """``d``: the kind as a flavour makes it (``dungeon.flavours.definition``), else the kind's own."""
     levels = max(1, min(4, int(levels)))
     rooms_per_level = max(3, min(15, int(rooms_per_level)))
     size = level_size(rooms_per_level)
     out, stairs_at, n = [], None, 1
     for i in range(levels):
-        lv = make_level(seed, kind, i, levels, rooms_per_level, size, stairs_at, n)
+        lv = make_level(seed, kind, i, levels, rooms_per_level, size, stairs_at, n, d)
         n += len(lv["rooms"])
         down = next((r for r in lv["rooms"] if r["id"] == lv["stairs"]["down"]), None)
         stairs_at = (down["cx"], down["cy"]) if down else None

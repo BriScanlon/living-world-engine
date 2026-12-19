@@ -593,6 +593,21 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   within 25 km: their fortunes settle 5 lower for each (15 at most) until the lair is cleared, so clearing the
   Blackfen lets Greywater thrive. A caravan whose road passes within 10 km of a lair is set on 30% of the time
   (an event); it loses its load and takings, and a town short of what it carried runs short.
+* **Dungeon flavours** (`backend/dungeon/flavours.py`) — the dungeon wizard's first step also asks **Flavour**,
+  **Made by** and **Age**. Kinds now include a royal tomb, delvers' halls, ruins of a lost city, and two
+  **legendary** lairs: a lich's vault and a dragon's lair. Flavours suit the land and are offered first where they fit:
+  *sun-kings' tombs* (sealed pyramids in the sand: mummies, a mummy lord or sphinx, sand-falls and curses), *frost
+  barrows* (jarls' howes and ship-burials: wights, winter wolves), *serpent temples* (jungle step-temples: snakes,
+  nagas), *delvers' halls* (forges and rune-gates: animated guardians and golems), *drowned and sunken* (marsh and
+  shallows: hags, merrow), *sea caves*, *fey-haunted ruins* and *hill-forts and barrows*. Each brings its own rooms,
+  guardians, masters, traps, floor and ground on the map, names in its own tongue (*The Howe of Valdvald*) and hooks.
+  **Made by** its denizens, a lost civilisation, an old realm, a faith, delvers or a mage: anyone but the denizens may
+  have left guardians in some rooms. **Age** (recent, old, ancient, older than history) sets its state (kept, worn,
+  ruined, half-collapsed: more rubble on the map), breaks old traps (a sealed tomb's only grow deadlier, +2 DC) and
+  makes its hoard richer. The plan's history line reads like *Made by the sun-kings of Amuamu some 2,100 years ago.
+  It is ruined…*. A lich too strong for the party is away, with its phylactery hidden in the deepest vault; a dragon's
+  colour follows its land (blue in desert, white in the cold, black in marsh…) and its age the party's level, asleep
+  on a real hoard. Dragons raid like goblins do.
 * **Living dungeons** (`backend/simulation/dungeons.py`) — lairs act between sessions. **Raids:** a goblin warren,
   bandit hideout or beast's den (or creatures of those kinds, orcs, gnolls, giants and the like, wherever they lair) may fall on the nearest settlement
   within 25 km, a one-in-four chance a round. The town is defended by the companies standing in it and its own people
