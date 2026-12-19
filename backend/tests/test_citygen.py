@@ -153,3 +153,39 @@ def test_street_names_go_on_the_globe(city):
     land_ll = prep(Polygon([SITE.to_lonlat(x, y) for x, y in LAND.exterior.coords]))
     fc = townmap.build(city, lon=SITE.lon, lat=SITE.lat, land=land_ll, turn=0.0)
     assert any(f["properties"].get("name") for f in fc["features"] if f["properties"]["layer"] == "roads")
+
+
+def test_the_worlds_district_names_go_where_they_belong(city):
+    """A harbour name on the quay's district, a forum or market one in the middle, a palace one round the palace,
+    slums away from it; the streets and houses are the same whatever the districts are called."""
+    spec = Spec(**{**SPEC.__dict__, "landmarks": SPEC.landmarks + ["palace"],
+                   "district_names": ["The Azure Harbor", "The Forum Quarter", "The Low Wards", "The Palatine Rise"]})
+    plain = generate(SITE, Spec(**{**spec.__dict__, "district_names": []}))
+    named = generate(SITE, spec)
+    was = {p["name"]: shape(p) for _, p in layer(plain, "districts")}
+    now = {p["name"]: shape(p) for _, p in layer(named, "districts")}
+    assert now["The Azure Harbor"].equals(was["The Harbour"])
+    assert now["The Palatine Rise"].equals(was["Palace Hill"])
+    # this city has no district at its centre: the forum's name goes on the one left nearest it
+    centre = Point(*named["centre"])
+    left = [g for n, g in was.items() if n not in ("The Harbour", "Palace Hill")]
+    assert now["The Forum Quarter"].equals(min(left, key=lambda g: g.centroid.distance(centre)))
+    assert "The Low Wards" in now and len(now) == len(was)
+    assert layer(named, "buildings")[0][0].equals(layer(plain, "buildings")[0][0])
+
+
+def test_the_worlds_great_buildings_keep_their_names(city):
+    from atlas.citygen.world import landmark_names
+    inside = [{"name": "The Royal Court", "location_type": "palace"},
+              {"name": "Palace of the Sun", "location_type": "palace"},
+              {"name": "The Hall of Elders", "location_type": "hall", "description": "A massive amphitheater"},
+              {"name": "The Temple of Law", "location_type": "office"},
+              {"name": "The Forum Quarter", "location_type": "district"},
+              {"name": "The Grand Market", "location_type": "market", "description": "stalls in the Forum Quarter"}]
+    names = landmark_names(inside)
+    assert names == {"palace": "Palace of the Sun", "amphitheatre": "The Hall of Elders",
+                     "temple": "The Temple of Law"}            # no forum: a district's word for it isn't the square
+    plan = generate(SITE, Spec(**{**SPEC.__dict__, "landmark_names": names}))
+    labels = [p.get("name") for _, p in layer(plan, "landmarks") if p.get("name")]
+    assert "The Hall of Elders" in labels and "Amphitheatre" not in labels
+    assert labels.count("The Temple of Law") == 1 and "Temple II" in labels   # only the first temple is the world's

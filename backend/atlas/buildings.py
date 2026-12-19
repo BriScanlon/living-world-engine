@@ -2,7 +2,8 @@
 
 A generator's plan (Watabou's, ours) draws buildings but doesn't say what they are. :func:`assign` decides, from
 where each stands and what the town is like: a temple and a guildhall front the main square, inns and smithies stand
-by the gates and on the main roads, warehouses on the quay, a mill by the water (or a windmill on the edge), barns
+by the gates and on the main roads (inside the walls: every trade and shop is, until the town inside is full),
+warehouses on the quay, a mill by the water (or a windmill on the edge), barns
 round a village; a town's bathhouse on its square, its brewery, granaries, and the trades that stink or smoke
 (the tannery by the water downstream, the potters' kilns) out on the edge; a big town's playhouse out on its edge,
 as the Bankside playhouses stood outside the city, and a fighting pit; how many of each from the population. Given the
@@ -26,7 +27,7 @@ import shapely
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
-VERSION = 4                       # bump when the rules change: plans are given kinds again
+VERSION = 5                       # bump when the rules change: plans are given kinds again
 M_PER_DEG_LAT = 110_574.0
 VILLAGE_MAX = 1000                # fewer people than this (and not a capital): a village's buildings
 KINDS = ("house", "temple", "chapel", "guildhall", "inn", "tavern", "smithy", "stables", "warehouse", "watermill",
@@ -97,6 +98,8 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
         gates = rim
     piers = unary_union([g for g, _ in layers.get("planks", [])]) if layers.get("planks") else None
     water = unary_union([g for g, _ in layers.get("water", [])]) if layers.get("water") else None
+    # inside the walls: the walls' hull (a port's walls stop at the sea, so they never close); no walls, all of it
+    within = walls.convex_hull if walls is not None and not walls.is_empty else None
     harbour = unary_union([g for g, p in layers.get("districts", [])
                            if any(w in (p.get("name") or "").lower() for w in ("harbour", "harbor", "dock", "wharf",
                                                                                 "port", "quay"))]) \
@@ -107,17 +110,26 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
 
     info = [{"area": h.area, "short": _short(h), "sq": d(h, main_sq), "road": d(h, roads), "gate": d(h, gates), "pier": d(h, piers),
              "water": d(h, water), "r": h.centroid.distance(centre) / radius,
-             "harbour": harbour is not None and not harbour.is_empty and harbour.contains(h.centroid)}
+             "harbour": harbour is not None and not harbour.is_empty and harbour.contains(h.centroid),
+             "in": within is None or within.contains(h.centroid)}
             for h in houses]
     taken: dict[str, list] = {}
 
-    def pick(kind: str, n: int, ok, score, apart: float = 0.0, fill: bool = False) -> list[int]:
+    def pick(kind: str, n: int, ok, score, apart: float = 0.0, fill: bool = False, walled: bool = False) -> list[int]:
         """The ``n`` best free buildings for ``kind`` (each ``apart`` metres from the others of its kind). With
         ``fill``, a town short of such buildings gives the kind any free house it can (a shop on the Shops tab has to
-        stand somewhere), nearest first to what ``score`` likes."""
+        stand somewhere), nearest first to what ``score`` likes. ``walled``: a trade of the town, inside its walls
+        (the main roads run on out through the gates and the suburbs): outside only once the inside is full."""
         got = []
         order = sorted((i for i in range(len(houses)) if kinds[i] == "house" and ok(info[i])),
-                       key=lambda i: -(score(info[i]) + rnd.uniform(0, 0.05)))
+                       key=lambda i: (-(walled and info[i]["in"]), -(score(info[i]) + rnd.uniform(0, 0.05))))
+        if walled:  # inside first: the good spots, then any house on its streets, before a spot outside
+            inner = [i for i in order if info[i]["in"]]
+            good = set(inner)
+            spare = sorted((i for i in range(len(houses)) if kinds[i] == "house" and info[i]["in"]
+                            and info[i]["area"] >= 18 and i not in good),
+                           key=lambda i: -(score(info[i]) + rnd.uniform(0, 0.05))) if fill else []
+            order = inner + spare + [i for i in order if not info[i]["in"]]
         for i in order:
             if len(got) >= n:
                 break
@@ -128,7 +140,7 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
             got.append(i)
         if fill and len(got) < n:
             rest = sorted((i for i in range(len(houses)) if kinds[i] == "house" and info[i]["area"] >= 18),
-                          key=lambda i: -(score(info[i]) + rnd.uniform(0, 0.05)))
+                          key=lambda i: (-(walled and info[i]["in"]), -(score(info[i]) + rnd.uniform(0, 0.05))))
             for i in rest[:n - len(got)]:
                 kinds[i] = kind
                 taken.setdefault(kind, []).append(i)
@@ -144,7 +156,7 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
     if not village and (temple or p >= 2000 or (shops or {}).get("temple")):
         pick("temple", max(1, wanted("temple", 1 + min(2, p // 15_000))), lambda b: b["area"] >= 120,
              lambda b: b["area"] / 300 + 2 / (1 + b["sq"] / 20), apart=120 if shops is None else 80,
-             fill=shops is not None)
+             fill=shops is not None, walled=True)
     elif village and (p >= 150 or (shops or {}).get("temple")):
         pick("chapel", 1, lambda b: 40 <= b["area"] <= 300, lambda b: 1 / (1 + b["sq"] / 15) + b["area"] / 400)
     if not village and p >= 2000:  # the guildhall: a big house on the main square
@@ -160,15 +172,15 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
     # inns where travellers come in: by the gates, on the roads; taverns round the square and along the streets
     pick("inn", wanted("inn", 0 if p < 80 else max(1, min(12, p // 800))),
          lambda b: 70 <= b["area"] <= 500 and b["road"] < 10,
-         lambda b: 1 / (1 + b["gate"] / 40) + 0.5 / (1 + b["sq"] / 40), apart=50, fill=shops is not None)
+         lambda b: 1 / (1 + b["gate"] / 40) + 0.5 / (1 + b["sq"] / 40), apart=50, fill=shops is not None, walled=True)
     pick("tavern", wanted("tavern", 0 if p < 40 else max(1, min(20, p // 400))),
          lambda b: 35 <= b["area"] <= 260 and b["road"] < 12,
          lambda b: 1 / (1 + b["sq"] / 60) + 0.3 / (1 + b["pier"] / 40), apart=35 if shops is None else 20,
-         fill=shops is not None)
+         fill=shops is not None, walled=True)
     pick("smithy", wanted("smithy", 0 if p < 50 else max(1, min(10, p // 700))),
          lambda b: 30 <= b["area"] <= 260 and b["road"] < 12,
          lambda b: 1 / (1 + b["gate"] / 50) + 0.5 * b["r"], apart=60 if shops is None else 25,
-         fill=shops is not None)
+         fill=shops is not None, walled=True)
     for i in list(taken.get("inn", [])):  # each inn's stables: the next building along, behind its yard
         near = sorted((j for j in range(len(houses)) if kinds[j] == "house" and 40 <= info[j]["area"] <= 320
                        and houses[i].distance(houses[j]) < 25), key=lambda j: houses[i].distance(houses[j]))
@@ -210,7 +222,8 @@ def assign(fc: dict[str, Any], *, people: int, capital: bool = False, temple: bo
         kind = SHOP_KINDS.get(shop)
         if kind and n > 0:
             pick(kind, n, lambda b: 20 <= b["area"] <= 300 and b["road"] < 15,
-                 where.get(kind, lambda b: 1 / (1 + b["sq"] / 80) + 0.3 / (1 + b["road"] / 5)), apart=12, fill=True)
+                 where.get(kind, lambda b: 1 / (1 + b["sq"] / 80) + 0.3 / (1 + b["road"] / 5)), apart=12, fill=True,
+                 walled=True)
     if village:  # barns round the edge of a village
         for i in range(len(houses)):
             if kinds[i] == "house" and info[i]["r"] > 0.55 and info[i]["area"] >= 60 and rnd.random() < 0.3:

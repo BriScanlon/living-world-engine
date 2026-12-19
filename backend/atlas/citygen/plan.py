@@ -73,6 +73,7 @@ class Spec:
     wharves: int = 0                   # 0: no port
     landmarks: list[str] = field(default_factory=lambda: ["forum", "temple"])
     district_names: list[str] = field(default_factory=list)
+    landmark_names: dict[str, str] = field(default_factory=dict)  # kind -> the world's own name (palace: "Palace of the Sun")
     seed: int = 0
     name: str = ""
     street_style: str = ""             # atlas.citygen.streets.STYLES; "" = from ``style``
@@ -277,7 +278,7 @@ def landmarks(fp: Polygon, centre: Point, a: float, sea: float | None, spec: Spe
     bas = _rect(centre.x - (fh / 2 + 22) * math.sin(a), centre.y + (fh / 2 + 22) * math.cos(a), 110, 36, a)
     tem = _rect(centre.x + (fw / 2 - 26) * math.cos(a), centre.y + (fw / 2 - 26) * math.sin(a), 30, 46, a)
     put("forum", unary_union([forum, bas]), [("squares", forum.difference(tem)), ("landmarks", bas),
-                                              ("landmarks:temple", tem)], "Forum")
+                                              ("landmarks:temple", tem)], spec.landmark_names.get("forum", "Forum"))
     landward = (sea + math.pi) if sea is not None else rng.uniform(0, 2 * math.pi)
     wanted = [k for k in spec.landmarks if k in LANDMARKS and k != "temple"]
     temples = spec.landmarks.count("temple") + (spec.population // 30_000)
@@ -313,7 +314,9 @@ def landmarks(fp: Polygon, centre: Point, a: float, sea: float | None, spec: Spe
             parts = [("landmarks", zone.difference(zone.buffer(-22))), ("squares", zone.buffer(-22)), ("landmarks", spina)]
         else:
             parts = [("squares", zone.buffer(8)), ("landmarks", zone)]
-        put(kind, zone if kind != "temple" else zone.buffer(8), parts, label)
+        # the world's own name for it (a temple's goes on the first temple only: see _one_name_each)
+        put(kind, zone if kind != "temple" else zone.buffer(8), parts,
+            label if kind == "temple" else spec.landmark_names.get(kind, label))
     return placed
 
 
@@ -514,8 +517,17 @@ def districts(ward_list, centre: Point, marks: list[dict[str, Any]], port: dict[
         quay = port["stretch"].buffer(80)
         harbour_key = max((k for k in merged if k != "core"), key=lambda k: merged[k].intersection(quay).area,
                           default=None)
+    roles: dict[str, str] = {}
     for key, g in merged.items():
         inside = [m["kind"] for m in marks if g.contains(m["zone"].centroid)]
+        roles[key] = ("harbour" if key == harbour_key else "core" if key == "core" else
+                      next((k for k in ("palace", "amphitheatre", "baths", "circus") if k in inside), "other"))
+    given = _names_by_role(names, roles, merged, centre)
+    for key, g in merged.items():
+        inside = [m["kind"] for m in marks if g.contains(m["zone"].centroid)]
+        if key in given:
+            out.append((g, given[key]))
+            continue
         if key == harbour_key:
             name = "The Harbour"
         elif key == "core":
@@ -532,10 +544,52 @@ def districts(ward_list, centre: Point, marks: list[dict[str, Any]], port: dict[
             name = f"{key} Gate"
         else:
             name = f"{key} Quarter"
-        if names:
-            name = names.pop(0)
         out.append((g, name))
     return out
+
+
+# a district name's words -> the part of the city it belongs to
+ROLE_WORDS = {
+    "harbour": r"\b(harbou?rs?|ports?|docks?|wharf|wharfs|wharves|quays?|waterfront|marina|shipyards?)\b",
+    "core": r"\b(forum|agora|markets?|market ?place|old town|centre|center|squares?)\b",
+    "palace": r"\b(palace|palatine|royal|noble|crown|kings?|queens?|citadel|acropolis|high town|castle)\b",
+    "amphitheatre": r"\b(arena|amphithea(?:tre|ter)|colosseum|games)\b",
+    "baths": r"\b(baths?|therm(?:ae|al))\b",
+    "circus": r"\b(circus|hippodrome|races?)\b",
+    "low": r"\b(low|slums?|gutters?|poor|shambles|rookery|warrens?|sewers?|stews|hovels)\b",
+}
+
+
+def _names_by_role(names: list[str], roles: dict[str, str], merged: dict[str, Any], centre: Point) -> dict[str, str]:
+    """The world's district names (the DM's) on the parts of the city they describe: a harbour name on the district
+    holding the quay, a forum or market one on the centre, a palace or noble one where the palace stands, a slum
+    one on the outer district furthest from the palace (a forum one with no district at the centre, the one nearest
+    it); names saying nothing of a place, on what's left (the outer districts, in turn). Every district keeps its generated name if there are fewer names than districts."""
+    import re
+    given: dict[str, str] = {}
+    rest = []
+    for n in names:
+        role = next((r for r, pat in ROLE_WORDS.items() if re.search(pat, n, re.I)), None)
+        key = next((k for k, r in roles.items() if r == role and k not in given), None) if role != "low" else None
+        if key is not None:
+            given[key] = n
+        else:
+            rest.append((n, role))
+    palace = next((merged[k] for k, r in roles.items() if r == "palace"), None)
+    for n, role in sorted(rest, key=lambda x: x[1] != "low"):  # the slums first: they choose by place
+        free = [k for k in merged if k not in given and roles[k] not in ("harbour", "core")] \
+            or [k for k in merged if k not in given]
+        if not free:
+            break
+        if role == "low":
+            far = palace.centroid if palace is not None else centre
+            key = max(free, key=lambda k: (roles[k] == "other", merged[k].centroid.distance(far)))
+        elif role == "core":  # no district at the centre: the one nearest it
+            key = min(free, key=lambda k: merged[k].centroid.distance(centre))
+        else:
+            key = next((k for k in free if roles[k] == "other"), free[0])
+        given[key] = n
+    return given
 
 
 # ------------------------------------------------------------------------------------------- 9: outside, and all of it
@@ -643,6 +697,7 @@ def generate(site: Site, spec: Spec) -> dict[str, Any]:
         named.append((port["lighthouse"], "Lighthouse", "lighthouse"))
 
     dist = districts(ward_list, centre, marks, port, gates, spec)
+    temple_name = spec.landmark_names.get("temple")
     sea_poly = Point(0, 0).buffer(9000).difference(site.land)
 
     def gc(id_: str, items: list[tuple[Any, dict[str, Any]]]) -> dict[str, Any]:
@@ -674,14 +729,15 @@ def generate(site: Site, spec: Spec) -> dict[str, Any]:
         gc("districts", [(_largest(g), {"name": n}) for g, n in dist]),
         multi("water", [sea_poly]),
         multi("towers", towers),
-        gc("landmarks", _one_name_each(named)),
+        gc("landmarks", _one_name_each(named, temple_name)),
         gc("aqueducts", [(q, {"width": 5.0}) for q in aqueducts]),
     ], "centre": [centre.x, centre.y], "axis_deg": round(math.degrees(a), 1)}
 
 
-def _one_name_each(named: list[tuple[Any, str, str]]) -> list[tuple[Any, dict[str, Any]]]:
+def _one_name_each(named: list[tuple[Any, str, str]], temple_name: str | None = None) -> list[tuple[Any, dict[str, Any]]]:
     """Every part of a landmark is drawn; the name goes on its biggest part only (so the key lists it once),
-    except temples, each its own (Temple, Temple II, ...)."""
+    except temples, each its own (Temple, Temple II, ...; the first one the world's own temple's name if it has
+    one)."""
     biggest: dict[tuple[str, str], int] = {}
     for i, (g, n, k) in enumerate(named):
         j = biggest.get((n, k))
@@ -693,7 +749,7 @@ def _one_name_each(named: list[tuple[Any, str, str]]) -> list[tuple[Any, dict[st
         props: dict[str, Any] = {"kind": k}
         if k == "temple":
             temples += 1
-            props["name"] = n if temples == 1 else f"{n} {_roman(temples)}"
+            props["name"] = (temple_name or n) if temples == 1 else f"{n} {_roman(temples)}"
         elif biggest.get((n, k)) == i:
             props["name"] = n
         out.append((_largest(g), props))
