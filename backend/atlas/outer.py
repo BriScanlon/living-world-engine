@@ -168,9 +168,12 @@ def region_land(land_geojson: dict[str, Any]):
 
 
 def generate_world(land_geojson: dict[str, Any], slug: str,
-                   frame: tuple[float, float, float, float] | None = None) -> tuple[dict[str, Any], Carve] | None:
+                   frame: tuple[float, float, float, float] | None = None,
+                   lands: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], Carve] | None:
     """The generator's raw world round a region (Azgaar Full JSON shape), or None for a map that is a planet.
-    ``frame``: the region's own map (lon W, lat S, lon E, lat N), kept sea."""
+    ``frame``: the region's own map (lon W, lat S, lon E, lat N), kept sea. ``lands``: the DM's shaped lands
+    (``atlas.shaped``: drawn after the region's sea is carved, never over it); the Carve gets ``shaper`` and
+    ``tongues`` (the lands' cultures' syllables)."""
     from atlas.sample_world import generate
     land = region_land(land_geojson)
     if land is None or land.is_empty:
@@ -180,13 +183,35 @@ def generate_world(land_geojson: dict[str, Any], slug: str,
         return None
     seed = carto.seed_of("outer", slug)
     carve = Carve(seed, land, frame)
+    carve.shaper, carve.tongues = None, {}
+    heights, rain, world = carve, None, None
+    if lands:
+        from atlas.shaped import Shaper
+        shaper = Shaper(lands, seed, clear=lambda lo, la: carve.ring_km(lo, la, ragged=False))
+        carve.shaper = shaper
+        heights = lambda lo, la, h: shaper.heights(lo, la, carve(lo, la, h))  # noqa: E731
+        rain = shaper.rain
+
+        def world(raw: dict[str, Any]) -> None:
+            carve.tongues = shaper.name_world(raw)
     rng = random.Random(seed)
     raw = generate(seed % (2 ** 31), name="The Wider World", region_km=PLANET_KM, cell_km=CELL_KM, mesh="voronoi",
-                   centre=((x0 + x1) / 2, 0.0), adjust_heights=carve, syllables=SYLLABLES, land="continents",
+                   centre=((x0 + x1) / 2, 0.0), adjust_heights=heights, adjust_rain=rain, adjust_world=world,
+                   syllables=SYLLABLES, land="continents",
                    n_states=N_STATES, n_cultures=N_CULTURES, culture_names=_foreign_names(rng, N_CULTURES),
                    max_towns=MAX_TOWNS, province_km2=PROVINCE_KM2, town_spacing_km=TOWN_SPACING_KM,
                    river_threshold=RIVER_CELLS, edge_falloff=0.0, noise_scale=NOISE_SCALE, sea_share=SEA_SHARE)
     return raw, carve
+
+
+def _land_labels(carve: Carve) -> list[dict[str, Any]]:
+    """The DM's shaped lands' names, each at its heartland."""
+    out = []
+    for land in (carve.shaper.lands if getattr(carve, "shaper", None) else []):
+        lo, la = land.lonlat(*(land.spec.get("label_at") or [0.0, 0.0]))
+        out.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(lo, 3), round(la, 3)]},
+                    "properties": {"kind": "land", "name": land.spec["name"], "shaped": True}})
+    return out
 
 
 def labels(land, seed: int) -> list[dict[str, Any]]:
@@ -276,7 +301,9 @@ def build(folder: Path, slug: str) -> Path | None:
     land_file = folder / "land.geojson"
     if not land_file.exists():
         return None
-    made = generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame(folder))
+    from atlas import shaped
+    lands = shaped.load(folder)
+    made = generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame(folder), lands)
     tmp = folder / f"outer.{os.getpid()}.{threading.get_ident()}.part"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -300,11 +327,14 @@ def build(folder: Path, slug: str) -> Path | None:
             (tmp / f"{name}.geojson").write_text(json.dumps(layers[name], separators=(",", ":")), encoding="utf-8")
         land = region_land(layers["land"])
         (tmp / "labels.geojson").write_text(json.dumps(
-            {"type": "FeatureCollection", "features": labels(land, carve.seed) if land else []}), encoding="utf-8")
+            {"type": "FeatureCollection", "features": (labels(land, carve.seed) if land else [])
+             + _land_labels(carve)}), encoding="utf-8")
         n_cells = len(layers["relief"]["features"])
         cell_km = math.sqrt(_km2(land) / max(1, n_cells)) if land is not None and n_cells else CELL_KM
-        (tmp / "meta.json").write_text(json.dumps({"cell_km": round(cell_km, 2), "raised": carve.raised,
-                                                   "version": VERSION, "tiles": build_tiles(tmp)}), encoding="utf-8")
+        meta = {"cell_km": round(cell_km, 2), "raised": carve.raised, "version": VERSION, "tiles": build_tiles(tmp)}
+        if lands:
+            meta["lands"] = shaped.stamp(lands)
+        (tmp / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     out = outer_dir(folder)
     shutil.rmtree(out, ignore_errors=True)
     tmp.replace(out)
@@ -330,9 +360,13 @@ def made(folder: Path) -> bool:
     if not p.exists():
         return False
     try:
-        return json.loads(p.read_text(encoding="utf-8")).get("version", 1) >= VERSION
+        meta = json.loads(p.read_text(encoding="utf-8"))
     except ValueError:
         return False
+    if meta.get("none"):
+        return meta.get("version", 1) >= VERSION
+    from atlas import shaped
+    return meta.get("version", 1) >= VERSION and meta.get("lands") == shaped.stamp(shaped.load(folder))
 
 
 _locks: dict[str, threading.Lock] = {}

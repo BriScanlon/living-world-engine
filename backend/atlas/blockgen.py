@@ -229,6 +229,17 @@ def area_of(block: Block) -> tuple[float, float, float, float]:
     return w - mlon, max(-88.0, s - mlat), e + mlon, min(88.0, n + mlat)
 
 
+def _fresh(rng: random.Random, culture: int, table, reserved: set[str]) -> str:
+    """A town's name that isn't one the DM gave a place (with no lands, exactly the old name)."""
+    from atlas.sample_world import _name
+    n = _name(rng, culture, None, table)
+    tries = 0
+    while n in reserved and tries < 20:
+        n = _name(rng, culture, None, table)
+        tries += 1
+    return n
+
+
 def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
     """The block's raw world (Azgaar Full JSON shape) over its square and margin, following the frame."""
     from atlas.sample_world import BIOMES, _name
@@ -244,6 +255,12 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
     seed = carto.seed_of("block", slug, block.id)
     rng = random.Random(seed)
     field = Field(fr, world_seed)
+    lands = fr.meta.get("lands") or {}  # the DM's shaped lands (atlas.shaped): their tongues, places, named rivers
+    syl = list(outer.SYLLABLES)
+    for k, tongue in sorted((int(k), v) for k, v in (lands.get("names") or {}).items()):
+        while len(syl) < k:
+            syl.append(outer.SYLLABLES[len(syl) % len(outer.SYLLABLES)])
+        syl[k - 1] = tongue
     w, s, e, n = area_of(block)
     mid = (s + n) / 2
     width = (e - w) * 111.32 * math.cos(math.radians(mid))  # px = km at the middle latitude
@@ -334,7 +351,26 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
     spacing = TOWN_SPACING_KM
     best = float(max(pol.BIOME_HAB.values()))
     room = spacing * np.clip(np.sqrt(best / np.maximum(hab, 1e-3)), 1.0, TOWN_POOR_SPACING)
-    towns = list(caps)
+    named: dict[int, str] = {}  # cell -> the notes' name for a town there
+    ports: set[int] = set()     # ... and which of them are ports
+    reserved = {p["name"] for p in lands.get("places") or []}
+    if len(land_ids):
+        for p in lands.get("places") or []:
+            if w <= p["lon"] <= e and s <= p["lat"] <= n:
+                d, j = ltree.query([p["lon"], p["lat"]])
+                c = int(land_ids[j])
+                if d * 111.32 <= field.coarse_km and c not in caps:
+                    named[c] = p["name"]
+                    if p.get("kind") == "port":
+                        ports.add(c)
+        for c, r in list(caps.items()):  # a capital the notes name and place: it stands where they put it
+            cname = next((x["name"] for x in fr.capitals if x["state"] == r), None)
+            spot = next((k for k, v in named.items() if v == cname), None)
+            if spot is not None:
+                del caps[c]
+                caps[spot] = r
+                del named[spot]
+    towns = list(caps) + [c for c in named if c not in caps]
     taken = set(towns)
     order = [int(i) for i in np.argsort(-(hab + jitter), kind="stable") if land[i] and hab[i] > 0.1]
     grid: dict[tuple[int, int], list[int]] = {}
@@ -377,7 +413,7 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
                            if land[b] and state[b] == sid else None, land)
         cul = states[sid].get("culture") or 1
         for j, c in enumerate(seeds):
-            pname = _name(rng, cul - 1, None, outer.SYLLABLES)
+            pname = _name(rng, cul - 1, None, syl)
             form = rng.choice(["Province", "County", "March", "Barony", "Shire"])
             provinces.append({"i": base + j, "state": sid, "center": c, "burg": 0, "name": pname, "formName": form,
                               "fullName": f"{pname} {form}", "color": states[sid].get("color")})
@@ -393,9 +429,9 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
         share = min(1.0, float(hab[t]) / 1.2)
         kind = "capital" if capital else "city" if t in seats else "town"
         cap_name = next((c["name"] for c in fr.capitals if caps.get(t) == c["state"]), None) if capital else None
-        port = 1 if hydro.harbor[t] in (1, 2) else 0
+        port = 1 if hydro.harbor[t] in (1, 2) or t in ports else 0
         burgs.append({"i": bid, "cell": t, "x": centers[t][0], "y": centers[t][1],
-                      "name": cap_name or _name(rng, (culture[t] or 1) - 1, None, outer.SYLLABLES),
+                      "name": cap_name or named.get(t) or _fresh(rng, (culture[t] or 1) - 1, syl, reserved),
                       "state": state[t], "culture": culture[t], "capital": 1 if capital else 0, "port": port,
                       "population": round(population_for(kind, share if kind != "town" else share ** 1.6) / 1000, 3),
                       "type": "Naval" if port else "Generic", "feature": feature[t]})
@@ -424,10 +460,18 @@ def generate_block(fr: Frame, block: Block, slug: str) -> dict[str, Any]:
                        "points": px})
 
     rivers = []
+    keep = [(x["name"], np.asarray(x["points"], dtype=float)) for x in fr.rivers if x.get("named")]
     for k, r in enumerate(hydro.rivers):
         src = r["source"]
         kind = "River" if r["discharge"] >= 3 * RIVER_FLUX else "Stream"
-        rivers.append({"i": k + 1, "name": f"{_name(rng, (culture[src] or 1) - 1, None, outer.SYLLABLES)} {kind}",
+        name = f"{_name(rng, (culture[src] or 1) - 1, None, syl)} {kind}"
+        if keep and kind == "River":  # a river the DM named, where it runs: the big one along its course
+            mid = r["cells"][len(r["cells"]) // 2]
+            for nm_, pts in keep:
+                if (np.hypot((pts[:, 0] - lon[mid]) * math.cos(math.radians(lat[mid])), pts[:, 1] - lat[mid]).min()
+                        * 111.32 < 0.8 * field.coarse_km):
+                    name = nm_
+        rivers.append({"i": k + 1, "name": name,
                        "type": kind, "source": src, "mouth": r["mouth"], "cells": r["cells"],
                        "discharge": r["discharge"], "parent": (r["parent"] + 1) if r["parent"] is not None else 0})
     river_cell = {c: r["i"] for r in rivers for c in r["cells"][:-1]}

@@ -290,6 +290,20 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `outer-labels` (`label-water-ocean`, `label-outer-land`). Generator speed-ups for planet sizes: numpy in
   `routes.plan` (joining a landmass's networks), `polities.build` (town spacing) and `_balanced_seeds`. Parchment
   `VERSION` v12.
+- **Shaped lands** (`atlas/shaped.py`, `<atlas>/lands.json`, `FILE`): the DM's own countries beyond the region,
+  each a box (`centre`, `size_km`; `Land.uv`/`lonlat`, box units -1..1, v north) with `mountains`/`river`/`coast`/
+  `highlands`/`dry`/`desert`/`peaks`/`rain`/`states`/`places`/`syllables`. `Shaper(lands, seed, clear)` is passed
+  through `sample_world.generate`'s hooks: `adjust_heights` (`heights`, blended by the feathered `weight` x
+  `clear` = the region's sea ring from `Carve.ring_km`; the coast's sea reaches `sea_km` past the box),
+  `adjust_rain` (new: after precipitation, before hydrology; the land's `rain` replaces the belt's) and
+  `adjust_world` (new: on the finished raw; `name_world` adds realms + cultures, renames towns in the land's tongue,
+  moves the nearest town within `PLACE_KM` to each place else makes one, sets capitals, names the valley's river
+  `named: True`; reserved place names aren't reused). `outer.generate_world(lands=)`, `outer.build` writes
+  `meta["lands"] = shaped.stamp(...)` (sha1, None with no file) and `made()` compares it, so editing the file remakes
+  `outer/`; `blocks.from_world(carve=)` puts `{"stamp", "names", "places"}` in `frame.json` meta (`load` refuses a
+  frame whose stamp differs) and keeps `named` rivers; `blockgen` names towns of a land's cultures in its tongue,
+  puts the notes' places (and capitals) on their cells (`kind: "port"` = a port) and gives a block river near a named
+  frame river its name. No file = everything byte-identical to before. Tests: `tests/test_shaped.py`.
 - **The world in blocks** (epic #128; phase 1 #129, `atlas/blocks.py`): the planet detailed at the region's ~20 km
   cells in `BLOCK_KM` (2000) blocks, because `AzgaarWorld.layers` on a whole planet is ~quadratic (shapely ops against
   planet-wide shapes: 219 s at 100 km cells, 1,544 s at 60 km). `ensure_frame(folder, slug)` reruns
