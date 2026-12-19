@@ -7,8 +7,10 @@ TerminusDB branch ids may not contain "/", so the *display* name
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import threading
+from collections import OrderedDict
 from typing import Any, Iterable
 
 import requests
@@ -42,6 +44,12 @@ def to_branch_id(name: str) -> str:
 
 def to_display(branch_id: str) -> str:
     return branch_id.replace("--", "/", 1) if branch_id.startswith("forecast--") else branch_id
+
+
+# Documents read at a commit (it never changes), as JSON text so every caller gets its own copy: see all_documents.
+DOCS_KEPT = 24
+_DOCS: OrderedDict[tuple, str] = OrderedDict()
+_DOCS_LOCK = threading.Lock()
 
 
 class GraphStoreError(RuntimeError):
@@ -231,11 +239,41 @@ class GraphStore:
     # ------------------------------------------------------------------ documents
     def all_documents(self, branch: str = MAIN, commit: str | None = None,
                       doc_type: str | None = None) -> list[dict[str, Any]]:
-        c = self.client(branch, ref=commit)
-        kwargs: dict[str, Any] = {"as_list": True}
+        """Every document on ``branch`` (or as at ``commit``), optionally of one type. A commit never changes, so what
+        was read at one is kept (`_DOCS`, shared by every store): a read of a branch asks for its head (~0.03 s) and,
+        unless something was saved since, gives a copy of what was read there before (fetching took ~1.6 s for a
+        world of 4,000 documents, on every request). Each caller gets its own copy, free to change."""
+        if commit is None:
+            try:
+                commit = self.head(branch)
+            except GraphStoreError:
+                raise
+            except Exception:  # noqa: BLE001 - no head to key on: read the branch as it is
+                commit = None
+        if commit is None:
+            return [normalize(d) for d in self._fetch(f"branch/{to_branch_id(branch)}", doc_type)]
+        key = (self.s.terminusdb_url, self.team, self.db, commit, doc_type or "")
+        with _DOCS_LOCK:
+            text = _DOCS.get(key)
+            if text is not None:
+                _DOCS.move_to_end(key)
+        if text is None:
+            text = json.dumps([normalize(d) for d in self._fetch(f"commit/{commit}", doc_type)])
+            with _DOCS_LOCK:
+                _DOCS[key] = text
+                while len(_DOCS) > DOCS_KEPT:
+                    _DOCS.popitem(last=False)
+        return json.loads(text)
+
+    def _fetch(self, path: str, doc_type: str | None) -> list[dict[str, Any]]:
+        params = {"as_list": "true", "graph_type": "instance"}
         if doc_type:
-            kwargs["doc_type"] = doc_type
-        return [normalize(d) for d in c.get_all_documents(**kwargs)]
+            params["type"] = doc_type
+        r = requests.get(self._api(f"document/{self.team}/{self.db}/local/{path}"), auth=self._http_auth,
+                         params=params, timeout=300)
+        if r.status_code != 200:
+            raise GraphStoreError(r.text[:500])
+        return r.json()
 
     def get(self, doc_id: str, branch: str = MAIN) -> dict[str, Any] | None:
         c = self.client(branch)

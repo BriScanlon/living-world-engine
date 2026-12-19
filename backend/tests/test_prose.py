@@ -142,7 +142,8 @@ def test_a_real_model_build_writes_prose_in_one_commit(tmp_path, monkeypatch, cl
         for e in json.loads(user)["entries"]]))
     cleanup.append((root, res["campaign"]))
     log = [c["message"] for c in st.log("main") if c["message"].startswith("[setup]")]
-    assert len(log) == 6 and log[0].startswith("[setup] prose: ") and "written by" in log[0]
+    assert len(log) == 7 and log[0].startswith("[setup] prose: ") and "written by" in log[0]  # 5 steps, dungeons, prose
+    assert log[1].startswith("[setup] Dungeons")
     town = next(d for d in st.all_documents("main") if "campaign-start" in d.get("tags", []))
     assert town["name"] == "Fogmouth" and town["description"].startswith("Under drowned bells, Fogmouth")
     assert res["prose"]["written"] > 10 and res["prose"]["failed_batches"] == 0
@@ -157,6 +158,6 @@ def test_a_model_that_fails_still_builds_the_world(tmp_path, monkeypatch, cleanu
     root, st, res, events = _build(tmp_path, monkeypatch, broken)
     cleanup.append((root, res["campaign"]))
     log = [c["message"] for c in st.log("main") if c["message"].startswith("[setup]")]
-    assert len(log) == 5                                            # no prose commit
+    assert len(log) == 6 and log[0].startswith("[setup] Dungeons")  # the five steps and dungeons, no prose commit
     assert res["prose"]["written"] == 0 and res["prose"]["failed_batches"] == res["prose"]["batches"] > 0
     assert any(e[0] == "prose" and e[1] == "done" and "kept the templates" in e[2] for e in events)
