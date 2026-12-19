@@ -256,7 +256,9 @@ def receive(folder: Path, block_id: str, tar_path: Path) -> None:
 
 
 def _key(folder: Path) -> str:
-    return f"{folder.resolve()}|{blocks.FRAME_VERSION}|{blockgen.BLOCK_VERSION}"
+    from atlas import shaped
+    lands = shaped.stamp(shaped.load(folder))  # new lands: a new world round the region, so its blocks again
+    return f"{folder.resolve()}|{blocks.FRAME_VERSION}|{blockgen.BLOCK_VERSION}|{lands}"
 
 
 def start(folder: Path, slug: str) -> bool:
@@ -368,9 +370,13 @@ def blocks_at(folder: Path, rect: tuple[float, float, float, float]) -> dict[str
     from config import get_settings
     from shapely import affinity
     from shapely.ops import unary_union
+    from atlas import outer
     out: dict[str, Any] = {"made": [], "cut": None, "pending": False}
     g = grid(folder)
     if g is None:
+        s = get_settings()
+        # no frame yet, but blocks are to be made round a world that has them: what's drawn now isn't final
+        out["pending"] = bool(s.atlas_world_blocks and s.atlas_outer_world and outer.ready(folder) is not None)
         return out
     cuts = []
     for bid, bounds, land in g[0]:

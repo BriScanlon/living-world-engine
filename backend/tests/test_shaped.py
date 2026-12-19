@@ -117,3 +117,50 @@ def test_the_world_is_made_again_when_its_lands_change(tmp_path):
     meta = {"version": outer.VERSION, "lands": shaped.stamp(shaped.load(tmp_path))}
     (tmp_path / "outer" / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     assert outer.made(tmp_path)
+
+
+def test_tiles_wait_for_blocks_that_have_no_frame_yet(tmp_path, monkeypatch):
+    """A world round the region made again (new lands) has no frame for a while: tiles drawn then aren't final."""
+    from atlas import blockrun
+    from config import get_settings
+    (tmp_path / "outer").mkdir()
+    (tmp_path / "outer" / "meta.json").write_text(json.dumps({"version": outer.VERSION}), encoding="utf-8")
+    monkeypatch.setenv("ATLAS_OUTER_WORLD", "true")
+    monkeypatch.setenv("ATLAS_WORLD_BLOCKS", "true")
+    get_settings.cache_clear()
+    try:
+        assert blockrun.blocks_at(tmp_path, (0, 0, 1, 1))["pending"]
+        monkeypatch.setenv("ATLAS_WORLD_BLOCKS", "false")
+        get_settings.cache_clear()
+        assert not blockrun.blocks_at(tmp_path, (0, 0, 1, 1))["pending"]  # no blocks coming: the coarse world is final
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
+def test_new_lands_are_new_blocks_to_make(tmp_path):
+    from atlas import blockrun
+    before = blockrun._key(tmp_path)
+    (tmp_path / shaped.FILE).write_text(json.dumps({"lands": [LAND]}), encoding="utf-8")
+    assert blockrun._key(tmp_path) != before  # a finished build of the old lands doesn't stop the new one
+
+
+def test_a_world_made_while_someone_waits_goes_on_to_its_blocks(tmp_path, monkeypatch):
+    from atlas import blockrun
+    from config import get_settings
+    started = []
+
+    def fake_build(folder, slug):
+        (folder / "outer").mkdir(exist_ok=True)
+        (folder / "outer" / "meta.json").write_text(json.dumps({"version": outer.VERSION}), encoding="utf-8")
+
+    monkeypatch.setenv("ATLAS_OUTER_WORLD", "true")
+    get_settings.cache_clear()
+    monkeypatch.setattr(outer, "build", fake_build)
+    monkeypatch.setattr(blockrun, "start", lambda folder, slug: started.append(slug) or True)
+    try:
+        assert outer.ensure(tmp_path, "w", wait=True) is not None
+        assert started == ["w"]  # the parchment warmer waits for the world, and nothing else would start its blocks
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
