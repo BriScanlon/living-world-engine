@@ -194,3 +194,19 @@ def test_the_routes(store, monkeypatch):
     with pytest.raises(HTTPException) as e:
         routes.assistant_get("nope")
     assert e.value.status_code == 404
+
+
+def test_a_long_card_is_shortened_whole_not_cut_mid_way():
+    import json
+    from assistant.chat import RESULT_CHARS, _clip, _size
+    card = {"ok": True, "result": {"id": "Character/x", "name": "X", "description": "words " * 400,
+                                   "knows_of": [{"id": f"Location/p{i}", "name": f"Place {i}"} for i in range(200)],
+                                   "feels": [{"about": {"id": "Faction/f", "name": "F"}, "trust": 0.5}] * 60}}
+    out = _clip(card)
+    assert _size(out) <= RESULT_CHARS
+    json.loads(json.dumps(out))  # still whole
+    r = out["result"]
+    assert r["description"] == card["result"]["description"]  # lists give way before the text
+    assert r["knows_of_more"] == 200 - len(r["knows_of"]) and r["knows_of"][0]["id"] == "Location/p0"
+    small = {"ok": True, "result": {"id": "Character/y", "name": "Y"}}
+    assert _clip(small) == small
