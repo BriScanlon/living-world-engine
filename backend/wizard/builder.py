@@ -330,6 +330,16 @@ def _build_world(answers: dict[str, Any], emit: Callable[..., None] | None, hb_e
                                      f"{hist['monsters']} monster groups in {hist['wilds']} wilds")
     summary["town"] = town["name"]
 
+    # ------------------------------------------------------------------ dungeons (a commit of their own)
+    h = a["history"]
+    if (h.get("dungeons") or "none") != "none" or int(h.get("legendary_lairs") or 0):
+        emit("history", "start", "Placing dungeons across the world")
+        from dungeon.placing import place  # (inside build_world's homebrew layer)
+        got = place(store, count=h.get("dungeons") or "none", legendary=int(h.get("legendary_lairs") or 0),
+                    band=h.get("level_band") or "1-4", lost=h.get("lost_people") or None, seed=seed,
+                    start_town=town["id"], message="[setup] Dungeons: {n} across the world")
+        summary["dungeons"] = {"made": len(got["made"]), "lost": got["lost"]}
+
     # ------------------------------------------------------------------ prose (real model only)
     if a["history"].get("prose", True):
         summary["prose"] = write_world_prose(store, a, name, emit)

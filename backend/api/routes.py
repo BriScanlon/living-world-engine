@@ -615,6 +615,47 @@ def dungeon_save(body: DungeonSpec) -> dict[str, Any]:
     return out
 
 
+class DungeonsPlace(BaseModel):
+    count: str = Field(default="some", pattern="^(few|some|many|[0-9]{1,2})$")
+    legendary: int = Field(default=1, ge=0, le=3)
+    band: str | None = Field(default=None, pattern="^[0-9]{1,2}-[0-9]{1,2}$")  # party levels; None = the party's
+    lost: str | None = Field(default=None, max_length=80)                     # the lost civilisation's name
+    seed: str | None = Field(default=None, max_length=80)                     # the preview's, so saving makes it
+    preview: bool = True
+    branch: str = MAIN
+
+
+@router.post("/dungeons/across")
+def dungeons_across(body: DungeonsPlace) -> dict[str, Any]:
+    """Dungeons across the whole world (*Add dungeons to this world*): ``preview`` lists what would be made; else they
+    are made in one ``[dm] Placed`` commit (undo it from History)."""
+    from dungeon.placing import place
+    from srd import catalogue
+    from srd.homebrew import overlay_entries
+    st = _store()
+    with catalogue.homebrew(overlay_entries(st)):
+        try:
+            out = place(st, count=body.count, legendary=body.legendary, band=body.band, lost=body.lost,
+                        seed=body.seed, branch=body.branch, preview=body.preview)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    if not body.preview and body.branch == MAIN:
+        _sync_added()
+    w = None
+    names = {}
+    if out["dungeons"]:
+        from graph.world import WorldView
+        w = WorldView(st.all_documents(body.branch))
+        names = {d["province"]: w.name(d["province"]) for d in out["dungeons"]}
+    from dungeon.flavours import AGES, STYLES
+    from dungeon.kinds import KINDS
+    out["dungeons"] = [{"name": d["name"], "kind": KINDS[d["kind"]]["label"], "flavour": STYLES[d["style"]]["label"],
+                        "maker": d["maker"], "age": AGES[d["age"]]["label"], "legendary": d["legendary"],
+                        "province": names.get(d["province"]), "town": d["town"], "lon": d["lon"], "lat": d["lat"],
+                        "party_level": d["party_level"]} for d in out["dungeons"]]
+    return out
+
+
 def _dungeon_maps_job(place_id: str, name: str, branch: str, push: int | None = None) -> str | None:
     import auth
     import jobs

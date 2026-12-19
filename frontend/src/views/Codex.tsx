@@ -9,6 +9,7 @@ import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../
 import { confirmWrite, RefPicker, setConfirmWrite } from "./cardParts";
 import { AtKind, NewAtPlace } from "./NewAtPlace";
 import { askNewFaction } from "./NewFaction";
+import { WorldDungeons } from "./WorldDungeons";
 
 const TABS: { tab: CodexTab; label: string }[] = [
   { tab: "people", label: "People" }, { tab: "factions", label: "Factions" },
@@ -125,6 +126,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
     const get = cols.find((c) => c.key === k)!.get;
     return [...new Set((rows ?? []).map((r) => String(get(r) ?? "—")))].sort();
   };
+  const [dungeons, setDungeons] = useState(false);
   const flagged = (rows ?? []).filter((r) => needs(tab, r)).length;
   const open = (id: string) => navigate({ page: "world", place: id, forecast: branch !== "main" ? branch : undefined });
   const make = async () => {
@@ -155,9 +157,13 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name === "main" ? "Canon" : b.name}</option>)}
             </select>
           )}
+          {tab === "places" && branch === "main" && (
+            <Button className="py-1" onClick={() => setDungeons(true)} title="Tombs, ruins, lairs and more across the world, each suited to its land">⛏ Dungeons across the world…</Button>
+          )}
           <Button variant="primary" className="py-1" onClick={make}>＋ New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : tab === "companies" ? "company" : "creature or thing"}</Button>
         </div>
       </nav>
+      {dungeons && <WorldDungeons onClose={() => setDungeons(false)} onMade={load} />}
       <Card>
         <div className="flex flex-wrap items-center gap-2">
           <input className={cx(inputCls, "!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />

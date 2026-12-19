@@ -603,6 +603,12 @@ export interface DungeonSpec {
   locals_know?: boolean; party?: "visited" | "heard" | null; to_vtt?: boolean;
   style?: string | null; maker?: string | null; age?: string | null; biome?: number | null;
 }
+export interface DungeonsAcross {
+  lost: string; band: string; seed: string;
+  dungeons: { name: string; kind: string; flavour: string; maker: string; age: string; legendary: boolean;
+    province: string | null; town: string | null; lon: number; lat: number; party_level: number }[];
+  made: { id: string; name: string; kind: string; style: string; age: string; legendary: boolean; rooms: number; xp: number }[];
+}
 export interface DungeonRoom {
   id: string; n: number; role: string; title: string; key: string; pts: [number, number][]; cx: number; cy: number;
   hidden: boolean; place_id?: string; master?: string;
@@ -832,6 +838,8 @@ export const api = {
   dungeonSuggest: (lon: number, lat: number, branch: string, day: number | null) =>
     req<DungeonSuggest>(`/dungeons/suggest?lon=${lon}&lat=${lat}&branch=${enc(branch)}${day !== null ? `&day=${day}` : ""}`),
   dungeonPlan: (body: DungeonSpec & { branch: string }) => req<DungeonPlan>("/dungeons/plan", json(body)),
+  dungeonsAcross: (body: { count: string; legendary: number; band?: string | null; lost?: string | null; seed?: string | null;
+    preview: boolean; branch?: string }) => req<DungeonsAcross>("/dungeons/across", json(body)),
   dungeonSave: (body: DungeonSpec & { branch: string; day: number | null }) =>
     req<{ id: string; name: string; rooms: number; levels: number; known_by: number; xp: number; job?: string | null }>(
       "/dungeons", json(body)),

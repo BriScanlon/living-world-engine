@@ -47,7 +47,7 @@ NAMES = {
     "tomb": (["The"], ["Sealed", "Kings'", "Silent", "Gilded", "Last", "Hollow"],
              ["Tomb", "Sepulchre", "Mausoleum", "Necropolis", "Vault"]),
     "halls": (["The"], ["Deep", "Fallen", "Iron", "Echoing", "Lost", "Rune-cut"],
-              ["Halls", "Delve", "Hold", "Deeps", "Forge"]),
+              ["Halls", "Delve", "Hold", "Underhalls", "Forge"]),
     "ruin": (["The"], ["Fallen", "Broken", "Lost", "Sunken", "Nameless", "Shattered"],
              ["City", "Ruins", "Stones", "Spires", "Citadel"]),
     "vault": (["The"], ["Deathless", "Hidden", "Black", "Whispering", "Eternal", "Bone"],
@@ -364,18 +364,7 @@ def save(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int
             raise ValueError("The dungeon's master must be a creature in the world")
     p = plan(spec, party_of(w), overlay_entries(store))
     rooms = [r for level in p["levels"] for r in level["rooms"]]
-    creatures, things = [], []
-    for i, r in enumerate(rooms):
-        for m in r["monsters"]:
-            creatures.append({"name": m["name"], "srd_ref": m["ref"], "count": m["count"], "at": i,
-                              "challenge": m["cr"]})
-        tr = r.get("treasure")
-        if tr:
-            things.append({"name": "Coins", "item_type": "coins", "value": tr["gp"], "at": i,
-                           "description": f"{tr['gp']} gp in coin and trinkets."})
-            for it in tr.get("items") or []:
-                things.append({"name": it["name"], "srd_ref": it["ref"], "rarity": it["rarity"], "at": i,
-                               "item_type": "magic item"})
+    creatures, things = _contents(rooms)
     near_town = None
     from atlas.local import _atlas_dir, look
     seen = look(w, _atlas_dir(w), lon, lat)
@@ -404,6 +393,71 @@ def save(store: GraphStore, spec: dict[str, Any], branch: str = "main", day: int
     _write(plan_path(w, uid), p)
     return {"id": result["id"], "name": p["name"], "rooms": len(rooms), "levels": len(p["levels"]),
             "known_by": result["known_by"], "xp": p["xp"]}
+
+
+def save_many(store: GraphStore, specs: list[dict[str, Any]], branch: str = "main", day: int | None = None,
+              message: str = "[dm] Placed dungeons") -> list[dict[str, Any]]:
+    """Plan and write many dungeons in one commit (the world wizard's step, *Add dungeons to this world*): each as
+    :func:`save` makes one, plus a founding event in the world's past; a legendary one is known (as a legend) to
+    every realm."""
+    from graph import builders as b
+    from graph.found import found
+    from srd.homebrew import overlay_entries
+    docs = store.all_documents(branch)
+    w = WorldView(docs, day if day is not None else WorldView(docs).today())
+    homebrew = overlay_entries(store)
+    realms = [f["@id"] for f in w.of_type("Faction") if not f.get("is_party")]
+    out: list[dict[str, Any]] = []
+    made, files = [], []
+    for spec in specs:
+        p = plan(spec, {"level": spec.get("party_level"), "size": spec.get("party_size")}, homebrew)
+        rooms = [r for level in p["levels"] for r in level["rooms"]]
+        creatures, things = _contents(rooms)
+        result = found(store, {
+            "place": {"name": p["name"], "location_type": "dungeon", "lon": float(spec["lon"]),
+                      "lat": float(spec["lat"]), "description": description(p),
+                      "tags": ["dungeon", p["kind"]] + [t for t in (p.get("style"), p.get("age")) if t and t != "plain"]
+                      + (["legendary"] if p.get("legendary") else [])},
+            "places": [{"name": r["title"], "location_type": "room", "description": r["key"]} for r in rooms],
+            "creatures": creatures, "things": things,
+            "locals_know": True, "known_inside": False, "known_from": spec.get("known_from"),
+        }, branch, w.day, w=w, write=False)
+        out += result["docs"]
+        when = w.day - int(p.get("years") or 0) * 365
+        ev = b.event(f"{p['name']} is made", p.get("history") or f"{p['name']} is made.", day=when,
+                     event_type="world", location=result["id"], session="dm/dungeons", salt=(p["seed"],))
+        out.append(ev)
+        if p.get("legendary"):
+            out += [b.knows(f, result["id"], kind="BELIEVES", confidence=0.6, start=w.day,
+                            note="A legend everyone has heard") for f in realms]
+        uid = result["id"].split("/", 1)[1]
+        for r, pid in zip(rooms, result["places"]):
+            r["place_id"] = pid
+        p.update(id=result["id"], lon=float(spec["lon"]), lat=float(spec["lat"]), made=result["made"], maps=[])
+        files.append((plan_path(w, uid), p))
+        made.append({"id": result["id"], "name": p["name"], "kind": p["kind"], "style": p["style"], "age": p["age"],
+                     "legendary": p["legendary"], "rooms": p["rooms"], "xp": p["xp"]})
+    if out:
+        store.upsert(out, branch, message)
+    for path, p in files:  # the plans once the world holds what they made
+        _write(path, p)
+    return made
+
+
+def _contents(rooms: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    creatures, things = [], []
+    for i, r in enumerate(rooms):
+        for m in r["monsters"]:
+            creatures.append({"name": m["name"], "srd_ref": m["ref"], "count": m["count"], "at": i,
+                              "challenge": m["cr"]})
+        tr = r.get("treasure")
+        if tr:
+            things.append({"name": "Coins", "item_type": "coins", "value": tr["gp"], "at": i,
+                           "description": f"{tr['gp']} gp in coin and trinkets."})
+            for it in tr.get("items") or []:
+                things.append({"name": it["name"], "srd_ref": it["ref"], "rarity": it["rarity"], "at": i,
+                               "item_type": "magic item"})
+    return creatures, things
 
 
 def load(store: GraphStore, place_id: str, branch: str = "main") -> dict[str, Any]:

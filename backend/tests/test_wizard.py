@@ -68,7 +68,8 @@ def test_wizard_builds_a_separate_campaign_one_commit_per_step(built):
     res, store, events = built
     assert res["campaign"].startswith("campaign_pytest_realm_")
     setup = [c["message"] for c in store.log("main") if c["message"].startswith("[setup]")]
-    assert len(setup) == 5 and setup[-1].startswith("[setup] 1/5 World")
+    assert len(setup) == 6 and setup[-1].startswith("[setup] 1/5 World")
+    assert setup[0].startswith("[setup] Dungeons")  # the dungeons step, after history
     assert [e[0] for e in events if e[1] == "done"] == S.STEP_IDS
     docs = store.all_documents("main")
     by = {}
@@ -84,6 +85,12 @@ def test_wizard_builds_a_separate_campaign_one_commit_per_step(built):
     # history lies in the past; the catastrophe of a dying world happened
     assert any((e.get("in_world_start") or 0) < 0 for e in by["Event"])
     assert any(e["name"] == "The Hollow Winter" for e in by["Event"])
+    # dungeons across the world, each suited to its land; a legendary lair; the lost civilisation named
+    dungeons = [d for d in by["Location"] if d.get("location_type") == "dungeon"]
+    assert dungeons and len(dungeons) == res["dungeons"]["made"] and res["dungeons"]["lost"].startswith("the ")
+    assert any("legendary" in d.get("tags", []) for d in dungeons)
+    assert all(d.get("lon") is not None and "dungeon" in d.get("tags", []) for d in dungeons)
+    assert any(e["name"].endswith(" is made") and e["in_world_start"] < 0 for e in by["Event"])
     # the new campaign is listed, and the default campaign is untouched
     ids = [c["id"] for c in store.list_campaigns()]
     assert res["campaign"] in ids
