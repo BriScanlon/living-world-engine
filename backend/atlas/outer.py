@@ -303,6 +303,7 @@ def build(folder: Path, slug: str) -> Path | None:
         return None
     from atlas import shaped
     lands = shaped.load(folder)
+    lands_stamp = shaped.stamp(lands)  # before making: the file as it is, whatever generation does with it
     made = generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame(folder), lands)
     tmp = folder / f"outer.{os.getpid()}.{threading.get_ident()}.part"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -333,7 +334,7 @@ def build(folder: Path, slug: str) -> Path | None:
         cell_km = math.sqrt(_km2(land) / max(1, n_cells)) if land is not None and n_cells else CELL_KM
         meta = {"cell_km": round(cell_km, 2), "raised": carve.raised, "version": VERSION, "tiles": build_tiles(tmp)}
         if lands:
-            meta["lands"] = shaped.stamp(lands)
+            meta["lands"] = lands_stamp
         (tmp / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     out = outer_dir(folder)
     shutil.rmtree(out, ignore_errors=True)

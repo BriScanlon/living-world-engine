@@ -23,6 +23,7 @@ same seed and file always make the same land; no file changes nothing.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -234,7 +235,7 @@ class Shaper:
     """Every shaped land of a world, for the generator."""
 
     def __init__(self, lands: list[dict[str, Any]], seed: int, clear=None):
-        self.lands = [Land(s, seed) for s in lands]
+        self.lands = [Land(copy.deepcopy(s), seed) for s in lands]  # its own copies: the caller's stay as given
         self.stamp = stamp(lands)
         self.clear = clear  # (lon, lat) -> km from the region's coast (no wobble): its sea is never drawn over
 
