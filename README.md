@@ -593,6 +593,15 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   within 25 km: their fortunes settle 5 lower for each (15 at most) until the lair is cleared, so clearing the
   Blackfen lets Greywater thrive. A caravan whose road passes within 10 km of a lair is set on 30% of the time
   (an event); it loses its load and takings, and a town short of what it carried runs short.
+* **Living dungeons** (`backend/simulation/dungeons.py`) — lairs act between sessions. **Raids:** a goblin warren,
+  bandit hideout or beast's den (or creatures of those kinds, orcs, gnolls, giants and the like, wherever they lair) may fall on the nearest settlement
+  within 25 km, a one-in-four chance a round. The town is defended by the companies standing in it and its own people
+  (a guard for every 50). Beaten, it suffers a raid (a fight at the town, so its fortunes take the knock) and its holder
+  comes to **fear** the lair, which sends adventurers there sooner; holding, it drives the raiders off and cuts down
+  their weakest band. Crypts, temples, towers and mines don't raid. **The master falls:** when a lair's strongest
+  creature is slain, by anyone, the weaker ones left scatter into the wilds and the lair is empty. **Restocking:** a
+  dungeon emptied a month ago or more may get new tenants (30% a round), creatures of its kind worth three quarters
+  of what it lost, in its rooms; a dungeon the DM made empty stays empty. Each is an event in the briefing.
 * **People, creatures and things at a place** — a place's card lists **Who's here**, **Creatures** and **Things**,
   each with **＋ Add**: one box finds someone already in the world (moved here from the day shown, with where they are
   now), an entry from the bestiary or item catalogue (`GET /api/catalogue/search`: your homebrew first, then the SRD;

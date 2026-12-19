@@ -41,7 +41,7 @@ backend/
             frontend/src/calendar.tsx: `useCalendar`, `Day`, `dayText`),
             world.py (WorldView: temporal + epistemic views), builders.py (doc constructors: entity, event, knows,
             relationship, end), briefing.py (4-part diff), seed.py (Greywater demo)
-  simulation/ engine.py (LangGraph graph + nodes), models.py (Pydantic I/O for every LLM call), prompts.py,
+  simulation/ engine.py (LangGraph graph + nodes), dungeons.py (lairs raid, scatter, restock), models.py (Pydantic I/O for every LLM call), prompts.py,
             news.py (no LLM: `onward` passes rumours heard by `hi` to the `ONWARD` nearest unheard settlements,
             `heard_from`/`hops` on the Rumor, garbled by `GARBLE`, capped by `MAX_HOPS`/`HEARD_MAX`/`STALE_DAYS`,
             never dated before `lo`; called at the end of `propagate_rumors`. `send_letters`: `send_letter` intents
@@ -633,6 +633,14 @@ JourneyEdge `ended_by_event` so `delivered` leaves the load out. `treasure.boom(
 lately / liquidity cap) goes into `shops.sheet(boom=)` (`boom`, `price_change`). `economy.sell(magic=, black_market=)`:
 `treasure.attitude` shunned refuses unless black market (secret Event tagged `black market`, no lift or toll, `CAUGHT`
 seeded by the sale's salt -> the holder KNOWS it). Shops tab: *It's magic* / *On the black market*.
+Living dungeons (`simulation/dungeons.py`, `live` in `world_arbiter` after `spies.hunt`, before `economy.step`, inside
+the homebrew layer): `scatter` (a report's dead Monster that out-ranked, by CR, every other monster of its lair alive
+at `lo` -> the lair's survivors ended, `world` Event), `raid` (`treasure._lair_spots` lairs that are `raiders`: dungeon
+`tags` kind in `RAIDERS`, else monster names from those kinds or `RAIDER_WORDS`; `RAID` seeded; nearest settlement within `RAID_KM`;
+`defence` = companies there + `MILITIA`; `quests.SPREAD` logistic; won -> `conflict` at the town + holder FEARS via
+`new_desires`; lost -> weakest monster killed), `restock` (`location_type` dungeon with no living monsters, ended
+ones `RESTOCK_DAYS` old, `RESTOCK` seeded, `stock.group` of its kind at `RESTOCK_SHARE` x their XP, in its rooms).
+Host kinds `lair_raid`, `scattered`, `restocked`.
 
 ## Dungeons (`backend/dungeon/`)
 
