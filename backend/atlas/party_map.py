@@ -517,7 +517,7 @@ def _clusters(features: list[dict[str, Any]], proj: Projection, radius: float) -
 def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, ss: float, *,
                provinces: dict[str, Any] | None = None, realm_tints: list | None = None, avoid_boxes=(),
                avoid_shapes=(), cell_px: float | None = None, budget: int = 80000, wobble: bool = True, keep: tuple | None = None,
-               density: float = 1.0, outer: dict[str, Any] | None = None):
+               density: float = 1.0, outer: dict[str, Any] | None = None, bridges: bool = True):
     """The world as a cartographer draws it, on a W x H canvas through ``proj`` (anything with ``__call__``, ``arr``,
     ``inverse``): sea, shallows and ripples, land, biome and realm washes, borders, terrain symbols, rivers, roads,
     bridges, the inked coast and cliffs. ``ss`` scales every line and symbol. Returns (image, land in pixels, land
@@ -694,8 +694,10 @@ def draw_world(proj, W: int, H: int, slug: str, pal: dict[str, Any], seed: int, 
         else:
             _dash(draw, pts, pal["road"] + (225,), int((3 if group == "highways" else 2) * ss), int(9 * ss))
     from shapely.geometry import LineString as _Line
-    symbols.crossings(img, [(g, _Line(pts)) for g, pts in road_lines if len(pts) > 1],
-                      unary_union([_Line(pts) for _, pts in river_lines if len(pts) > 1]) if river_lines else None, ss)
+    if bridges:  # close in only: far out every road over every river made a crisscross of them
+        symbols.crossings(img, [(g, _Line(pts)) for g, pts in road_lines if len(pts) > 1],
+                          unary_union([_Line(pts) for _, pts in river_lines if len(pts) > 1]) if river_lines else None,
+                          ss)
     draw = ImageDraw.Draw(img, "RGBA")
     carto.outline(draw, land, pal["coast"] + (255,), int(2 * ss))  # the inked coast, lakes too
     if len(cells):
@@ -764,7 +766,8 @@ def render(store: GraphStore, branch: str = "main", day: int | None = None,
     img, land, mask, cells, cell = draw_world(
         proj, W, H, slug, pal, seed, SS, provinces=provinces, realm_tints=realm_tints,
         avoid_boxes=[m["box"] for m in marks] + [lab.box for lab in layout.placed],
-        density=min(1.0, max(0.45, near)))  # far out, thinner terrain too
+        density=min(1.0, max(0.45, near)),  # far out, thinner terrain too
+        bridges=near >= SHOW_TOWN_SYMBOLS)  # bridges and fords where towns are drawn too
 
     # ---- fog of war: soft-edged, over land and sea alike
     mask = Image.new("L", (W, H), FOG_UNKNOWN)
