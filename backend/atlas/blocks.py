@@ -135,7 +135,7 @@ def block_index(lon: np.ndarray, lat: np.ndarray, centre_lon: float) -> np.ndarr
 # --- making it -----------------------------------------------------------------------------------------------------
 
 def from_world(raw: dict[str, Any], centre_lon: float, region_frame: tuple[float, float, float, float] | None,
-               cell_km: float) -> Frame:
+               cell_km: float, carve: Any = None) -> Frame:
     """The frame from the coarse pass's raw world (Azgaar Full JSON shape, as ``outer.generate_world`` makes it)."""
     mc, info = raw["mapCoordinates"], raw["info"]
     w, hgt = info["width"], info["height"]
@@ -151,7 +151,11 @@ def from_world(raw: dict[str, Any], centre_lon: float, region_frame: tuple[float
     from atlas.worldgen import climate
     centres = [tuple(c["p"]) for c in cells]
     nbrs = [c.get("c") or [] for c in cells]
-    fr.rain = np.round(climate.precipitation(centres, nbrs, [int(x) for x in fr.h], fr.lat), 3).astype(np.float32)
+    rain = climate.precipitation(centres, nbrs, [int(x) for x in fr.h], fr.lat)
+    shaper = getattr(carve, "shaper", None)
+    if shaper is not None:  # the DM's lands: the same rain as the coarse pass had
+        rain = shaper.rain(fr.lon, fr.lat, rain)
+    fr.rain = np.round(rain, 3).astype(np.float32)
 
     def line(idx: list[int]) -> list[list[float]]:
         return [[round(float(fr.lon[c]), 4), round(float(fr.lat[c]), 4)] for c in idx]
@@ -164,7 +168,8 @@ def from_world(raw: dict[str, Any], centre_lon: float, region_frame: tuple[float
             if r["i"] in big and r.get("parent"):
                 big.add(r["parent"])
         fr.rivers = [{"i": r["i"], "name": r["name"], "discharge": round(float(r.get("discharge") or 0), 2),
-                      "parent": r.get("parent") or 0, "points": line(r["cells"])} for r in rivers if r["i"] in big]
+                      "parent": r.get("parent") or 0, "points": line(r["cells"]),
+                      **({"named": True} if r.get("named") else {})} for r in rivers if r["i"] in big or r.get("named")]
     fr.routes = [{"i": rt["i"], "group": rt["group"], "points": line([pt[2] for pt in rt["points"]])}
                  for rt in _live(pack.get("routes")) if rt.get("group") in TRUNK and len(rt.get("points", [])) > 1]
     fr.states = [{k: s.get(k) for k in ("i", "name", "fullName", "color", "culture", "capital")}
@@ -175,6 +180,8 @@ def from_world(raw: dict[str, Any], centre_lon: float, region_frame: tuple[float
     fr.blocks = classify(block_grid(centre_lon), fr, centre_lon, region_frame)
     fr.meta = {"version": FRAME_VERSION, "centre_lon": centre_lon, "cell_km": cell_km, "block_km": BLOCK_KM,
                "region_frame": list(region_frame) if region_frame else None, "cells": len(fr.h)}
+    if shaper is not None:  # the lands' tongues and places, for the blocks to follow
+        fr.meta["lands"] = {"stamp": shaper.stamp, **shaper.frame_meta(carve.tongues)}
     return fr
 
 
@@ -230,6 +237,9 @@ def load(out_dir: Path) -> Frame | None:
     d = json.loads(js.read_text(encoding="utf-8"))
     if d["meta"].get("version") != FRAME_VERSION:
         return None
+    from atlas import shaped
+    if (d["meta"].get("lands") or {}).get("stamp") != shaped.stamp(shaped.load(out_dir.parent)):
+        return None  # made under other lands
     with np.load(out_dir / "frame.npz") as z:
         arrays = {k: z[k] for k in ARRAYS}
     blocks = [Block(b["id"], b["col"], b["row"], tuple(b["bounds"]), b["land_cells"], b["region"])
@@ -260,12 +270,14 @@ def ensure_frame(folder: Path, slug: str) -> Frame | None:
         if not land_file.exists():
             return None
         region_frame = outer.region_frame(folder)
-        made = outer.generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame)
+        from atlas import shaped
+        made = outer.generate_world(json.loads(land_file.read_text(encoding="utf-8")), slug, region_frame,
+                                    shaped.load(folder))
         if made is None:
             return None
         raw, _carve = made
         centre_lon = raw["mapCoordinates"]["lonW"] + raw["mapCoordinates"]["lonT"] / 2
-        fr = from_world(raw, centre_lon, region_frame, outer.CELL_KM)
+        fr = from_world(raw, centre_lon, region_frame, outer.CELL_KM, carve=_carve)
         if not out.exists():  # the frame may come before the outer world's own layers: keep it till they're made
             out.mkdir(parents=True)
         save(fr, out)

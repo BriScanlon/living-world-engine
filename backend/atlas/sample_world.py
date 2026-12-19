@@ -91,7 +91,8 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
              adjust_heights: Any = None, syllables: list[list[str]] | None = None,
              province_km2: float = PROVINCE_KM2, town_spacing_km: float = TOWN_SPACING_KM,
              river_threshold: float | None = None, edge_falloff: float | None = None,
-             noise_scale: float = 1.0, sea_share: float | None = None) -> dict[str, Any]:
+             noise_scale: float = 1.0, sea_share: float | None = None, adjust_rain: Any = None,
+             adjust_world: Any = None) -> dict[str, Any]:
     """A world in Azgaar Full JSON shape.
 
     Planet mode (default): the hex grid spans most of an Earth-sized planet (the demo and the tests).
@@ -110,7 +111,9 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     must be to be a river (by default it grows with the land); ``edge_falloff`` how much the land sinks toward the map's
     edges (a planet has none: its edges are the poles); ``noise_scale`` how much finer the terrain's noise is than the
     map's size suggests (see ``worldgen.terrain.heightmap``); ``sea_share`` how much of the map is sea (else the land
-    shape's own). Leaving them out changes nothing."""
+    shape's own); ``adjust_rain(lon, lat, rain) -> rain`` (voronoi only) changes the rain before rivers and biomes, and
+``adjust_world(raw)`` may rename what was made in the finished world (``atlas.shaped``). Leaving them out changes
+nothing."""
     rng = random.Random(seed)
     nm = (lambda r, c, parts=None: _name(r, c, parts, syllables)) if syllables else _name
     region = region_km is not None
@@ -217,6 +220,9 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
         from atlas.worldgen import climate as wg_climate
         cell_lat = wg_climate.latitude_of(centers, height, coords["latN"], coords["latT"])
         rain = wg_climate.precipitation(centers, nbrs, h, cell_lat)
+        if adjust_rain is not None:  # the caller's own lands: dry sides, wet valleys
+            cx = np.array([c[0] for c in centers], dtype=float)
+            rain = np.asarray(adjust_rain(coords["lonW"] + cx / width * coords["lonT"], cell_lat, rain), dtype=float)
         hydro = wg_water.hydrology(h, nbrs, edge, precip=[float(x) for x in rain], threshold=river_threshold)
         h = hydro.h
         temp = wg_climate.temperature(cell_lat, np.asarray(h, dtype=float))
@@ -558,7 +564,7 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
                   "religion": religion[i], "burg": burg_of[i], "pop": pop[i],
                   **({"fl": round(hydro.flux[i], 1), "r": river_cell.get(i, 0), "harbor": hydro.harbor[i]}
                      if mesh == "voronoi" else {})} for i in range(n)]
-    return {
+    out = {
         "info": {"version": "sample-1", "description": "Living World Engine "
                  + (f"sample region ({region_km[0]:.0f} x {region_km[1]:.0f} km)" if region else "sample planet")
                  + " in Azgaar Full JSON shape", "mesh": mesh,
@@ -573,6 +579,9 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
             "religions": religions, "routes": routes, "rivers": rivers,
         },
     }
+    if adjust_world is not None:
+        adjust_world(out)
+    return out
 
 
 def write_sample(path: str | Path, seed: int = 1795) -> Path:

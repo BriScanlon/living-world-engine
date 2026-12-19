@@ -831,6 +831,17 @@ only what they know, on that branch and day.
   as the region's). It takes about two minutes to make, once, in the background (the parchment warmer, or the first
   time the atlas asks), into `<atlas>/<slug>/outer/` (layers ~6 MB, vector tiles ~16 MB); until then the region
   shows alone. A planet-sized map (Azgaar's whole-world maps) gets none. Setting `ATLAS_OUTER_WORLD` (on).
+  **Lands from the DM's notes** (`backend/atlas/shaped.py`): a land beyond the region that the DM has written about
+  can be laid out as the notes say, by putting `<atlas>/<slug>/lands.json` beside the world (`{"lands": [...]}`).
+  Each land is a box (`centre` lon/lat, `size_km`) drawn into the world's heights and rain: a mountain wall on one
+  side (`mountains`: `side`, `depth`, `gap` for a pass round its end, peaks high enough for snow), a named `river`
+  down a valley to its mouth, a `coast` with islands and open sea past it (`sea_km`), `highlands`, a `dry` side
+  (steppe), a `desert` side, single `peaks`, and its own `rain` (1 = the world's land average, whatever latitude it
+  sits at). Its `states` become realms with their full names and capitals (`where: "mountains"` for one in the
+  range), its towns are named in its own `syllables` (a state may have its own), and its `places` (at box
+  positions -1..1) take the nearest town or get a new one. The region's own sea always wins over a land. Changing
+  the file makes the world round the region, its frame and its blocks again (the file's stamp is kept in their
+  metadata); the detailed blocks keep its names, places and river. Map only, like the rest of the world.
   **At the region's detail, in blocks** (epic #128, in progress): the whole planet is to be detailed like the region
   (~20 km cells, provinces, villages) in blocks of about 2,000 km, made one at a time and written to disk, since the
   map layers of a planet in one piece grow with the square of its cells. Every block follows one **frame**
