@@ -1,6 +1,6 @@
 /** Dungeons across the whole world (Codex, Places: "⛏ Dungeons across the world…"): how many, legendary lairs, the
  * lost civilisation; a preview of every one (kind, flavour, age, where), then one save (backend dungeon/placing.py).
- * The save is one [dm] commit, so History can take it back. */
+ * The save is one [dm] commit, so History can take it back; it runs in the job tray (it takes minutes). */
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api, DungeonsAcross } from "../api";
@@ -26,8 +26,8 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
     if (!pv || !confirmWrite("Placing the dungeons")) return;
     setBusy(true); setErr(null);
     try {
-      const r = await api.dungeonsAcross({ ...body(), lost: pv.lost, band: pv.band, seed: pv.seed, preview: false });
-      setDone(`Made ${r.made.length} dungeons. History can take them all back in one go.`);
+      await api.dungeonsAcross({ ...body(), lost: pv.lost, band: pv.band, seed: pv.seed, preview: false });
+      setDone(`Placing ${pv.dungeons.length} dungeons in the background: the job tray shows when they're made (a few minutes). History can take them all back in one go.`);
       setPv(null); onMade();
     } catch (e) { setErr(String((e as Error)?.message ?? e)); } finally { setBusy(false); }
   };
