@@ -20,6 +20,32 @@ LANDMARK_WORDS = {
 }
 
 
+LANDMARK_NAMES = {  # a plan's great building -> what to look for in a place of the town, best first
+    "palace": [r"\bpalace\b", r"\broyal court\b"],
+    "amphitheatre": [r"\bamphithea(?:tre|ter)\b", r"\b(arena|colosseum)\b"],
+    "baths": [r"\b(baths|bathhouse|thermae)\b"],
+    "circus": [r"\b(circus|hippodrome)\b"],
+    "temple": [r"\btemple\b", r"\b(shrine|sanctuary)\b"],
+    "forum": [r"\bforum\b"],
+}
+LOOSE = {"temple", "forum"}  # named only by a place's name or kind: a description mentioning one is too loose
+
+
+def landmark_names(inside: list[dict[str, Any]]) -> dict[str, str]:
+    """The world's own names for a plan's great buildings: a place in the town whose name says it ("Palace of the
+    Sun"), else whose kind does (a ``palace``), else whose description does ("a massive amphitheater"), each word
+    in turn, best first. Districts and streets don't count (a "Forum Quarter" isn't the forum's square)."""
+    out: dict[str, str] = {}
+    places = [l for l in inside if (l.get("location_type") or "").lower() not in DISTRICT_KINDS | {"street", "room"}]
+    for kind, pats in LANDMARK_NAMES.items():
+        fields = ("name", "location_type") if kind in LOOSE else ("name", "location_type", "description")
+        hit = next((l for pat in pats for f in fields for l in places if re.search(pat, str(l.get(f) or ""), re.I)),
+                   None)
+        if hit:
+            out[kind] = hit["name"]
+    return out
+
+
 def _seed(*parts: Any) -> int:
     return int(hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
 
@@ -46,14 +72,16 @@ def spec_for(w, place_id: str, *, layout: str | None = None, world_seed: str = "
     for k, need in (("baths", 8_000), ("amphitheatre", 25_000), ("circus", 60_000)):
         if people >= need and k not in marks:
             marks.append(k)
-    districts = sorted(l["name"] for l in places_inside(w, place_id)
-                       if (l.get("location_type") or "").lower() in DISTRICT_KINDS)
+    inside = places_inside(w, place_id)
+    # the town's own districts (one under another, like an undercity below the slums, isn't a part of the plan)
+    districts = sorted(l["name"] for l in inside
+                       if (l.get("location_type") or "").lower() in DISTRICT_KINDS and l.get("parent") == place_id)
     # the tongue its streets are named in: what the DM says of the town, its realm and the realm's seat
     realm = w.controller_of(place_id) or (w.controller_of(d["province"]) if d.get("province") else None)
     r = w.get(realm) or {}
     setting = " ".join([lore, r.get("name") or "", r.get("description") or "",
                         place_lore(w, r["headquarters"]) if r.get("headquarters") else ""])
     from atlas.citygen.streets import style_for
-    return Spec(street_style=style_for(setting, "roman"), population=people, layout=layout if layout in LAYOUTS else "planned",
+    return Spec(street_style=style_for(setting, "roman"), population=people, landmark_names=landmark_names(inside), layout=layout if layout in LAYOUTS else "planned",
                 walls="boundary" if walled else "none", wharves=wharves, landmarks=marks,
                 district_names=districts, seed=_seed(world_seed, place_id, "citygen") % 2 ** 31, name=d.get("name") or "")

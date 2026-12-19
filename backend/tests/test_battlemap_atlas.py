@@ -249,6 +249,25 @@ def test_a_towns_houses_become_the_shops_on_its_shops_tab():
     assert len(crowd) == len(houses) and crowd.count("tailor") > len(houses) // 2
 
 
+def test_shops_stand_inside_the_walls_not_down_the_road_outside_the_gate():
+    """The road in runs on through a suburb outside the gate: houses there are on the road and near the gate, yet the
+    town's trades and shops all stand inside the walls while there's room; only the stinking trades go out."""
+    from shapely.geometry import MultiPolygon, box, mapping
+    from atlas import buildings
+    fc, houses = _toy_town()
+    k = 1 / 111_000
+    suburb = [box((x - 6) * k, (y - 5) * k, (x + 6) * k, (y + 5) * k) for x in range(-95, -200, -14) for y in (-12, 12)]
+    fc["features"].append({"type": "Feature", "properties": {"layer": "buildings"},
+                           "geometry": mapping(MultiPolygon(suburb))})
+    want = {"tavern": 8, "temple": 2, "smithy": 4, "inn": 3, "tailor": 12, "butcher": 4, "stables": 4, "general": 6}
+    kinds = buildings.assign(fc, people=6000, seed="Location/toy", shops=want)
+    outside = {kd for kd in kinds[len(houses):] if kd not in ("house", "stables")}
+    assert outside <= {"tannery", "pottery", "windmill", "brewery", "playhouse", "fightpit", "granary"}, outside
+    assert kinds.count("tailor") == 12 and kinds.count("inn") == 3                 # all of them, inside
+    crowd = buildings.assign(fc, people=6000, seed="Location/toy", shops={"tailor": 400})
+    assert crowd[:len(houses)].count("house") == 0 or "tailor" not in crowd[len(houses):]  # out only once it's full
+
+
 def test_temples_are_few_and_magic_shops_follow_the_holders_attitude():
     import random
     from atlas import shops

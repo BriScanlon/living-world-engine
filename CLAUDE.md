@@ -604,7 +604,13 @@ of that kind (`plan_buildings`; `SHOPS`' third field = the building kinds). `cou
 plan floors: `session.plan_on_globe` -> `townmap.place_on_globe(shops=)` and `local`'s `ensure` pass them to
 `buildings.assign(shops=)`, which places that many taverns/inns/temples/smithies and turns houses into `SHOP_KINDS`
 (livery for stables; `fill=True` takes any free house when the good spots run out), so the plan shows the Shops tab
-(`buildings.VERSION` 4 re-assigns older plans). Watabou's plan `size` = `SIZE_K` x people ^ `SIZE_EXP` (townplan.py,
+(`buildings.VERSION` 5 re-assigns older plans). Trades and shops are `walled`: inside the walls' convex hull (a port's
+walls stop at the sea) first, any house there next, outside only once it's full; plans' `roads` are the highways,
+which run on through the gates and suburbs, so "on a road" alone put shops outside the gates. Our own city plans
+(`atlas/citygen`) take district names from the town's `district` Locations (direct children only) by what they say
+(`plan.ROLE_WORDS`: harbour, forum/market, palace/noble, arena, baths, circus, slums furthest from the palace) and
+great buildings' names from places inside (`world.landmark_names`: Palace of the Sun, a hall described as an
+amphitheater, the first temple); streets and houses don't change with the names. Watabou's plan `size` = `SIZE_K` x people ^ `SIZE_EXP` (townplan.py,
 fitted to ~6-7 people a building; Azgaar's formula gave 26), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
 catalogue else `PRICES` x the band's `economy.PRICES`; `real` founds one via `graph.found.found` (a `shop` Location,
 keeper as ruler, workers, stock Items).
