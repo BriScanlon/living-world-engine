@@ -41,6 +41,8 @@ log = logging.getLogger(__name__)
 TILE = 512  # pixels served per tile (shown as 256 css px: crisp on high-density screens)
 RENDER = 2  # drawn at twice that, then scaled down: anti-aliasing
 SS = 4.0  # line and symbol scale while drawing (= the party map's look at the size shown)
+OUTER_WARM_ZOOM = 6     # the world round the region is drawn ahead up to this zoom (views zoomed out)
+OUTER_WARM_TILES = 3000  # at most this many of its tiles, whole zooms only
 MIN_ZOOM, MAX_ZOOM = 3, 15  # down to street level, where town plans are drawn over the tiles
 # The globe asks for tiles about a zoom above the one it shows (high-density screens, the globe's curve), so tile
 # zooms here run one ahead of the atlas's label zooms.
@@ -185,6 +187,9 @@ def cache_dir(slug: str) -> Path:
     return atlas_path(slug) / "parchment"
 
 
+_drawing: dict[Path, dict[str, Any]] = {}  # tile file -> {"done": Event, "data"}: the drawing under way
+_drawing_lock = threading.Lock()
+DRAW_WAIT_S = 120
 _asked = 0  # viewers' tiles being drawn right now: the warmer waits for them
 _asked_lock = threading.Lock()
 
@@ -202,15 +207,32 @@ def render_tile(slug: str, z: int, x: int, y: int, style: str = "colour", *, bac
     if out.exists():
         return out.read_bytes()
     global _asked
+    with _drawing_lock:  # one drawing of a tile at a time: the map asks for a tile twice, or a viewer and the warmer
+        mine = _drawing.get(out)
+        first = mine is None
+        if first:
+            mine = _drawing[out] = {"done": threading.Event(), "data": None}
+    if not first:
+        mine["done"].wait(DRAW_WAIT_S)
+        if mine["data"] is not None:
+            return mine["data"]
+        if out.exists():
+            return out.read_bytes()
     if not background:
         with _asked_lock:
             _asked += 1
     try:
         data, final = _drawn(slug, z, x, y, style)
+        if first:
+            mine["data"] = data
     finally:
         if not background:
             with _asked_lock:
                 _asked -= 1
+        if first:
+            mine["done"].set()
+            with _drawing_lock:
+                _drawing.pop(out, None)
     if not final:  # drawn before the world round the region was ready: shown, not kept
         return data
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -402,12 +424,29 @@ def _land(slug: str, stamp: float):
     return (prep(g), g.bounds) if not g.is_empty else (None, None)
 
 
-def tiles_over_land(slug: str, z: int) -> list[tuple[int, int]]:
-    """The tiles at zoom ``z`` with land on them (or within a quarter tile), nearest the land's middle first."""
-    land_file = atlas_path(slug) / "land.geojson"
+@lru_cache(maxsize=8)
+def _outer_land(folder: str, stamp: float):
+    """The land of the world round the region (``outer/land.geojson``), as :func:`_land`, copied a turn of the globe
+    either way (its longitudes may run past 180)."""
+    from shapely import affinity
+    from shapely.ops import unary_union
+    from shapely.prepared import prep
+    feats = json.loads((Path(folder) / "outer" / "land.geojson").read_text(encoding="utf-8"))["features"]
+    g = unary_union([shape(f["geometry"]).buffer(0) for f in feats]).simplify(0.1)
+    if g.is_empty:
+        return None, None
+    g = unary_union([affinity.translate(g, xoff=d) for d in (-360.0, 0.0, 360.0)])
+    return prep(g), (-180.0, max(-85.0, g.bounds[1]), 180.0, min(85.0, g.bounds[3]))
+
+
+def tiles_over_land(slug: str, z: int, outer: bool = False) -> list[tuple[int, int]]:
+    """The tiles at zoom ``z`` with land on them (or within a quarter tile), nearest the land's middle first;
+    ``outer``: the land of the world round the region instead (what a view zoomed out shows)."""
+    land_file = atlas_path(slug) / ("outer/land.geojson" if outer else "land.geojson")
     if not land_file.exists() or z < MIN_ZOOM or z > MAX_ZOOM:
         return []
-    land, bounds = _land(slug, land_file.stat().st_mtime)
+    land, bounds = (_outer_land(str(atlas_path(slug)), land_file.stat().st_mtime) if outer
+                    else _land(slug, land_file.stat().st_mtime))
     if land is None:
         return []
     probe = MercatorTile(z, 0, 0, 1, 0)
@@ -432,6 +471,14 @@ def warm_plan(slug: str, max_zoom: int, cap: int) -> list[tuple[int, int, int]]:
         if len(plan) + len(tiles) > cap:
             break  # half a zoom drawn ahead helps nobody: the view would still wait
         plan += [(z, x, y) for x, y in tiles]
+    # then the world round the region, for the views zoomed out (each such tile took 3-8 s when first looked at)
+    seen = set(plan)
+    for z in range(MIN_ZOOM, min(OUTER_WARM_ZOOM, MAX_ZOOM) + 1):
+        more = [(z, x, y) for x, y in tiles_over_land(slug, z, outer=True) if (z, x, y) not in seen]
+        if len(plan) + len(more) > cap + OUTER_WARM_TILES:
+            break
+        plan += more
+        seen.update(more)
     return plan
 
 

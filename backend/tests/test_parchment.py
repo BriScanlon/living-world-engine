@@ -243,3 +243,52 @@ def test_worker_processes_draw_the_same_tile(world):
         object.__setattr__(get_settings(), "parchment_workers", 0)
         parchment._pool.shutdown()
         parchment._pool = None
+
+
+def test_the_world_round_the_region_is_drawn_ahead_for_views_zoomed_out(world, monkeypatch):
+    """Zoomed out, a view is mostly the world round the region: its land's tiles come after the region's, up to
+    OUTER_WARM_ZOOM (each took 3-8 s when first looked at)."""
+    from atlas import parchment
+    from atlas.service import atlas_path
+    slug, (lon, lat) = world
+    region = parchment.warm_plan(slug, 6, 10 ** 6)  # no world round it yet
+    outer = atlas_path(slug) / "outer"
+    outer.mkdir(exist_ok=True)
+    far = {"type": "Polygon", "coordinates": [[[lon + 40, lat - 10], [lon + 60, lat - 10], [lon + 60, lat + 10],
+                                               [lon + 40, lat + 10], [lon + 40, lat - 10]]]}
+    (outer / "land.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": far}]}), encoding="utf-8")
+    try:
+        monkeypatch.setattr(parchment, "OUTER_WARM_ZOOM", 5)
+        plan = parchment.warm_plan(slug, 6, 10 ** 6)
+        extra = plan[len(region):]
+        assert plan[:len(region)] == region and extra  # the region's own first, then the rest
+        assert {z for z, *_ in extra} <= {3, 4, 5} and len(set(plan)) == len(plan)
+        assert (5, *_tile_at(lon + 50, lat, 5)) in extra
+    finally:
+        (outer / "land.geojson").unlink()
+        outer.rmdir()
+
+
+def test_a_tile_asked_for_twice_at_once_is_drawn_once(world, monkeypatch):
+    import threading
+    import time
+    from atlas import parchment
+    slug, (lon, lat) = world
+    calls = []
+
+    def slow(*a):
+        calls.append(a)
+        time.sleep(0.3)
+        return b"tile", True
+    monkeypatch.setattr(parchment, "_drawn", slow)
+    x, y = _tile_at(lon, lat, 9)
+    parchment.tile_file(slug, 9, x, y, "colour").unlink(missing_ok=True)
+    got = []
+    ts = [threading.Thread(target=lambda: got.append(parchment.render_tile(slug, 9, x, y))) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert got == [b"tile"] * 3 and len(calls) == 1 and not parchment._drawing
+    parchment.tile_file(slug, 9, x, y, "colour").unlink()
