@@ -226,6 +226,10 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `keep` = tile + a band both neighbours draw. Cache `<atlas>/<slug>/parchment/<VERSION>/<style>/z/x/y.webp` (written whole: `.part` + `os.replace`), removed by
   `import_world`. Frontend: raster source `parchment` (z3-15) above `biomes`, toggled by `look`; it hides biomes,
   rivers, roads and sea lanes and recolours `label-*` to ink. `waters.geojson` is served and lettered (`label-water`).
+- **Drawn ahead, once:** `warm_plan` = the region's land tiles (up to `parchment_warm_zoom`), then the world round
+  the region's (`tiles_over_land(outer=True)`, `outer/land.geojson` copied +-360) up to `OUTER_WARM_ZOOM` 6, at
+  most `OUTER_WARM_TILES` (zoomed-out views were mostly these, 3-8 s each when first looked at). `render_tile` draws a
+  tile once at a time (`_drawing`: a second request for it waits, `DRAW_WAIT_S`).
 - **Level of detail:** `party_map.closeness(places, proj)` = median town spacing / 40 base px; thresholds
   `SHOW_TOWN_NAMES` (0.75), `SHOW_TOWN_SYMBOLS` (0.5), `SHOW_PROVINCES`/`SHOW_BAYS` (0.6), `SHOW_LAKES` (0.75); terrain
   `density` = closeness clamped to 0.45-1 (`symbols.place(density=)`). Tiles: `parchment.terrain_density(z)`,
