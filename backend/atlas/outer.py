@@ -400,6 +400,8 @@ def ensure(folder: Path, slug: str, *, wait: bool = True) -> dict[str, Any] | No
             t0 = time.monotonic()
             build(folder, slug)
             log.info("The world round %s made in %.0f s", slug, time.monotonic() - t0)
+            from atlas import blockrun
+            blockrun.start(folder, slug)  # its detail next, whoever asked for it (the warmer waits here too)
     return ready(folder)
 
 
