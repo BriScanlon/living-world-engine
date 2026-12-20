@@ -5,6 +5,7 @@ import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
 import { CardLink } from "./cardParts";
 
 const KEY = (world: string) => `lwe-assistant:${world}`;
+export const DRAFT = "lwe-assistant-draft";
 // a phone or tablet: no Enter-to-send (Enter is a new line; the Send button sends), no keyboard popping up unasked
 const touch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 const wide = () => window.matchMedia?.("(min-width: 1024px)").matches ?? true; // Tailwind lg: two columns
@@ -14,7 +15,8 @@ const wide = () => window.matchMedia?.("(min-width: 1024px)").matches ?? true; /
  * so the cards' Undo takes them back). The conversation is remembered for this browser tab and world. */
 export function Assistant({ world, writable, onChanged }: { world: string; writable: boolean; onChanged: () => void }) {
   const [c, setC] = useState<Conversation | null>(null);
-  const [text, setText] = useState("");
+  // a question handed over from the Session page's Ask ("Ask the assistant")
+  const [text, setText] = useState(() => { const t = sessionStorage.getItem(DRAFT) ?? ""; sessionStorage.removeItem(DRAFT); return t; });
   const [err, setErr] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState(false);

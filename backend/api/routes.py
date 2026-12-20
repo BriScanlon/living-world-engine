@@ -1736,6 +1736,24 @@ def session_screen(place: str | None = None) -> dict[str, Any]:
     return {**out, "table": table}
 
 
+class AskBody(BaseModel):
+    q: str = Field(min_length=1, max_length=500)
+    place: str | None = None  # where the party is (distances, prices)
+
+
+@router.post("/session/ask")
+def session_ask(body: AskBody) -> dict[str, Any]:
+    """A quick answer at the table, without the AI: who/what is, what someone knows, stats, prices, how far."""
+    from assistant.ask import answer
+    from graph.world import WorldView
+    from srd import catalogue, homebrew
+    store = _store()
+    docs = store.all_documents(MAIN)
+    w = WorldView(docs, WorldView(docs).today())
+    with catalogue.homebrew(homebrew.overlay_entries(store)):
+        return answer(w, body.q, body.place)
+
+
 class SessionNoteBody(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 

@@ -762,6 +762,16 @@ export type PartyMapStyle = "colour" | "ink";
 /** The atlas globe's look: data colours, or the drawn parchment map in colour or ink. */
 export type AtlasLook = "data" | "colour" | "ink";
 
+/** A quick answer at the table (assistant.ask): no AI. */
+export interface AskAnswer {
+  q: string;
+  kind: "who" | "knows" | "stats" | "price" | "far" | "none";
+  title: string;
+  about: { id: string; name: string; type: string } | null;
+  lines: { text: string; tone: "fact" | "belief" | "secret"; ref: { id: string; name: string; type: string } | null }[];
+  catalogue: string | null;
+}
+
 /** The Session screen (graph.tonight): the party's place today, who's there, rumours, its maps, the table. */
 export interface Tonight {
   day: number;
@@ -949,6 +959,7 @@ export const api = {
   tableLog: () => req<TableLog>("/vtt/session-log"),
   session: (place?: string) => req<Tonight>(`/session${place ? `?place=${encodeURIComponent(place)}` : ""}`),
   sessionNote: (text: string) => req<unknown>("/session/note", json({ text })),
+  ask: (q: string, place?: string | null) => req<AskAnswer>("/session/ask", json({ q, place: place ?? null })),
   homebrew: () => req<HomebrewState>("/homebrew"),
   saveHomebrew: (entry: HomebrewEntry, replace_uid?: string) =>
     req<HomebrewEntry>("/homebrew", json({ entry, replace_uid })),

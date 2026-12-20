@@ -458,7 +458,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   last 30 days, or what they most want), creatures and rumours there, **the table itself** in the middle (the
   tabletop's `/dm/embed` page: what the players see, fog brush and shapes, tokens, pan and zoom, and **Blackout**,
   which turns the players' screen black), **Maps of here**: the maps of the place and the places holding it, one
-  press puts one on the table, and **What just happened?**: every line goes into tonight's log
+  press puts one on the table, **Ask** under the table (instant, no AI: *who is X* or just a name, *what does X know
+  (about Y)* with beliefs set apart, *stats for X*, *price of X* by the place's fortunes, *how far (from A) to B* on
+  foot, riding and marching; answers stack on the right, names open their cards, nothing found offers the
+  assistant with the question filled in), and **What just happened?**: every line goes into tonight's log
   on the tabletop (what the next forecast reads); tick *Also add it to canon now* to send it through the quick-note
   review too. Coming up sits beside it.
 * **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
@@ -1258,6 +1261,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | GET | `/api/session` | the Session screen: the party's place today (or `?place=`), who's there with a line for the DM, rumours, maps, the table |
 | POST | `/api/session/note` | a line in tonight's log on the tabletop |
+| POST | `/api/session/ask` | a quick answer, no AI: who is, what someone knows, stats, prices, how far |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
 | POST | `/api/admin/seed?reset=true` | reset to the demo world |
 
