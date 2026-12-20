@@ -1,12 +1,12 @@
 // A new faction: a guild, a cult, a noble house, a band of smugglers. Opened from the Realms panel, or from any
 // faction picker ("＋ New faction “…”"), which then picks it.
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { api, NamedDoc } from "../api";
 import { Badge, Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite, RefPicker } from "./cardParts";
 import { MotiveDraft, MotiveLine, motiveOf, NO_MOTIVE } from "./Motives";
+import { Dialog } from "../dialogs";
 
 const COLOURS = ["#8b5cf6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#64748b", "#a3a3a3"];
 
@@ -32,11 +32,6 @@ export function NewFactionDialog({ name: start, branch, day, onClose, onMade }: 
     api.names(["Character"], branch, day).then(setPeople).catch(() => undefined);
     api.names(["Character", "Faction", "Location", "Item", "Monster", "Province"], branch, day).then(setThings).catch(() => undefined);
   }, [branch, day]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const save = async () => {
     if (!confirmWrite(`Adding ${name.trim()}`)) return;
     setBusy(true); setErr(null);
@@ -51,12 +46,9 @@ export function NewFactionDialog({ name: start, branch, day, onClose, onMade }: 
     finally { setBusy(false); }
   };
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
-  return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={onClose}>
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl"
-        onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="A new faction">
-        <h2 className="font-display text-lg text-ink-100">A new faction</h2>
-        <p className="mb-3 text-xs text-ink-400">A guild, a cult, a noble house, a crew. Saved from day {day ?? "now"}.</p>
+  return (
+    <Dialog open onClose={onClose} title="A new faction"
+      description={`A guild, a cult, a noble house, a crew. Saved from day ${day ?? "now"}.`}>
         <div className="space-y-2.5">
           <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
           <Field label="What they are"><textarea className={cx(inputCls, "min-h-[3.5rem]")} value={description}
@@ -101,9 +93,7 @@ export function NewFactionDialog({ name: start, branch, day, onClose, onMade }: 
             {busy && <Spinner />}
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 

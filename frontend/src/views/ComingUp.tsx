@@ -3,6 +3,7 @@ import { api, Countdown, Countdowns, NamedDoc, WROTE_EVENT } from "../api";
 import { Day, useDayText } from "../calendar";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, visibilityTone } from "../ui";
 import { CardLink, RefPicker } from "./cardParts";
+import { ChevronDown, ChevronRight, Icon, Plus, X } from "../icons";
 
 const WHO = ["Character", "Faction", "Company"];
 const SETTLE: [NonNullable<Countdown["status"]>, string][] = [["happened", "It happened"], ["failed", "It failed"], ["called_off", "Called off"]];
@@ -32,7 +33,7 @@ export default function ComingUp({ writable }: { writable: boolean }) {
 
   return (
     <Card title="Coming up" subtitle="Things set for a coming day. Those taking part make ready as it nears; a forecast that reaches the day records it, and you say how it went."
-      actions={writable && editing === null ? <Button onClick={() => setEditing("new")}>＋ Add</Button> : undefined}>
+      actions={writable && editing === null ? <Button onClick={() => setEditing("new")}><Icon of={Plus} /> Add</Button> : undefined}>
       <ErrorBox error={error} />
       {editing !== null && (
         <CountdownForm today={data.day} cd={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
@@ -46,7 +47,7 @@ export default function ComingUp({ writable }: { writable: boolean }) {
       {past.length > 0 && (
         <div className="mt-3">
           <button type="button" className="text-xs text-ink-400 hover:text-ink-200" onClick={() => setShowPast(!showPast)}>
-            {showPast ? "▾" : "▸"} Settled ({past.length})
+            <Icon of={showPast ? ChevronDown : ChevronRight} /> Settled ({past.length})
           </button>
           {showPast && (
             <ul className="mt-1.5 space-y-1 text-sm text-ink-300">
@@ -121,7 +122,7 @@ function Picks({ label, ids, choices, onChange }: { label: string; ids: string[]
         {ids.map((id) => (
           <button key={id} type="button" title="Take off" onClick={() => onChange(ids.filter((x) => x !== id))}
             className="rounded-full bg-ink-800 px-2 py-0.5 text-xs text-ink-200 ring-1 ring-ink-600 hover:ring-rose-500/60">
-            {name(id)} ✕
+            {name(id)} <Icon of={X} />
           </button>
         ))}
       </div>

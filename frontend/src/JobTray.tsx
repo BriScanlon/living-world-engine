@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, friendly, Health, Me, TrayJob, WROTE_EVENT } from "./api";
 import { Button, cx, modelsText, Spinner } from "./ui";
 import { navigate } from "./route";
+import { Check, CircleAlert, Icon, Monitor, Undo2, X } from "./icons";
 
 const SEEN_KEY = "lwe-jobs-seen";
 
@@ -120,7 +121,7 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
                 <div className="flex items-start gap-2">
                   <span className="mt-0.5 w-4 shrink-0 text-center text-xs" aria-label={j.status}>
                     {j.status === "running" ? <Spinner className="h-3 w-3" /> : j.status === "done"
-                      ? <span className="text-emerald-400">✓</span> : <span className="text-rose-400">!</span>}
+                      ? <Icon of={Check} className="text-emerald-400" label="Done" /> : <Icon of={CircleAlert} className="text-rose-400" label="Failed" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm text-ink-100">{j.title}</div>
@@ -162,7 +163,7 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
                     )}
                     {j.status !== "running" && j.kind !== "forecast" && j.kind !== "world" && (
                       <button type="button" aria-label={`Remove ${j.title} from the list`} title="Remove from the list"
-                        className="rounded px-1 text-ink-500 hover:text-ink-100" onClick={() => dismiss(j)}>✕</button>
+                        className="rounded px-1 text-ink-500 hover:text-ink-100" onClick={() => dismiss(j)}><Icon of={X} /></button>
                     )}
                   </div>
                 </div>
@@ -191,7 +192,7 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
   const rows: [string, string][] = health ? [
     ["Engine", "running"],
     ["World database", health.terminusdb.ok ? `TerminusDB ${health.terminusdb.version ?? ""}` : `down: ${health.terminusdb.error ?? "not answering"}`],
-    ["AI model", health.mock_llm ? "mock (deterministic, no model)" : modelsText(health.llm_model, health.llm_models)],
+    ["AI model", health.mock_llm ? "AI off (mock mode): fixed stand-ins, no model" : modelsText(health.llm_model, health.llm_models)],
     ["Tabletop", health.vtt_public_url ?? "not linked"],
     ["Notes from documents", health.docling ? "on" : "off"],
     ["Notes from audio", health.whisper ? "on" : "off"],
@@ -212,12 +213,12 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
           {me?.multi_user && <div className="mb-2 text-sm text-ink-100">Signed in as {me.display}{me.admin ? " (admin)" : ""}</div>}
           <button type="button" onClick={() => { setOpen(false); navigate({ page: "history" }); }}
             className="mb-2 w-full rounded-md px-2 py-1.5 text-left text-ink-200 ring-1 ring-ink-700 hover:bg-ink-800">
-            ↶ Canon history and undo…
+            <Icon of={Undo2} /> Canon history and undo…
           </button>
           {me?.admin && (
             <button type="button" onClick={() => { setOpen(false); navigate({ page: "machines" }); }}
               className="mb-2 w-full rounded-md px-2 py-1.5 text-left text-ink-200 ring-1 ring-ink-700 hover:bg-ink-800">
-              🖥 Helper machines…
+              <Icon of={Monitor} /> Helper machines…
             </button>
           )}
           <LookPicker />

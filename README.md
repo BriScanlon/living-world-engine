@@ -1452,3 +1452,8 @@ The engine is compatible with fifth edition.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Icons: [Lucide](https://lucide.dev) (ISC) for actions, and pictures from [game-icons.net](https://game-icons.net) by
+Lorc, Delapouite and contributors ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) for world things
+(`frontend/src/gameIcons.ts`, copied by `frontend/scripts/build_game_icons.mjs`). The SRD rules and catalogue are
+CC-BY-4.0, as credited in their own files.

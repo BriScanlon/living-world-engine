@@ -4,8 +4,11 @@ import { api, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api
 import { navigate } from "../route";
 import { CardLink } from "./cardParts";
 import {
+  AiBadge,
   accuracyTone, Badge, Button, Card, Clock, cx, Empty, ErrorBox, inputCls, signed, Spinner, TrustBar, visibilityTone,
 } from "../ui";
+import { ask } from "../dialogs";
+import { GameIcon, GitMerge, Icon, LayoutGrid, Mail, MapIcon, RotateCcw, Square, Undo2 } from "../icons";
 
 type Tab = "ripples" | "offscreen" | "shifts" | "rumors" | "intents" | "raw";
 
@@ -119,11 +122,12 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
             <div className="text-xs font-medium uppercase tracking-wide text-ink-400">Briefing: what the forecast changes in canon</div>
             <div className="font-display text-lg text-ink-100">
               {current?.run ? `Session ${current.run.session_number}, days ${current.run.start_day}–${current.run.end_day}` : selected}
+              <AiBadge className="ml-2 align-middle font-sans text-[10px]" />
             </div>
             <div className="font-mono text-xs text-ink-400">{selected}</div>
             <button type="button" className="mt-1 text-xs text-ink-400 underline-offset-2 hover:text-ember-300 hover:underline"
               title="Every save to canon, merges included: undo any of them"
-              onClick={() => navigate({ page: "history" })}>↶ A merge can be undone from canon's history</button>
+              onClick={() => navigate({ page: "history" })}><Icon of={Undo2} /> A merge can be undone from canon's history</button>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -131,46 +135,46 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               title="Open the World on this forecast, with what differs from canon highlighted"
               onClick={() => navigate({ page: "world", forecast: selected! })}
             >
-              🗺 Show on the map
+              <Icon of={MapIcon} /> Show on the map
             </Button>
             <Button
               variant="primary"
               disabled={!!busy || running || !data}
               title="Make the whole forecast canon (3-way apply if canon has moved since)"
-              onClick={() => confirm("Merge the whole forecast? Everything in it becomes canon, and the forecast is closed.") &&
+              onClick={async () => await ask({ title: "Merge the whole forecast?", body: "Everything in it becomes canon, and the forecast is closed. A merge can be undone from canon's history.", yes: "Merge all" }) &&
                 act("merge", () => api.merge(selected!, true), () => {
                   setData(null);
                   onMerged?.(selected!, "The whole forecast was merged into canon.");
                 })}
             >
-              {busy === "merge" ? <Spinner /> : "⤵"} Merge all
+              {busy === "merge" ? <Spinner /> : <Icon of={GitMerge} />} Merge all
             </Button>
             <Button
               disabled={!!busy || picked.size === 0}
               title="Copy only the ticked off-screen events (and their consequences) into canon; the rest is discarded"
-              onClick={() => confirm(`Merge the ${picked.size} ticked event(s) into canon? Everything not ticked is discarded with the forecast.`) &&
+              onClick={async () => await ask({ title: `Merge the ${picked.size} ticked event(s) into canon?`, body: "Everything not ticked is discarded with the forecast.", yes: "Merge ticked" }) &&
                 act("pick", () => api.cherryPick(selected!, [...picked], true), (r) => {
                   setData(null);
                   onMerged?.(selected!, `${picked.size} ticked event(s) were merged into canon (${r.count} documents); the rest of the forecast was discarded.`);
                 })}
             >
-              {busy === "pick" ? <Spinner /> : "⤵"} Merge ticked ({picked.size})
+              {busy === "pick" ? <Spinner /> : <Icon of={GitMerge} />} Merge ticked ({picked.size})
             </Button>
             <Button
               disabled={!!busy || running}
-              onClick={() => confirm("Discard this forecast and run a fresh one from the same notes?") &&
+              onClick={async () => await ask({ title: "Discard this forecast and run it again?", body: "A fresh forecast runs from the same notes; this one is thrown away.", yes: "Discard and re-run", danger: true }) &&
                 act("rerun", () => api.rerun(selected!), (r) => {
                   setNotice(`Re-running as ${r.branch}…`);
                   setData(null);
                   onSelect(r.branch);
                 })}
             >
-              {busy === "rerun" ? <Spinner /> : "↻"} Discard & Re-run
+              {busy === "rerun" ? <Spinner /> : <Icon of={RotateCcw} />} Discard & Re-run
             </Button>
             <Button
               variant="danger"
               disabled={!!busy}
-              onClick={() => confirm("Discard this forecast? This cannot be undone.") &&
+              onClick={async () => await ask({ title: "Discard this forecast?", body: "Nothing in it reaches canon. This cannot be undone.", yes: "Discard", danger: true }) &&
                 act("discard", () => api.discard(selected!), () => {
                   setNotice("Forecast discarded.");
                   setData(null);
@@ -260,7 +264,7 @@ function OpenInVtt({ place, day }: { place: PlaceRef | null | undefined; day: nu
         title={tip}
         className="inline-flex items-center gap-1 rounded-md border border-ink-700 px-1.5 py-0.5 text-ink-300 hover:border-ember-500/60 hover:text-ember-300 disabled:opacity-50"
       >
-        {state === "busy" ? <Spinner /> : place.maps ? "▦" : "▢"} Show on the tabletop
+        {state === "busy" ? <Spinner /> : place.maps ? <Icon of={LayoutGrid} /> : <Icon of={Square} />} Show on the tabletop
       </button>
       {state === "done" && <span className="text-emerald-300">{msg}</span>}
       {state === "error" && <span className="text-rose-300">{msg}</span>}
@@ -357,7 +361,7 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-ink-100">{e.title}</span>
-                      <Badge tone="slate">{e.event_type === "letter" ? "✉ letter" : e.event_type.replace("_", " ")}</Badge>
+                      <Badge tone="slate">{e.event_type === "letter" ? <><Icon of={Mail} /> letter</> : e.event_type.replace("_", " ")}</Badge>
                       <Badge tone={visibilityTone(e.visibility)}>{e.visibility}</Badge>
                       <OpenInVtt place={e.place} day={e.day} />
                     </div>
@@ -482,7 +486,7 @@ function Shifts({ data }: { data: BriefingT }) {
               </li>
             ))}
             {s.deaths.map((d) => (
-              <li key={d.id} className="text-rose-300">☠ <L r={d} day={d.day} /> — <Day day={d.day} short /> ({d.event})</li>
+              <li key={d.id} className="text-rose-300"><GameIcon name="death-skull" /> <L r={d} day={d.day} /> — <Day day={d.day} short /> ({d.event})</li>
             ))}
           </ul>
         )}

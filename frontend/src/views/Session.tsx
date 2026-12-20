@@ -7,6 +7,7 @@ import { Badge, Button, Card, cx, ErrorBox } from "../ui";
 import { CardLink, RefPicker } from "./cardParts";
 import ComingUp from "./ComingUp";
 import { QuickCapture } from "./QuickCapture";
+import { Icon, X } from "../icons";
 
 /** The Session screen (#245): one page to run a game night from. Where the party is today, who's there with a line
  * for the DM, what's said, the maps of the place to put on the table, and one box for what just happened. The table
@@ -383,7 +384,7 @@ function AnswerCard({ a, onClose, onAsk }: { a: AskAnswer; onClose: () => void; 
             <h3 className="font-display text-base text-ink-100">{a.title}</h3>
             <div className="text-xs text-ink-400">{r.trail.split(" > ").slice(0, -1).join(" › ")}</div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100">✕</button>
+          <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100"><Icon of={X} /></button>
         </div>
         <div className={cx("mt-1.5 space-y-1.5 text-ink-200", all && "max-h-[60vh] overflow-y-auto pr-1")}>
           {paras.map((t, i) => <p key={i}><Md text={t} /></p>)}
@@ -418,7 +419,7 @@ function AnswerCard({ a, onClose, onAsk }: { a: AskAnswer; onClose: () => void; 
             {a.about && a.kind === "who" ? <CardLink id={a.about.id} name={a.title} /> : a.title}
           </h3>
         </div>
-        <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100">✕</button>
+        <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100"><Icon of={X} /></button>
       </div>
       <ul className="mt-1.5 space-y-1">
         {a.lines.map((l, i) => (

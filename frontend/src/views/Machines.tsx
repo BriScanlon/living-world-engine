@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, Machine, MachineUse, Machines as MachineList, Me } from "../api";
 import { Badge, Button, Card, Empty, ErrorBox, modelsText, Spinner } from "../ui";
+import { Download, Icon, Plus } from "../icons";
 
 const ago = (t: number) => {
   const s = Math.max(0, Date.now() / 1000 - t);
@@ -38,7 +39,7 @@ export default function Machines({ me }: { me: Me | null }) {
     <div className="space-y-4">
       <Card title="Helper machines"
         subtitle="Other computers on your network that take work off the server: they build the world map's detail, and share their Ollama (the engine's model calls), ComfyUI (the table's paintings) and battle-map workers (the battle-map farm)."
-        actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}>✦ Add a machine</Button>}>
+        actions={<Button variant="primary" disabled={busy === "code"} onClick={newCode}><Icon of={Plus} /> Add a machine</Button>}>
         <ErrorBox error={error} />
         {code && <JoinSteps code={code} engine={engine} onClose={() => setCode(null)} />}
         {list && !list.llm.mock && list.llm.servers.length > 1 && (
@@ -234,7 +235,7 @@ function JoinSteps({ code, engine, onClose }: { code: { code: string; expires: n
         href={`/api/machines/helper.msi?code=${encodeURIComponent(code.code)}${maps ? "&battlemap=true" : ""}`}
         download={msi}
       >
-        ⬇ Windows installer (.msi)
+        <Icon of={Download} /> Windows installer (.msi)
       </a>
       <p className="text-xs text-ink-400">
         By hand anywhere: from a copy of this app's code with Python 3.11 or later and

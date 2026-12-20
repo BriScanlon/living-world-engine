@@ -138,25 +138,37 @@ export function TrustBar({ value, ghost }: { value: number | null; ghost?: numbe
 
 /** Progress clock: filled segments as a pie. */
 export function Clock({ filled, segments, prev, size = 28 }: { filled: number; segments: number; prev?: number | null; size?: number }) {
-  const r = size / 2 - 2;
+  const r = size / 2 - (size < 24 ? 1.5 : 2);
   const c = size / 2;
   const wedge = (i: number) => {
     const a0 = (i / segments) * 2 * Math.PI - Math.PI / 2;
     const a1 = ((i + 1) / segments) * 2 * Math.PI - Math.PI / 2;
-    return `M${c},${c} L${c + r * Math.cos(a0)},${c + r * Math.sin(a0)} A${r},${r} 0 0 1 ${c + r * Math.cos(a1)},${c + r * Math.sin(a1)} Z`;
+    const large = a1 - a0 > Math.PI ? 1 : 0;  // a clock of one or two segments
+    return `M${c},${c} L${c + r * Math.cos(a0)},${c + r * Math.sin(a0)} A${r},${r} 0 ${large} 1 ${c + r * Math.cos(a1)},${c + r * Math.sin(a1)} Z`;
   };
   return (
-    <svg width={size} height={size} className="shrink-0">
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${filled} of ${segments}`} className="shrink-0">
       {Array.from({ length: segments }, (_, i) => (
         <path
           key={i}
           d={wedge(i)}
           className={i < (prev ?? 0) ? "fill-ember-600" : i < filled ? "fill-ember-300" : "fill-ink-800"}
           stroke="var(--color-ink-950)"
-          strokeWidth={1.5}
+          strokeWidth={size < 24 ? 1 : 1.5}
         />
       ))}
     </svg>
+  );
+}
+
+/** Marks something an AI model made (a forecast, a painted map, an assistant's proposal), so it reads as a draft to
+ * check, not as the DM's own words. `mock`: the world runs without a model (fixed stand-ins). */
+export function AiBadge({ mock, className }: { mock?: boolean; className?: string }) {
+  return (
+    <Badge tone="violet" className={cx("uppercase tracking-wide", className)}
+      title={mock ? "Made by the mock stand-in (AI is off)" : "Made by the AI model: check it before it becomes canon"}>
+      AI{mock ? " (mock)" : ""}
+    </Badge>
   );
 }
 

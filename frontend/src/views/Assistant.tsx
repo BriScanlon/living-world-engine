@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { AssistantProposal } from "../api";
 import { api, ApiError, Conversation } from "../api";
-import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
+import { AiBadge, Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
 import { CardLink } from "./cardParts";
+import { Check, ChevronDown, ChevronUp, Icon, X } from "../icons";
 
 const KEY = (world: string) => `lwe-assistant:${world}`;
 export const DRAFT = "lwe-assistant-draft";
@@ -140,7 +141,7 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
                 <ul className="mt-1 max-w-[92%] space-y-0.5 break-words text-xs text-ink-500 sm:max-w-[85%]">
                   {m.steps.map((s, j) => (
                     <li key={j} title={s.error} className={s.ok ? "" : "text-red-300/80"}>
-                      {s.ok ? "·" : "✗"} {s.what}{s.error ? `: ${s.error}` : ""}
+                      {s.ok ? "·" : <Icon of={X} className="text-rose-300" label="Failed" />} {s.what}{s.error ? `: ${s.error}` : ""}
                     </li>
                   ))}
                 </ul>
@@ -161,7 +162,7 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
                   {open.length ? `${open.length} proposed ${open.length === 1 ? "change" : "changes"}` : "Changes"}
                 </span>
                 {!!open.length && <span className="text-xs text-ink-500">{ticked.size} ticked</span>}
-                <span className="ml-auto text-ink-500">{showChanges ? "▾" : "▴"}</span>
+                <span className="ml-auto text-ink-500"><Icon of={showChanges ? ChevronDown : ChevronUp} /></span>
               </button>
               {showChanges && <div className="max-h-[55dvh] overflow-y-auto border-t border-ink-800">{changes}</div>}
             </div>
@@ -212,12 +213,12 @@ function Proposals({ open, done, ticked, thinking, saving, stale, onTick, onSave
           <label key={p.n} className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 text-ink-200 active:bg-ink-900 lg:px-0 lg:py-1">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-amber-500 lg:h-4 lg:w-4" checked={ticked.has(p.n)} disabled={thinking}
               onChange={(e) => onTick(p.n, e.target.checked)} />
-            <span className="break-words">{p.summary}<Refs p={p} /></span>
+            <span className="break-words"><AiBadge className="mr-1.5 align-[1px] text-[10px]" />{p.summary}<Refs p={p} /></span>
           </label>
         ))}
         {done.map((p) => (
           <div key={p.n} className={cx("flex gap-2 px-2 py-1 text-xs lg:px-0", p.status === "failed" ? "text-red-300/80" : "text-ink-500")} title={p.error}>
-            <span className="shrink-0">{{ saved: "✓ saved", skipped: "– dropped", failed: "✗ failed", proposed: "" }[p.status]}</span>
+            <span className="shrink-0">{{ saved: <><Icon of={Check} /> saved</>, skipped: "– dropped", failed: <><Icon of={X} /> failed</>, proposed: "" }[p.status]}</span>
             <span className={cx("break-words", p.status === "skipped" && "line-through")}>{p.summary}{p.error ? `: ${p.error}` : ""}{p.status === "saved" && <Refs p={p} />}</span>
           </div>
         ))}

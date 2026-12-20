@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dayText, useCalendar } from "../calendar";
 import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, modelsText, Spinner } from "../ui";
+import { Check, Icon, Play } from "../icons";
 
 const STEPS = [
   { id: "fork_canon", label: "Copy canon", desc: "A private copy of the world to try the days out on" },
@@ -154,7 +155,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
                     </Button>
                   ) : (
                     <Button className="ml-auto" disabled={status === "running"} onClick={() => resume(r)}>
-                      ▶ Resume
+                      <Icon of={Play} /> Resume
                     </Button>
                   )}
                 </li>
@@ -239,7 +240,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button variant="primary" onClick={start} disabled={!summary.trim() || status === "running"}>
-            {status === "running" ? <Spinner className="border-t-ink-950" /> : "▶"} Run Forecast
+            {status === "running" ? <Spinner className="border-t-ink-950" /> : <Icon of={Play} />} Run Forecast
           </Button>
           {health && (
             <span className="text-xs text-ink-400">
@@ -279,7 +280,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
                       st.state === "pending" && "bg-ink-800 text-ink-400 ring-ink-600",
                     )}
                   >
-                    {st.state === "done" ? "✓" : i + 1}
+                    {st.state === "done" ? <Icon of={Check} label="Done" /> : i + 1}
                   </span>
                   {i < STEPS.length - 1 && <span className="my-0.5 w-px flex-1 bg-ink-700" />}
                 </div>

@@ -15,6 +15,8 @@ import Play from "./views/Play";
 import Session from "./views/Session";
 import CalendarDialog from "./views/CalendarDialog";
 import { CALENDAR_EVENT } from "./views/cardParts";
+import { Dialog, Toaster, toast } from "./dialogs";
+import { CalendarDays, Check, ChevronDown, GameIcon, Icon, Plus, Sparkles, Users } from "./icons";
 
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
@@ -89,7 +91,7 @@ export default function App() {
       await api.copyCampaign(active.id);
       refreshAll();
     } catch (e) {
-      window.alert(`Couldn't copy the world: ${e instanceof Error ? e.message : e}`);
+      toast(`Couldn't copy the world: ${e instanceof Error ? e.message : e}`, { tone: "error" });
     } finally {
       setCopying(false);
     }
@@ -119,7 +121,7 @@ export default function App() {
       <header className="z-10 border-b border-ink-800 bg-ink-950/90 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:top-0">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-[max(0.75rem,env(safe-area-inset-left))] py-2 sm:gap-x-6 sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="text-xl" aria-hidden>🕯️</span>
+            <span className="text-xl text-ember-300" aria-hidden><GameIcon name="lantern-flame" /></span>
             <div className="min-w-0">
               <div className="hidden truncate font-display text-base leading-tight text-ink-100 sm:block sm:text-lg">Living World Engine</div>
               <div className="hidden text-[11px] uppercase tracking-[0.18em] text-ink-400 sm:block">DM Dashboard</div>
@@ -138,7 +140,7 @@ export default function App() {
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs lg:ml-0">
             {canWrite && (
               <button type="button" onClick={() => setCapturing(true)} title="Jot down a person, place or happening in a sentence (Ctrl+K)"
-                className="rounded-md bg-ember-500/15 px-2 py-1 text-ember-300 ring-1 ring-ember-500/40 hover:bg-ember-500/25">＋ New</button>
+                className="rounded-md bg-ember-500/15 px-2 py-1 text-ember-300 ring-1 ring-ember-500/40 hover:bg-ember-500/25"><Icon of={Plus} /> New</button>
             )}
             {campaigns.length > 0 && health && (
               <CampaignMenu campaigns={campaigns} health={health} me={me} active={active} copying={copying}
@@ -147,7 +149,7 @@ export default function App() {
             {health?.vtt_public_url && (
               <a href={`${health.vtt_public_url.replace(/\/$/, "")}/dm`} target="_blank" rel="noreferrer"
                 className="rounded-md px-2 py-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100" title="Your virtual tabletop" aria-label="Open your tabletop">
-                🎲<span className="hidden sm:inline"> Tabletop ↗</span>
+                <GameIcon name="dice-twenty-faces-twenty" /><span className="hidden sm:inline"> Tabletop ↗</span>
               </a>
             )}
             <JobTray
@@ -163,7 +165,7 @@ export default function App() {
             <span>You can look around <b>{campaignName(active, health, me)}</b>, but not change it. Make your own copy to
               run forecasts, ingest notes and mark what the party knows.</span>
             <Button variant="primary" className="py-1" disabled={copying} onClick={copyActive}>
-              {copying ? "Copying…" : "✦ Make my own copy"}
+              {copying ? "Copying…" : <><Icon of={Sparkles} /> Make my own copy</>}
             </Button>
           </div>
         </div>
@@ -203,6 +205,7 @@ export default function App() {
         {route.page === "assistant" && active && <Assistant world={active.id} writable={canWrite} onChanged={refresh} />}
         {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}
       </main>
+      <Toaster />
       {/* Phones: the pages along the bottom, in reach of a thumb, above the home bar */}
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-ink-700 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {NAV.map((n) => (
@@ -245,7 +248,7 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
         title="Your world: switch, start a new one, copy, share, canon's history"
         className="flex max-w-[16rem] items-center gap-1.5 rounded-md border border-ink-600 bg-ink-900 px-2.5 py-1 text-xs text-ink-100 hover:border-ink-500">
         <span className="truncate">{active ? campaignName(active, health, me) : "Choose a world"}</span>
-        <span aria-hidden className="text-ink-400">▾</span>
+        <Icon of={ChevronDown} className="text-ink-400" />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-ink-700 bg-ink-900 p-1.5 shadow-2xl shadow-black/60">
@@ -254,14 +257,14 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
             {campaigns.map((c) => (
               <button key={c.id} type="button" role="menuitemradio" aria-checked={c.id === health.campaign}
                 className={cx(item, "flex items-center gap-2")} onClick={pick(() => { if (c.id !== health.campaign) onSwitch(c.id); })}>
-                <span aria-hidden className={cx("w-3 text-ember-300", c.id === health.campaign ? "" : "invisible")}>✓</span>
+                <span aria-hidden className={cx("w-3 text-ember-300", c.id === health.campaign ? "" : "invisible")}><Icon of={Check} /></span>
                 <span className="truncate">{campaignName(c, health, me)}</span>
                 {c.demo && <span className="ml-auto text-[11px] text-ink-400">read-only</span>}
               </button>
             ))}
           </div>
           <div className="my-1 border-t border-ink-800" />
-          <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "new" }))}>✦ New world…</button>
+          <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "new" }))}><Icon of={Plus} /> New world…</button>
           {active && (
             <button type="button" role="menuitem" className={item} disabled={copying} onClick={pick(onCopy)}>
               {copying ? "Copying…" : `Make my own copy of ${campaignName(active, health, me)}`}
@@ -269,11 +272,11 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
           )}
           {me?.multi_user && active?.manageable && (
             <button type="button" role="menuitem" className={item} onClick={pick(onShare)}>
-              👥 Share with co-DMs{active.shared.length ? ` (${active.shared.length})` : ""}…
+              <Icon of={Users} /> Share with co-DMs{active.shared.length ? ` (${active.shared.length})` : ""}…
             </button>
           )}
           {active?.writable && (
-            <button type="button" role="menuitem" className={item} onClick={pick(onCalendar)}>📅 Calendar…</button>
+            <button type="button" role="menuitem" className={item} onClick={pick(onCalendar)}><Icon of={CalendarDays} /> Calendar…</button>
           )}
           <button type="button" role="menuitem" className={item} onClick={pick(() => navigate({ page: "history" }))}>
             Canon history and undo
@@ -312,13 +315,13 @@ function ShareDialog({ campaign, me, onClose }: { campaign: Campaign; me: Me | n
     }
   };
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-xl border border-ink-700 bg-ink-900 p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-display text-lg text-ink-100">Share “{campaign.label}”</h2>
-        <p className="mt-1 text-sm text-ink-300">
-          People you share with can open this world and change it, like a co-DM. Each of them still has their own tabletop.
-        </p>
-        <div className="mt-4 max-h-64 space-y-1 overflow-auto">
+    <Dialog open onClose={onClose} title={`Share “${campaign.label}”`}
+      description="People you share with can open this world and change it, like a co-DM. Each of them still has their own tabletop."
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" onClick={save}>Save</Button>
+      </>}>
+        <div className="max-h-64 space-y-1 overflow-auto">
           {people.length === 0 && <div className="text-sm text-ink-400">Nobody else has signed in yet: add them by username below.</div>}
           {people.map((u) => (
             <label key={u.name} className="flex items-center gap-2 rounded px-2 py-1 text-sm text-ink-100 hover:bg-ink-800">
@@ -330,11 +333,6 @@ function ShareDialog({ campaign, me, onClose }: { campaign: Campaign; me: Me | n
         <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other usernames (comma separated)"
           className="mt-3 w-full rounded-md border border-ink-600 bg-ink-950 px-2 py-1.5 text-sm text-ink-100 focus:border-ember-500 focus:outline-none" />
         {error && <div className="mt-2 text-sm text-rose-300">{error}</div>}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save}>Save</Button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

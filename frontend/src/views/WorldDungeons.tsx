@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { api, DungeonsAcross } from "../api";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite } from "./cardParts";
+import { GameIcon, Icon, RotateCcw } from "../icons";
 
 export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade: () => void }) {
   const [count, setCount] = useState("some");
@@ -35,7 +36,7 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2" onClick={onClose}>
       <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Dungeons across the world">
-        <div className="border-b border-ink-700 px-4 py-2 font-semibold text-ink-100">⛏ Dungeons across the world</div>
+        <div className="border-b border-ink-700 px-4 py-2 font-semibold text-ink-100"><GameIcon name="mining" className="text-ember-300" /> Dungeons across the world</div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           <p className="text-xs text-ink-400">Tombs, ruins, warrens, delvers' halls and more, spread over the provinces, each suited to
             its land, with who made it and how long ago. The nearest town knows the way in; legendary lairs are known to every realm.</p>
@@ -77,7 +78,7 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
         </div>
         <div className="flex gap-2 border-t border-ink-700 px-4 py-2">
           <Button variant="ghost" disabled={busy} onClick={onClose}>{done ? "Close" : "Cancel"}</Button>
-          <Button className="ml-auto" disabled={busy} onClick={() => void preview()}>{pv ? "↻ Preview again" : "Preview"}</Button>
+          <Button className="ml-auto" disabled={busy} onClick={() => void preview()}>{pv ? <><Icon of={RotateCcw} /> Preview again</> : "Preview"}</Button>
           <Button variant="primary" disabled={busy || !pv || !pv.dungeons.length} onClick={() => void place()}>Place them</Button>
         </div>
       </div>

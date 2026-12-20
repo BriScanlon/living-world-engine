@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, type DungeonLevel, type DungeonPlan, type DungeonSpec, type DungeonSuggest } from "../api";
 import { Button, ErrorBox, Field, Spinner, cx, inputCls } from "../ui";
 import { confirmWrite } from "./cardParts";
+import { ArrowLeft, ArrowRight, GameIcon, Icon, Play, RotateCcw } from "../icons";
 
 const STEPS = ["Kind", "Denizens", "Size", "Story", "Preview"];
 
@@ -104,7 +105,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Make a dungeon">
         <div className="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
-          <span className="font-semibold text-ink-100">⛏ A dungeon here</span>
+          <span className="font-semibold text-ink-100"><GameIcon name="dungeon-gate" className="text-ember-300" /> A dungeon here</span>
           <span className="text-xs text-ink-400">
             {sug ? [sug.biome?.name, sug.nearest ? `${sug.nearest.km} km ${sug.nearest.direction} of ${sug.nearest.name}` : null]
               .filter(Boolean).join(" · ") : "Looking at the spot…"}
@@ -233,7 +234,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
                   <span className="text-lg font-semibold text-ink-100">{plan.name}</span>
                   <span className="text-xs text-ink-400">{plan.rooms} rooms · {plan.xp.toLocaleString()} XP of denizens · for {plan.party_size} at level {plan.party_level}</span>
                   <Button variant="ghost" className="ml-auto" disabled={busy}
-                    onClick={() => void preview(`${sug?.seed ?? "d"}|${Math.random().toString(36).slice(2, 8)}`)}>↻ Another layout</Button>
+                    onClick={() => void preview(`${sug?.seed ?? "d"}|${Math.random().toString(36).slice(2, 8)}`)}><Icon of={RotateCcw} /> Another layout</Button>
                 </div>
                 {plan.history && <p className="text-xs italic text-ink-300">{plan.history}{plan.legendary ? " A legendary lair: its name is known far and wide." : ""}</p>}
                 {plan.levels.length > 1 && (
@@ -264,9 +265,9 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
           <ErrorBox error={err} />
         </div>
         <div className="flex items-center gap-2 border-t border-ink-700 px-4 py-2">
-          <Button variant="ghost" disabled={busy} onClick={() => (step ? setStep(step - 1) : onClose())}>{step ? "← Back" : "Cancel"}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => (step ? setStep(step - 1) : onClose())}>{step ? <><Icon of={ArrowLeft} /> Back</> : "Cancel"}</Button>
           <div className="ml-auto" />
-          {step < 4 && <Button disabled={!sug || busy} onClick={next}>Next →</Button>}
+          {step < 4 && <Button disabled={!sug || busy} onClick={next}>Next <Icon of={ArrowRight} /></Button>}
           {step === 4 && <Button variant="primary" disabled={!plan || busy} onClick={() => void save()}>Make it</Button>}
         </div>
       </div>
@@ -335,8 +336,8 @@ export function DungeonCard({ id, branch }: { id: string; branch: string }) {
       <LevelSketch level={level} />
       <div className="mt-2 flex flex-wrap gap-1">
         <Button onClick={() => void table(false)} title="Fog hides it until you reveal it; denizens are hidden tokens">
-          {drawn ? `▶ Level ${shown + 1} on the table` : "▶ Draw and put on the table"}</Button>
-        {drawn && <Button variant="ghost" onClick={() => void table(true)} title="Draw every level again, with whoever is in each room now">↻ Redraw</Button>}
+          <Icon of={Play} /> {drawn ? `Level ${shown + 1} on the table` : "Draw and put on the table"}</Button>
+        {drawn && <Button variant="ghost" onClick={() => void table(true)} title="Draw every level again, with whoever is in each room now"><Icon of={RotateCcw} /> Redraw</Button>}
         <Button variant="ghost" onClick={() => setOpen(!open)}>{open ? "Hide the key" : "The key"}</Button>
       </div>
       {note && <div className="mt-1 text-xs text-ink-300">{note}</div>}
