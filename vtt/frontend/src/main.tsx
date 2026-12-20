@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DmPage } from './dm/DmPage'
+import { EmbedPage } from './dm/EmbedPage'
 import { TablePage } from './table/TablePage'
 import './index.css'
 
@@ -30,7 +31,13 @@ function Home() {
 }
 
 const path = window.location.pathname.replace(/\/+$/, '')
-const Page = path.startsWith('/table') ? TablePage : path.startsWith('/dm') ? DmPage : Home
+const Page = path.startsWith('/table')
+  ? TablePage
+  : path.startsWith('/dm/embed')
+    ? EmbedPage
+    : path.startsWith('/dm')
+      ? DmPage
+      : Home
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

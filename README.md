@@ -455,8 +455,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   forecast is still running.
 * **Session** (`#/session`, #245) — the page to run a game night from: where the party is today (where the world says,
   or *Somewhere else…*), **Who's here** with one line only you see (their top goal, a secret they were part of in the
-  last 30 days, or what they most want), creatures and rumours there, **On the table**: the maps of the place and the
-  places holding it, one press puts one on the table, and **What just happened?**: every line goes into tonight's log
+  last 30 days, or what they most want), creatures and rumours there, **the table itself** in the middle (the
+  tabletop's `/dm/embed` page: what the players see, fog brush and shapes, tokens, pan and zoom, and **Blackout**,
+  which turns the players' screen black), **Maps of here**: the maps of the place and the places holding it, one
+  press puts one on the table, and **What just happened?**: every line goes into tonight's log
   on the tabletop (what the next forecast reads); tick *Also add it to canon now* to send it through the quick-note
   review too. Coming up sits beside it.
 * **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at

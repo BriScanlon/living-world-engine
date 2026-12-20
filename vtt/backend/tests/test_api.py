@@ -288,3 +288,23 @@ def test_uploads_keep_tags_and_overland_maps_fit_the_screen():
         assert client.get("/api/state").json()["view"]["mode"] == "contain"  # the whole region, not a crop
         plain = client.post("/api/upload", files={"file": ("x.png", _png_bytes(), "image/png")}).json()["asset"]
         assert plain["tags"] == [] and client.get(f"/api/maps/{plain['id']}/view").json()["mode"] == "cover"
+
+
+def test_blackout_reaches_the_table_and_is_kept():
+    with TestClient(app) as client:
+        assert client.get("/api/state").json()["display"]["blackout"] is False
+        with client.websocket_connect("/ws?role=dm") as dm, client.websocket_connect("/ws?role=table") as table:
+            assert dm.receive_json()["type"] == "state"
+            assert table.receive_json()["type"] == "state"
+            dm.send_json({"type": "display", "patch": {"blackout": True}})
+            for _ in range(20):
+                m = table.receive_json()
+                if m["type"] == "state_part" and m.get("key") == "display":
+                    break
+            assert m["value"]["blackout"] is True
+            dm.send_json({"type": "display", "patch": {"blackout": "yes"}})  # only a true/false is taken
+        assert client.get("/api/state").json()["display"]["blackout"] is True
+        with client.websocket_connect("/ws?role=dm") as dm:
+            dm.receive_json()
+            dm.send_json({"type": "display", "patch": {"blackout": False}})
+        assert client.get("/api/state").json()["display"]["blackout"] is False

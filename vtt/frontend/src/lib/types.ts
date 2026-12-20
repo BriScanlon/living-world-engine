@@ -60,6 +60,8 @@ export interface Asset {
 
 export interface DisplaySettings {
   playbackRate: number
+  /** the players' screen shows nothing but black (a scene change, a secret moment) */
+  blackout?: boolean
 }
 
 /** Per-map placement on the table (stored per map on the server). */

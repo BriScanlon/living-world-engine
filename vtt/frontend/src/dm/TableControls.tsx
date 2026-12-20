@@ -105,6 +105,11 @@ export function DisplayControls({ state, patch }: { state: TableState; patch: Sy
   return (
     <Panel title="Display">
       <div className="space-y-2">
+        <Toggle
+          label="Blackout (the players' screen goes black)"
+          checked={!!state.display.blackout}
+          onChange={(v) => patch('display', { blackout: v })}
+        />
         <Slider
           label="Loop playback speed"
           value={state.display.playbackRate}
