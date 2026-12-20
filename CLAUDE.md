@@ -584,7 +584,10 @@ name, day; progress kept below `segments`: a full clock is `end_goal(..., "achie
 forecast's `mutations` do; `end_goal` sets `status` and closes it. `motives(w, d)` gives the card `desires` (with ids)
 and `goals` (with `every`, `priority`, `description`). Frontend `views/Motives.tsx` (`MotivesEditor`, `Clock`), the
 card's `motives` tab (DM view, agents); History shows goals only in the party view. `views/cardParts.tsx` holds what
-cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, `Follow`.
+cards outside `Atlas.tsx` share: `confirmWrite`/`setConfirmWrite`, `RefPicker`, `Follow`, and `CardLink`
+(a name anywhere outside the atlas as a plain `#/world/place/<id>?forecast=&day=` link: the Briefing (`L`/`Who`, on its
+forecast, events as of their day), Coming up, Assistant proposals (`refs`: what a change touches, `chat._refs`) and
+the undo preview (`docs`)).
 
 ## Economy (`simulation/economy.py`, `atlas/shops.py`; design in `docs/economy.md`)
 

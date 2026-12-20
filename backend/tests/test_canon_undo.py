@@ -58,6 +58,7 @@ def test_undo_route_previews_then_restores(store, monkeypatch):
     c = TestClient(app)
     dry = c.post("/api/canon/undo", json={"commit": target, "dry_run": True}).json()
     assert dry["documents"] >= 1 and "Lord Aldric Vane" in dry["names"]
+    assert {"id": BARON, "name": "Lord Aldric Vane"} in dry["docs"]  # linkable to its card
     assert any("Harbour-master" in m or "Edited" in m for m in dry["undoes"])
     assert store.get(BARON)["role"] == "Harbour-master"  # a dry run changes nothing
     done = c.post("/api/canon/undo", json={"commit": target, "dry_run": False}).json()

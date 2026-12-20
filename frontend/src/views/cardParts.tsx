@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { NamedDoc } from "../api";
 import { inputCls } from "../ui";
+import { format } from "../route";
 
 /** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
  * the world from that past day on. Set by the (one) Atlas on every render (``setConfirmWrite``); a view without the
@@ -67,4 +68,20 @@ export function RefPicker({ value, choices, onChange, placeholder = "—", creat
 /** A name in a card that opens its own card. */
 export function Follow({ id, name, go }: { id: string; name: string; go: (id: string) => void }) {
   return <button type="button" className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
+}
+
+/** A name outside the atlas (briefing, coming up, assistant, history) that opens its card on the World page: a plain
+ * link, so Back returns and a middle-click opens a new tab. ``forecast``: the branch to open it on (canon when
+ * missing); ``day``: the card as of that day (the branch's latest when missing). No ``id``: just the name. */
+export function CardLink({ id, name, forecast, day, className }: {
+  id?: string | null; name: string; forecast?: string | null; day?: number | null; className?: string;
+}) {
+  if (!id) return <span className={className}>{name}</span>;
+  const href = format({ page: "world", place: id, forecast: forecast && forecast !== "main" ? forecast : undefined, day: day ?? undefined });
+  return (
+    <a href={href} title={`Open ${name} on the map`}
+      className={`underline decoration-dotted decoration-ink-500 underline-offset-2 hover:text-ember-300 hover:decoration-ember-400 ${className ?? ""}`}>
+      {name}
+    </a>
+  );
 }

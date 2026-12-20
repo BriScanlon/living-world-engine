@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, Countdown, Countdowns, NamedDoc, WROTE_EVENT } from "../api";
 import { Day, useDayText } from "../calendar";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, visibilityTone } from "../ui";
-import { RefPicker } from "./cardParts";
+import { CardLink, RefPicker } from "./cardParts";
 
 const WHO = ["Character", "Faction", "Company"];
 const SETTLE: [NonNullable<Countdown["status"]>, string][] = [["happened", "It happened"], ["failed", "It failed"], ["called_off", "Called off"]];
@@ -92,9 +92,9 @@ function CountdownRow({ c, writable, onEdit, onError }: { c: Countdown; writable
       </div>
       {c.description && <p className="mt-1 text-sm text-ink-300">{c.description}</p>}
       <div className="mt-1 text-xs text-ink-400">
-        {c.actors.length > 0 && <>Taking part: {c.actors.map((a) => a.name).join(", ")}. </>}
-        {c.location && <>At {c.location.name}. </>}
-        {c.known_by.length > 0 && <>Also known to {c.known_by.map((a) => a.name).join(", ")}.</>}
+        {c.actors.length > 0 && <>Taking part: {c.actors.map((a, i) => <span key={a.id}>{i > 0 && ", "}<CardLink id={a.id} name={a.name} /></span>)}. </>}
+        {c.location && <>At <CardLink id={c.location.id} name={c.location.name} />. </>}
+        {c.known_by.length > 0 && <>Also known to {c.known_by.map((a, i) => <span key={a.id}>{i > 0 && ", "}<CardLink id={a.id} name={a.name} /></span>)}.</>}
       </div>
       {writable && (settling ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">

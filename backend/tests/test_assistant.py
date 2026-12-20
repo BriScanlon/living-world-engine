@@ -90,6 +90,10 @@ def test_changes_wait_for_the_dm_and_build_on_each_other(store, monkeypatch):
     assert not err["ok"] and "location" in err["error"]
     assert [p["summary"] for p in c.proposals] == ["Added The Anvil in Greywater",
                                                    "Edited Captain Hollis Brand: feelings for Sela Marrow"]
+    # each proposal names what it touches, so the page can link them to their cards
+    assert {"id": smithy, "name": "The Anvil"} in c.proposals[0]["refs"]
+    assert {"Captain Hollis Brand", "Sela Marrow"} <= {r["name"] for r in c.proposals[1]["refs"]}
+    assert not any(r["id"].split("/")[0].endswith("Edge") for p in c.proposals for r in p["refs"])
     assert store.log("main", 1)[0]["commit"] == before  # nothing in canon yet
     assert smithy not in world(store).all
 
@@ -186,6 +190,7 @@ def test_the_routes(store, monkeypatch):
             break
         time.sleep(0.05)
     assert c["proposals"][0]["summary"] == "Edited Sela Marrow: description" and "args" not in c["proposals"][0]
+    assert c["proposals"][0]["refs"][0]["name"] == "Sela Marrow"
     with pytest.raises(HTTPException) as e:
         routes.assistant_save(c["id"], routes.AssistantSave(chosen=[]))
     assert e.value.status_code == 400
