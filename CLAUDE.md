@@ -93,7 +93,9 @@ backend/
 frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library, ＋ New quick capture), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Session (#245: graph/tonight.py; the table in its middle is an iframe of the VTT's `/dm/embed` =
             `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table; Ask = `assistant/ask.py`, regex shapes then name search then the rules, no LLM), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
-            NewWorld}.tsx, MapKey.tsx (the atlas key: colours copied from Atlas.tsx's layers, change them together)  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
+            NewWorld}.tsx, MapKey.tsx (the atlas key: colours copied from the atlas's layers, change them together)  (Atlas.tsx = the page: state, controls, side lists;
+            views/atlas/: useAtlasMap.ts (globe + layer effects), mapLayers.ts (layer helpers, constants, town plans' layers), PlaceCard.tsx
+            (the open card) + CardParts, Spot (right-click menu, add/move pins), FoundWizard, AtPlace, Ties, EditDoc, TownPlans, LocalMaps, Search)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
             frontend/src/{table/TablePage.tsx, dm/*.tsx panels, components/*Layer|Canvas, lib/sync.ts (WS state)}
