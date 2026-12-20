@@ -9,6 +9,7 @@ import { Button, cx } from "./ui";
 import History from "./views/History";
 import Machines from "./views/Machines";
 import Codex from "./views/Codex";
+import CardPage from "./views/CardPage";
 import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
@@ -59,6 +60,7 @@ export default function App() {
   }, []);
   const [copying, setCopying] = useState(false);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
+  const navPage = route.page === "card" ? "codex" : route.page;  // a card's own page sits with the codex
 
   useEffect(() => {
     const on = () => setRoute(parse(window.location.hash));
@@ -135,9 +137,9 @@ export default function App() {
           <nav aria-label="Main" className="order-last hidden w-full gap-1 md:flex lg:order-none lg:w-auto lg:flex-1">
             {NAV.map((n) => (
               <button key={n.page} type="button" onClick={() => navigate(n.to)} title={n.title}
-                aria-current={route.page === n.page ? "page" : undefined}
+                aria-current={navPage === n.page ? "page" : undefined}
                 className={cx("rounded-lg px-3 py-1.5 text-sm transition",
-                  route.page === n.page ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100")}>
+                  navPage === n.page ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100")}>
                 {n.label}
               </button>
             ))}
@@ -214,7 +216,8 @@ export default function App() {
             {route.tab === "ingest" ? <Ingest branches={branches} health={health} onChanged={refresh} /> : <Homebrew />}
           </div>
         )}
-        {route.page === "codex" && <Codex tab={route.tab} branches={branches} />}
+        {route.page === "codex" && <Codex tab={route.tab} branches={branches} writable={canWrite} />}
+        {route.page === "card" && <CardPage route={route} writable={canWrite} />}
         {route.page === "history" && <History onChanged={refresh} />}
         {route.page === "machines" && <Machines me={me} />}
         {route.page === "assistant" && active && <Assistant world={active.id} writable={canWrite} onChanged={refresh} />}
@@ -225,9 +228,9 @@ export default function App() {
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-ink-700 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {NAV.map((n) => (
           <button key={n.page} type="button" onClick={() => navigate(n.to)}
-            aria-current={route.page === n.page ? "page" : undefined}
+            aria-current={navPage === n.page ? "page" : undefined}
             className={cx("flex min-h-[3.75rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px]",
-              route.page === n.page ? "text-ember-300" : "text-ink-400")}>
+              navPage === n.page ? "text-ember-300" : "text-ink-400")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d={ICONS[n.page]} />
             </svg>

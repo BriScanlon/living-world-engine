@@ -581,9 +581,15 @@ view and close enough); `travelNext` makes cards opened by a route change or `fo
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
 targets, holdings, own faction/place/seat), from the edges at once. The page flags *unknown* (no knowers) and *idle*
-(no motives or goals), opens rows on the atlas, and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
+(no motives or goals), opens rows in a side panel (`CardView mode="panel"`, from `lg`; narrower: the card page), and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
 `askNewFaction`, or `NewInside` (a place with a `parent`). It `setConfirmWrite(() => true)`: it always writes on the
 latest day.
+
+Card page (#250, `views/CardPage.tsx`, route `#/card/<id>?day=&forecast=&view=party`): `CardView` loads `api.place` and
+draws the atlas's `PlaceCard` with `layout="page"` (no phone sheet); PlaceCard needs no map (`mapRef`/`setMoving`
+optional: no Move without them; `onShowOnMap` -> `#/world/place/<id>`). Kind constants live in `atlas/kinds.ts`
+(re-exported by `mapLayers.ts`) so the card's chunk has no MapLibre. `CardLink` opens the card page (`map` for the
+World page). End… shows its notice as a toast with Undo; the page asks before writes to a past day like the atlas.
 
 Endings (`graph/ending.py`): `end_doc(id, how)` with `ENDINGS` per type (the card gets `endings` from `_about`; none
 for the party): `builders.end` on the doc (a Location: and every place inside it), its RelationshipEdges both ways,
