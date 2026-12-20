@@ -1,3 +1,4 @@
+import { LOOKS, LookId, currentLook, setLook } from "./looks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, friendly, Health, Me, TrayJob, WROTE_EVENT } from "./api";
 import { Button, cx, modelsText, Spinner } from "./ui";
@@ -219,6 +220,7 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
               🖥 Helper machines…
             </button>
           )}
+          <LookPicker />
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             {rows.map(([k, v]) => (
               <div key={k} className="contents">
@@ -230,5 +232,26 @@ export function StatusMenu({ health, me }: { health: Health | null; me: Me | nul
         </div>
       )}
     </div>
+  );
+}
+
+/** The Look setting: the app's colours and fonts, kept in this browser. */
+function LookPicker() {
+  const [look, pick] = useState<LookId>(currentLook);
+  return (
+    <fieldset className="mb-3 rounded-md p-2 ring-1 ring-ink-700">
+      <legend className="px-1 text-ink-400">Look</legend>
+      <div className="grid grid-cols-1 gap-1">
+        {LOOKS.map((l) => (
+          <label key={l.id} className={cx("flex cursor-pointer items-baseline gap-2 rounded px-1.5 py-1 hover:bg-ink-800",
+            look === l.id && "bg-ink-800")}>
+            <input type="radio" name="lwe-look" value={l.id} checked={look === l.id} className="accent-ember-500"
+              onChange={() => { pick(l.id); setLook(l.id); }} />
+            <span className="text-ink-100">{l.name}</span>
+            <span className="text-ink-400">{l.hint}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
