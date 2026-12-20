@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { AppConfig } from '../lib/types'
 import { Button, Panel, Toggle } from './ui'
+import { Icon, Sparkles } from '../icons'
 
 const IDEAS = [
   'flooded goblin cavern with a rickety wooden bridge',
@@ -45,7 +46,7 @@ export function Generator({ config, toast }: { config: AppConfig | null; toast: 
           rows={3}
           maxLength={600}
           placeholder="Describe the area… e.g. flooded goblin cavern with a rickety wooden bridge"
-          className="w-full resize-y rounded-lg bg-slate-800 px-3 py-2 text-sm ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-amber-400"
+          className="w-full resize-y rounded-lg bg-ink-800 px-3 py-2 text-sm ring-1 ring-ink-700 outline-none placeholder:text-ink-400 focus:ring-ember-400"
         />
         <div className="flex flex-wrap gap-1.5">
           {IDEAS.map((i) => (
@@ -53,7 +54,7 @@ export function Generator({ config, toast }: { config: AppConfig | null; toast: 
               key={i}
               type="button"
               onClick={() => setDescription(i)}
-              className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-slate-400 ring-1 ring-white/10 hover:bg-white/10 hover:text-slate-200"
+              className="rounded-full bg-ink-800/60 px-2.5 py-1 text-xs text-ink-400 ring-1 ring-ink-700 hover:bg-ink-700/70 hover:text-ink-200"
             >
               {i}
             </button>
@@ -62,7 +63,7 @@ export function Generator({ config, toast }: { config: AppConfig | null; toast: 
         <select
           value={style || config?.styles[0] || ''}
           onChange={(e) => setStyle(e.target.value)}
-          className="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm ring-1 ring-white/10 outline-none focus:ring-amber-400"
+          className="w-full rounded-lg bg-ink-800 px-3 py-2 text-sm ring-1 ring-ink-700 outline-none focus:ring-ember-400"
         >
           {(config?.styles ?? []).map((s) => (
             <option key={s} value={s}>
@@ -75,11 +76,11 @@ export function Generator({ config, toast }: { config: AppConfig | null; toast: 
           <Toggle label="Push when done" checked={push} onChange={setPush} />
         </div>
         <Button variant="primary" className="w-full py-2" disabled={busy || description.trim().length < 3} onClick={submit}>
-          {busy ? 'Queuing…' : '✦ Generate battle map'}
+          {busy ? 'Queuing…' : <><Icon of={Sparkles} /> Paint a battle map</>}
         </Button>
-        <p className="text-xs text-slate-500">
-          LLM expands this into a strictly top-down 140×80 ft prompt → Flux paints the 4K base → Wan 2.1 FLF2V animates
-          a seamless locked-camera loop.
+        <p className="text-xs text-ink-400">
+          The AI turns this into a strictly top-down 140×80 ft scene, paints it at 4K, then animates a seamless
+          locked-camera loop. Check what it makes before the players see it.
         </p>
       </div>
     </Panel>

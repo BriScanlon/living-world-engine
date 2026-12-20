@@ -907,7 +907,17 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   first render in `main.tsx`; picker `LookPicker` in `JobTray.tsx`'s status menu) overrides the `@theme` variables:
   the ink scale (950 = page ... 100 = text; light looks run it the other way), ember, fonts, and in light looks the
   status colours (emerald/rose/amber/sky/violet -300 are dark there). So draw with `ink-*`/`ember-*`/those shades, never
-  raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits).
+  raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits). The tokens live in
+  `theme.css` (imported by index.css). **The tabletop shares them** (#252): `vtt/frontend/src/{theme.css,looks.css,
+  looks.ts}` are copies made by `python scripts/sync_looks.py` (`tests/test_shared_look.py` checks); its `main.tsx`
+  applies `?look=` (the engine's `looks.withLook(url)`, used by Session.tsx), `dm/ui.tsx` is the engine's kit
+  (`LookPicker` in the DM header), `dialogs.tsx` has `ask`/`askText` (no `window.confirm`/`prompt`), `icons.tsx`
+  Lucide, `brand.tsx` the lantern + "Living World Engine". The table's map overlays (`bg-black/*`) stay dark.
+- **Wizards** (`frontend/src/wizard.tsx`, #252): `Steps` (jump to any step up to `reached`, ticks by `done`), `Knob`
+  (named sizes; null = custom), `SummaryRow` (a line that goes back to its step). DungeonWizard re-plans on every change
+  (debounced `dungeonPlan`, stale answers dropped) beside each step, `SIZES` knob; FoundWizard's places have stable
+  `key`s (people/creatures point at them, `reindex` at save) and the `FILL` knob adds/removes `auto` places only;
+  NewWorld keeps `touched` fields across a focus change. Wizards `ask` before closing once something was chosen.
 - **Icons and dialogs** (#238, #244): icons are `src/icons.tsx`: `<Icon of={Plus} />` (Lucide, for actions) and
   `<GameIcon name="castle" />` (game-icons.net, CC BY 3.0, for world things; only the names in
   `frontend/scripts/build_game_icons.mjs` ship, in the generated `src/gameIcons.ts`: add one there and rerun it). No emoji

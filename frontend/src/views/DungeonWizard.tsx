@@ -1,22 +1,35 @@
 /** The dungeon wizard (Atlas right-click, "⛏ Dungeon here…"): what kind, who lives there, how big, its story, then a
  * preview of every level (rooms, ways, the DM's key) before one save. The backend plans it (dungeon/service.py): the
- * preview is exactly what is saved, the seed decides the layout and "Another layout" picks a new one. */
-import { useEffect, useState } from "react";
+ * preview is exactly what is saved, the seed decides the layout and "Another layout" picks a new one.
+ * (#252) Any step reached can be gone back to without losing what was chosen; the plan is redrawn as you choose (a
+ * sketch and summary beside every step, each line a way back to its step), and a size knob sets levels and rooms. */
+import { useEffect, useRef, useState } from "react";
 
 import { api, type DungeonLevel, type DungeonPlan, type DungeonSpec, type DungeonSuggest } from "../api";
 import { Button, ErrorBox, Field, Spinner, cx, inputCls } from "../ui";
 import { confirmWrite } from "./cardParts";
-import { Modal } from "../dialogs";
+import { ask, Modal } from "../dialogs";
 import { ArrowLeft, ArrowRight, GameIcon, Icon, Play, RotateCcw } from "../icons";
+import { Knob, Steps, SummaryRow } from "../wizard";
 
 const STEPS = ["Kind", "Denizens", "Size", "Story", "Preview"];
+/** The size knob: levels x rooms a level. */
+const SIZES = [
+  { id: "small", label: "Small", levels: 1, rooms: 5, hint: "One level of 5 rooms: a night's delve" },
+  { id: "medium", label: "Medium", levels: 2, rooms: 7, hint: "Two levels of 7 rooms" },
+  { id: "large", label: "Large", levels: 3, rooms: 10, hint: "Three levels of 10 rooms: a few sessions" },
+  { id: "huge", label: "Huge", levels: 4, rooms: 14, hint: "Four levels of 14 rooms: a campaign's dungeon" },
+] as const;
 
 export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   at: { lon: number; lat: number }; branch: string; day: number | null;
   onClose: () => void; onMade: (id: string, job: string | null | undefined) => void;
 }) {
   const [sug, setSug] = useState<DungeonSuggest | null>(null);
-  const [step, setStep] = useState(0);
+  const [step, setStepRaw] = useState(0);
+  const [reached, setReached] = useState(0);
+  const setStep = (i: number) => { setStepRaw(i); setReached((r) => Math.max(r, i)); };
+  const [touched, setTouched] = useState(false);   // anything chosen: ask before closing
   const [kind, setKind] = useState("");
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false);   // the DM typed a name: keep it when the kind changes
@@ -53,6 +66,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   const k = sug?.kinds.find((x) => x.id === kind);
   const offered = (h: string) => !h || !!sug?.kinds.some((x) => x.hooks.includes(h) || x.styles.some((f) => f.hooks.includes(h)));
   const chooseKind = (id: string) => {
+    if (id === kind) return;   // the same kind again: keep its denizens and master
     const nk = sug?.kinds.find((x) => x.id === id);
     setKind(id); setDenizens([]); setBoss("");
     if (!nk) return;
@@ -76,15 +90,33 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
     story: story.trim() || null, seed, town: sug?.town ?? null, locals_know: localsKnow, party, to_vtt: toVtt,
     style, maker, age, biome: sug?.biome?.index ?? null,
   });
-  const preview = async (s?: string) => {
-    setBusy(true); setErr(null);
-    try {
-      const p = await api.dungeonPlan({ ...spec(), seed: s ?? seed, branch });
-      setPlan(p); setShown((n) => Math.min(n, p.levels.length - 1));
-      if (s) setSeed(s);
-    } catch (e) { setErr(String((e as Error)?.message ?? e)); } finally { setBusy(false); }
+  // the plan, redrawn as the choices change (a quarter-second after the last one); stale answers are dropped
+  const asked = useRef(0);
+  const [planning, setPlanning] = useState(false);
+  const key = sug ? JSON.stringify(spec()) : "";
+  useEffect(() => {
+    if (!key) return;
+    const n = ++asked.current;
+    const t = setTimeout(() => {
+      setPlanning(true);
+      api.dungeonPlan({ ...(JSON.parse(key) as DungeonSpec), branch })
+        .then((p) => {
+          if (n !== asked.current) return;
+          setPlan(p); setShown((s) => Math.min(s, p.levels.length - 1)); setErr(null);
+        })
+        .catch((e) => n === asked.current && setErr(String((e as Error)?.message ?? e)))
+        .finally(() => n === asked.current && setPlanning(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [key, branch]);
+  const another = () => { setSeed(`${sug?.seed ?? "d"}|${Math.random().toString(36).slice(2, 8)}`); setTouched(true); };
+  const next = () => setStep(step + 1);
+  const close = async () => {
+    if (touched && !(await ask({ title: "Leave the dungeon wizard?", body: "What you chose here is lost.", yes: "Leave", no: "Keep going" }))) return;
+    onClose();
   };
-  const next = () => { if (step === 3) void preview(); setStep(step + 1); };
+  const size = SIZES.find((s) => s.levels === levels && s.rooms === rooms)?.id ?? null;
+  const done = (i: number) => (i === 1 ? !!(denizens.length || boss || lairOf) : i === 3 ? !!story.trim() : i < reached);
   const save = async () => {
     if (!(await confirmWrite("Making the dungeon"))) return;
     setBusy(true); setErr(null);
@@ -97,24 +129,21 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   const chip = (on: boolean) => cx("rounded-full border px-2 py-0.5 text-xs",
     on ? "border-ember-400 bg-ember-500/20 text-ember-100" : "border-ink-600 text-ink-300 hover:border-ink-400");
   return (
-    <Modal open onClose={onClose} label="Make a dungeon" className="max-w-3xl">
-        <div className="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
-          <span className="font-semibold text-ink-100"><GameIcon name="dungeon-gate" className="text-ember-300" /> A dungeon here</span>
+    <Modal open onClose={() => void close()} label="Make a dungeon" className="max-w-4xl">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-ink-700 px-4 py-2">
+          <span className="font-display text-lg text-ink-100"><GameIcon name="dungeon-gate" className="text-ember-300" /> A dungeon here</span>
           <span className="text-xs text-ink-400">
             {sug ? [sug.biome?.name, sug.nearest ? `${sug.nearest.km} km ${sug.nearest.direction} of ${sug.nearest.name}` : null]
               .filter(Boolean).join(" · ") : "Looking at the spot…"}
           </span>
-          <div className="ml-auto flex gap-1">
-            {STEPS.map((s, i) => (
-              <button key={s} type="button" disabled={!sug || (i === 4 && !plan)} onClick={() => { if (i === 4) void preview(); setStep(i); }}
-                className={cx("rounded px-1.5 py-0.5 text-xs", i === step ? "bg-ember-500/30 text-ember-100" : "text-ink-400 hover:text-ink-200")}>
-                {i + 1}. {s}
-              </button>
-            ))}
-          </div>
+          <Steps steps={STEPS} at={step} reached={sug ? reached : -1} onGo={setStep} done={done} className="w-full sm:ml-auto sm:w-auto" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" onChangeCapture={() => setTouched(true)} onClickCapture={(e) => {
+          if ((e.target as Element).closest?.("button")) setTouched(true);
+        }}>
           {!sug && !err && <Spinner />}
+          <div className={cx(step < 4 && sug && "grid gap-4 md:grid-cols-[minmax(0,1fr)_15rem]")}>
+          <div className="min-w-0">
           {sug && step === 0 && (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -186,6 +215,10 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
           )}
           {sug && step === 2 && (
             <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Knob label="Size" options={SIZES} value={size}
+                  onChange={(id) => { const s = SIZES.find((x) => x.id === id)!; setLevels(s.levels); setRooms(s.rooms); }} />
+              </div>
               <Field label={`Levels: ${levels}`} hint="Each level is its own battle map, linked by stairs.">
                 <input type="range" min={1} max={4} value={levels} onChange={(e) => setLevels(+e.target.value)} className="w-full" />
               </Field>
@@ -222,13 +255,13 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
           )}
           {step === 4 && (
             <div className="space-y-3">
-              {!plan && busy && <Spinner />}
+              {!plan && planning && <Spinner />}
               {plan && <>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="text-lg font-semibold text-ink-100">{plan.name}</span>
                   <span className="text-xs text-ink-400">{plan.rooms} rooms · {plan.xp.toLocaleString()} XP of denizens · for {plan.party_size} at level {plan.party_level}</span>
-                  <Button variant="ghost" className="ml-auto" disabled={busy}
-                    onClick={() => void preview(`${sug?.seed ?? "d"}|${Math.random().toString(36).slice(2, 8)}`)}><Icon of={RotateCcw} /> Another layout</Button>
+                  {planning && <Spinner />}
+                  <Button variant="ghost" className="ml-auto" disabled={busy || planning} onClick={another}><Icon of={RotateCcw} /> Another layout</Button>
                 </div>
                 {plan.history && <p className="text-xs italic text-ink-300">{plan.history}{plan.legendary ? " A legendary lair: its name is known far and wide." : ""}</p>}
                 {plan.levels.length > 1 && (
@@ -256,13 +289,42 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
               </>}
             </div>
           )}
+          </div>
+          {sug && step < 4 && (
+            <aside aria-label="So far" className="space-y-2 rounded-lg border border-ink-700 bg-ink-950/40 p-2.5 md:self-start">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-ink-400">So far</span>
+                {planning && <Spinner className="h-3 w-3" />}
+                <button type="button" className="ml-auto text-xs text-ember-300 hover:text-ember-200 disabled:opacity-40"
+                  disabled={planning} onClick={another} title="The same choices, laid out another way"><Icon of={RotateCcw} /> Another layout</button>
+              </div>
+              {plan && <button type="button" className="block w-full" onClick={() => setStep(4)} title="See every level and its key">
+                <LevelSketch level={plan.levels[0]} /></button>}
+              <dl className="space-y-1">
+                <SummaryRow k="Name" onEdit={() => setStep(0)}>{name.trim() || plan?.name || "—"}</SummaryRow>
+                <SummaryRow k="Kind" onEdit={() => setStep(0)}>
+                  {[k?.label, k && k.styles.length > 1 ? flavour?.label : null].filter(Boolean).join(", ")}</SummaryRow>
+                <SummaryRow k="Made by" onEdit={() => setStep(0)}>
+                  {[sug.makers.find((m) => m.id === maker)?.label, sug.ages.find((a) => a.id === age)?.label].filter(Boolean).join(", ")}</SummaryRow>
+                <SummaryRow k="Master" onEdit={() => setStep(1)}>
+                  {lairOf ? sug.creatures.find((c) => c.id === lairOf)?.name : boss || "Any"}</SummaryRow>
+                <SummaryRow k="Others" onEdit={() => setStep(1)}>{denizens.join(", ") || "The usual sort"}</SummaryRow>
+                <SummaryRow k="Size" onEdit={() => setStep(2)}>
+                  {levels} level{levels > 1 ? "s" : ""} × {rooms} rooms · for {partySize} at level {partyLevel}</SummaryRow>
+                {plan && <SummaryRow k="Denizens">{plan.xp.toLocaleString()} XP</SummaryRow>}
+                <SummaryRow k="Hook" onEdit={() => setStep(3)}>
+                  <span className="line-clamp-2">{story.trim() || "None yet"}</span></SummaryRow>
+              </dl>
+            </aside>
+          )}
+          </div>
           <ErrorBox error={err} />
         </div>
         <div className="flex items-center gap-2 border-t border-ink-700 px-4 py-2">
-          <Button variant="ghost" disabled={busy} onClick={() => (step ? setStep(step - 1) : onClose())}>{step ? <><Icon of={ArrowLeft} /> Back</> : "Cancel"}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => (step ? setStep(step - 1) : void close())}>{step ? <><Icon of={ArrowLeft} /> Back</> : "Cancel"}</Button>
           <div className="ml-auto" />
           {step < 4 && <Button disabled={!sug || busy} onClick={next}>Next <Icon of={ArrowRight} /></Button>}
-          {step === 4 && <Button variant="primary" disabled={!plan || busy} onClick={() => void save()}>Make it</Button>}
+          {step === 4 && <Button variant="primary" disabled={!plan || busy || planning} onClick={() => void save()}>Make it</Button>}
         </div>
     </Modal>
   );

@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
+/* The engine's look (#252): theme.css, looks.css and looks.ts are copies of frontend/src's
+   (scripts/sync_looks.py), so the tabletop's DM screens draw with the same ink/ember tokens and looks. */
+@import "./theme.css";
 
 html,
 body,
@@ -12,9 +12,25 @@ body,
 
 body {
   margin: 0;
-  background: #0b0d12;
-  color: #e5e7eb;
+  background: var(--color-ink-950);
+  color: var(--color-ink-100);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-ember-400) 40%, transparent);
+}
+
+/* A visible ring for keyboard focus only, as in the engine */
+:focus-visible {
+  outline: 2px solid var(--color-ember-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (pointer: coarse) {
+  .tap, [role="tab"], select { min-height: 40px; }
 }
 
 /* Table kiosk: no scrollbars, no selection, no overscroll bounce */
@@ -48,6 +64,6 @@ body {
 }
 
 /* range inputs in the DM panel */
-input[type="range"] {
-  accent-color: #f59e0b;
+input[type="range"], input[type="checkbox"] {
+  accent-color: var(--color-ember-500);
 }

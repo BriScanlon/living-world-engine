@@ -489,6 +489,16 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   was), **Lantern** (dark and warm), **Parchment** (ink on paper), **Slate** (dark and plain, gold accent) and
   **Daylight** (light, for reading and prep). The map keeps its own Data / Parchment / Ink switch. Fonts are bundled
   open-licence faces (Cinzel, IM Fell English SC, Inter; SIL OFL) from `@fontsource`, so nothing loads from outside.
+  The tabletop (`vtt/`) is drawn with the same tokens, looks, buttons, dialogs and icons, as **Living World Engine ·
+  Tabletop**: its DM screen has its own *Look* picker, and screens the engine opens (the Session screen's table, the
+  tabletop link) carry the engine's look (`?look=`). `frontend/src/theme.css`, `looks.css` and `looks.ts` are copied
+  into `vtt/frontend/src` by `python scripts/sync_looks.py` (a test fails while the copies differ).
+* **Wizards that don't trap you** (#252) — the new-world, dungeon and *More details…* (found a place) wizards keep
+  every entry when you go back, let you jump to any step you've reached from their step bar (ticked once filled in),
+  and show what you're making beside every step: each summary line goes back to its step. The dungeon wizard redraws
+  its plan as you choose (a sketch of the first level and its XP) and has a **Size** knob (small 1 x 5 rooms ... huge
+  4 x 14); founding a place has a **How much inside** knob (bare, a few, usual, busy: the usual places for its kind).
+  Changing the new world's campaign focus keeps what you set yourself. Closing a wizard you've filled in asks first.
 * **Canon history and undo** — every save to canon, newest first (the engine's own schema saves hidden unless asked
   for). **Undo to here…** first lists what would change back and which saves it takes back, then puts canon back as
   it was after that save with ONE new commit (`GraphStore.restore`: TerminusDB's patch from the head to that commit,
@@ -1034,8 +1044,9 @@ round it (a whole area of maps would be a grid of lines).
 
 ### 11. Virtual tabletop (`vtt/`)
 
-The tabletop half of the project: a FastAPI + SQLite service with a DM screen and a player table synced over
-WebSockets, AI or imported battle maps, fog and tokens. See [vtt/README.md](vtt/README.md). It runs as the `vtt`
+The tabletop half of the project ("Living World Engine · Tabletop", in the engine's look: see *Look* above): a
+FastAPI + SQLite service with a DM screen and a player table synced over WebSockets, AI or imported battle maps, fog
+and tokens. See [vtt/README.md](vtt/README.md). It runs as the `vtt`
 service in compose (port `VTT_PORT`, default 8080; its settings are the `VTT_*` variables in `.env.example`).
 
 **Map Studio** (epic #76, in progress): hand-painted battle maps as editable documents (terrain and water painted

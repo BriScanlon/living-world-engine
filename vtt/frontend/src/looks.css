@@ -1,0 +1,116 @@
+/* The app's looks (the Look setting in the status menu, `looks.ts`). Each swaps the colour and font variables the
+   whole app is drawn with: the ink scale (950 = page, 900 = panels ... 100 = text), the ember accent and, for the
+   light looks, the status colours, which are dark enough to read on paper. "classic" is index.css's @theme as is. */
+
+@import "@fontsource/cinzel/500.css";
+@import "@fontsource/cinzel/700.css";
+@import "@fontsource/im-fell-english-sc/400.css";
+@import "@fontsource-variable/inter/index.css";
+
+:root[data-look="lantern"] {
+  --font-display: "Cinzel", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #101217;
+  --color-ink-900: #14161c;
+  --color-ink-850: #191c23;
+  --color-ink-800: #1d2029;
+  --color-ink-700: #2a2f3b;
+  --color-ink-600: #363c4a;
+  --color-ink-400: #a9a193;
+  --color-ink-300: #bdb5a6;
+  --color-ink-200: #d6cfc0;
+  --color-ink-100: #e9e2d3;
+  --color-ember-300: #f0c07a;
+  --color-ember-400: #e0a04a;
+  --color-ember-500: #d08a2e;
+  --color-ember-600: #a86a1c;
+}
+
+:root[data-look="slate"] {
+  --font-display: "Cinzel", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #0e0f13;
+  --color-ink-900: #121318;
+  --color-ink-850: #16181d;
+  --color-ink-800: #1a1c22;
+  --color-ink-700: #2a2e37;
+  --color-ink-600: #30343e;
+  --color-ink-400: #a3a9b3;
+  --color-ink-300: #bcc1c9;
+  --color-ink-200: #d6d9de;
+  --color-ink-100: #ededed;
+  --color-ember-300: #f5c766;
+  --color-ember-400: #f0b43c;
+  --color-ember-500: #e0a020;
+  --color-ember-600: #b07d12;
+}
+
+/* Light looks: the ink scale runs the other way (950 is the page, 100 the darkest ink). */
+:root[data-look="parchment"],
+:root[data-look="daylight"] {
+  color-scheme: light;
+  --color-emerald-200: #1e5446;
+  --color-emerald-300: #24624f;
+  --color-emerald-400: #2b7a5f;
+  --color-emerald-500: #2f7a5e;
+  --color-rose-200: #7a1f1f;
+  --color-rose-300: #962a2a;
+  --color-rose-400: #a83333;
+  --color-rose-500: #b03a3a;
+  --color-rose-600: #8c2626;
+  --color-red-300: #962a2a;
+  --color-amber-100: #5e3c06;
+  --color-amber-200: #6a4507;
+  --color-amber-300: #7a5008;
+  --color-amber-400: #8f600c;
+  --color-amber-500: #a8730f;
+  --color-amber-900: #f3e2bd;
+  --color-sky-300: #245a7a;
+  --color-sky-500: #2f6f96;
+  --color-violet-300: #5b3a8c;
+  --color-violet-500: #6a46a3;
+}
+
+:root[data-look="parchment"] {
+  --font-display: "IM Fell English SC", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #e9ddc3;
+  --color-ink-900: #f3ead7;
+  --color-ink-850: #f6eedc;
+  --color-ink-800: #e6d8bb;
+  --color-ink-700: #cdbb98;
+  --color-ink-600: #b9a57f;
+  --color-ink-400: #5f4f3e;
+  --color-ink-300: #4a3c2e;
+  --color-ink-200: #3a2e22;
+  --color-ink-100: #2b2118;
+  --color-ember-100: #4f160b;
+  --color-ember-200: #6e2012;
+  --color-ember-300: #8e2a19;
+  --color-ember-400: #a8321f;
+  --color-ember-500: #a8321f;
+  --color-ember-600: #7e2516;
+  --color-ember-900: #f0d9c8;
+}
+
+:root[data-look="daylight"] {
+  --font-display: "Cinzel", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #f7f5f0;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #fbfaf7;
+  --color-ink-800: #efebe2;
+  --color-ink-700: #e0dbd0;
+  --color-ink-600: #c9c2b4;
+  --color-ink-400: #5e6670;
+  --color-ink-300: #474e57;
+  --color-ink-200: #30363d;
+  --color-ink-100: #1f2328;
+  --color-ember-100: #4a3004;
+  --color-ember-200: #5e3d05;
+  --color-ember-300: #7a5006;
+  --color-ember-400: #9a6408;
+  --color-ember-500: #9a6408;
+  --color-ember-600: #7a4e06;
+  --color-ember-900: #f3e6c8;
+}

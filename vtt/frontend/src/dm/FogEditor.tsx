@@ -9,6 +9,8 @@ import type { useTableSync } from '../lib/sync'
 import { useDevicePixelRatio, useElementSize } from '../lib/useElementSize'
 import type { FogMode, FogOp, MapView, TableState, Token } from '../lib/types'
 import { Button, Panel, Segmented, Slider, Toggle } from './ui'
+import { ask } from '../dialogs'
+import { Brush, CircleDot, Hand, Icon, Ruler, Spline, Undo2 } from '../icons'
 
 interface Props {
   state: TableState
@@ -487,7 +489,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
     <Panel
       title="Table Preview"
       actions={
-        <span className="text-xs text-slate-400">
+        <span className="text-xs text-ink-400">
           {state.map ? state.map.title : 'No map on table'} · {tv.w}×{tv.h} @{tv.dpr}x
         </span>
       }
@@ -505,11 +507,11 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
               }
             }}
             options={[
-              { value: 'brush', label: '◯ Brush' },
-              { value: 'poly', label: '⬠ Polygon' },
-              { value: 'measure', label: '📏 Measure' },
-              { value: 'pan', label: '✥ Pan' },
-              { value: 'tokens', label: `◉ Tokens${tokens.length ? ` (${tokens.length})` : ''}` },
+              { value: 'brush', label: <><Icon of={Brush} /> Brush</> },
+              { value: 'poly', label: <><Icon of={Spline} /> Polygon</> },
+              { value: 'measure', label: <><Icon of={Ruler} /> Measure</> },
+              { value: 'pan', label: <><Icon of={Hand} /> Pan</> },
+              { value: 'tokens', label: <><Icon of={CircleDot} /> Tokens{tokens.length ? ` (${tokens.length})` : ''}</> },
             ]}
           />
         </div>
@@ -532,7 +534,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
         )}
         <div className="ml-auto flex flex-wrap gap-2">
           <Button onClick={undo} title="Undo last fog stroke (Ctrl+Z)">
-            ↶ Undo
+            <Icon of={Undo2} /> Undo
           </Button>
           <Button onClick={() => send({ type: 'fog_reset', base: 'revealed' })}>Reveal All</Button>
           <Button onClick={() => send({ type: 'fog_reset', base: 'hidden' })}>Hide All</Button>
@@ -550,7 +552,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
             onChange={(e) => setMeasured({ ...measured, feet: e.target.value })}
             onKeyDown={(e) => e.key === 'Enter' && applyMeasure()}
             inputMode="decimal"
-            className="w-20 rounded bg-slate-900 px-2 py-1 font-mono ring-1 ring-cyan-500/40 outline-none focus:ring-cyan-300"
+            className="w-20 rounded bg-ink-900 px-2 py-1 font-mono ring-1 ring-cyan-500/40 outline-none focus:ring-cyan-300"
           />
           <span className="text-cyan-200">ft</span>
           <span className="font-mono text-xs text-cyan-300/70">
@@ -608,7 +610,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
             <ZoomButton label="+" title="Zoom map in (Shift = fine)" onClick={(fine) => zoomBy(fine ? 1.01 : 1.1)} />
             <ZoomButton label="−" title="Zoom map out (Shift = fine)" onClick={(fine) => zoomBy(fine ? 1 / 1.01 : 1 / 1.1)} />
             <ZoomButton label="⊙" title="Centre map" onClick={() => patch('view', { cx: 0.5, cy: 0.5 })} />
-            <div className="px-0.5 pt-0.5 text-center font-mono text-[10px] leading-tight text-slate-300" title="Image pixels per 5 ft square">
+            <div className="px-0.5 pt-0.5 text-center font-mono text-[10px] leading-tight text-ink-300" title="Image pixels per 5 ft square">
               {view.mode === 'scale' ? (
                 <>
                   {effectivePxPerSquare(view, natural, tv, hexPx).toFixed(1)}
@@ -616,7 +618,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
                   px/sq
                 </>
               ) : (
-                <span className="text-amber-300">{view.mode === 'cover' ? 'fill' : 'fit'}</span>
+                <span className="text-ember-300">{view.mode === 'cover' ? 'fill' : 'fit'}</span>
               )}
             </div>
           </div>
@@ -634,7 +636,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
       </div>
 
       {tool === 'tokens' && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-800/70 px-3 py-2 text-sm ring-1 ring-white/10">
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-ink-800/70 px-3 py-2 text-sm ring-1 ring-ink-700">
           {selected ? (
             <>
               <input
@@ -643,7 +645,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
                 maxLength={60}
                 onBlur={(e) => e.target.value.trim() && e.target.value !== selected.name && updateToken({ name: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                className="w-40 rounded bg-slate-900 px-2 py-1 ring-1 ring-white/10 outline-none focus:ring-amber-400/60"
+                className="w-40 rounded bg-ink-900 px-2 py-1 ring-1 ring-ink-700 outline-none focus:ring-ember-400/60"
               />
               <div className="w-64">
                 <Segmented
@@ -659,14 +661,14 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
                   ]}
                 />
               </div>
-              <span className="text-xs text-slate-400">squares</span>
+              <span className="text-xs text-ink-400">squares</span>
               <div className="w-44">
                 <Toggle label="Hidden from players" checked={selected.hidden} onChange={(v) => updateToken({ hidden: v })} />
               </div>
               <Button variant="danger" className="!py-1" onClick={removeToken}>Remove</Button>
             </>
           ) : (
-            <span className="text-slate-400">
+            <span className="text-ink-400">
               {tokens.length ? 'Click a token to edit it, or drag it to move it.' : 'No tokens on this map yet.'}
             </span>
           )}
@@ -678,7 +680,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
               variant="subtle"
               className="!py-1"
               disabled={!tokens.length}
-              onClick={() => confirm('Remove every token from this map?') && send({ type: 'tokens_clear' })}
+              onClick={async () => (await ask({ title: 'Remove every token from this map?', yes: 'Remove them', danger: true })) && send({ type: 'tokens_clear' })}
             >
               Clear
             </Button>
@@ -693,7 +695,7 @@ export function FogEditor({ state, fog, fogMeta, sendFogOp, tokens, send, patch,
         <div className="w-48">
           <Toggle label="Show grid in preview" checked={showGrid} onChange={setShowGrid} />
         </div>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-400">
           {hints[tool]} · wheel / pinch / + − zoom the map (Shift = fine) · hold right button to move it · {fogMeta.count} fog ops
         </p>
       </div>
