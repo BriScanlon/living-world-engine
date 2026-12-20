@@ -13,13 +13,13 @@ const overlay = "fixed inset-0 z-50 bg-black/60";
 /** `ask()` and `askNewFaction` open in their own React roots, so Radix can't tell they sit on top of an open dialog:
  * a click in them would count as "outside" the one below, and Escape would close both. These keep the lower one
  * open while the click lands in another dialog (or a toast), or while focus is in something else (the one on top). */
-function useStay() {
+function useStay(sticky = false) {
   const ref = useRef<HTMLDivElement>(null);
   return {
     ref,
     onInteractOutside: (e: Event) => {
       const t = e.target as Element | null;
-      if (t?.closest?.('[role="dialog"],[role="alertdialog"],[data-toast]')) e.preventDefault();
+      if (sticky || t?.closest?.('[role="dialog"],[role="alertdialog"],[data-toast]')) e.preventDefault();
     },
     onEscapeKeyDown: (e: KeyboardEvent) => {
       const f = document.activeElement;
@@ -30,7 +30,7 @@ function useStay() {
 const panel = "fixed left-1/2 z-50 max-h-[92dvh] w-[calc(100%-1.5rem)] -translate-x-1/2 "
   + "overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl focus:outline-none sm:p-5";
 
-export function Dialog({ open, onClose, title, description, children, footer, className, top }: {
+export function Dialog({ open, onClose, title, description, children, footer, className, top, sticky }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -43,8 +43,10 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   className?: string;
   /** sit near the top (a palette or quick note) instead of the middle */
   top?: boolean;
+  /** a click outside doesn't close it (wizards: a stray click mustn't lose the steps); Escape and ✕ still do */
+  sticky?: boolean;
 }) {
-  const stay = useStay();
+  const stay = useStay(sticky);
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
@@ -91,10 +93,12 @@ export function Sheet({ open, onClose, label, children, className }: {
 
 /** A centred modal whose header, body and footer are the caller's own (a wizard with steps): `Dialog`'s focus
  * trap, Escape and click-outside; `label` names it for screen readers; `className` sets the width (`max-w-2xl`). */
-export function Modal({ open, onClose, label, children, className }: {
+export function Modal({ open, onClose, label, children, className, sticky }: {
   open: boolean; onClose: () => void; label: string; children: ReactNode; className?: string;
+  /** a click outside doesn't close it (see `Dialog`) */
+  sticky?: boolean;
 }) {
-  const stay = useStay();
+  const stay = useStay(sticky);
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>

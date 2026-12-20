@@ -189,7 +189,7 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
     </dl>
   );
   return (
-    <Dialog open onClose={() => void close()} className="max-w-3xl"
+    <Dialog open sticky onClose={() => void close()} className="max-w-3xl"
       title={<>{PLACE_ICONS[kind] ?? "🏘️"} Found {name.trim() || `a ${kind}`}</>}
       footer={<>
         <Button variant="ghost" onClick={() => (step ? setStep(step - 1) : void close())} disabled={busy}>{step ? <><Icon of={ArrowLeft} /> Back</> : "Cancel"}</Button>

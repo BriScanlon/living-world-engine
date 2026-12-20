@@ -129,7 +129,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   const chip = (on: boolean) => cx("rounded-full border px-2 py-0.5 text-xs",
     on ? "border-ember-400 bg-ember-500/20 text-ember-100" : "border-ink-600 text-ink-300 hover:border-ink-400");
   return (
-    <Modal open onClose={() => void close()} label="Make a dungeon" className="max-w-4xl">
+    <Modal open sticky onClose={() => void close()} label="Make a dungeon" className="h-[min(92dvh,44rem)] max-w-4xl">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-ink-700 px-4 py-2">
           <span className="font-display text-lg text-ink-100"><GameIcon name="dungeon-gate" className="text-ember-300" /> A dungeon here</span>
           <span className="text-xs text-ink-400">
