@@ -15,6 +15,10 @@ export default function Session({ health, writable, onChanged }: { health: Healt
   const [data, setData] = useState<Tonight | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [answers, setAnswers] = useState<(AskAnswer & { key: number })[]>([]);
+  // on a phone the page is a remote: one tab at a time (panels are hidden, not unmounted, so the table stays live)
+  const [tab, setTabState] = useState<Tab>(() => (sessionStorage.getItem(TAB_KEY) as Tab) || "ask");
+  const setTab = (t: Tab) => { setTabState(t); sessionStorage.setItem(TAB_KEY, t); };
+  const on = (t: Tab) => cx(tab !== t && "max-lg:hidden");
   const onAnswer = (a: AskAnswer) => setAnswers((xs) => [{ ...a, key: Date.now() }, ...xs].slice(0, 8));
   // where the party is, if the DM said so here (else where the world says): kept for this tab and world
   const key = `lwe-session-place:${health?.campaign ?? ""}`;
@@ -61,24 +65,49 @@ export default function Session({ health, writable, onChanged }: { health: Healt
         <TableStatus table={data.table} tabletop={tabletop} />
       </div>
 
+      <RemoteTabs tab={tab} onTab={setTab} counts={{ ask: answers.length, here: data.here.length + data.creatures.length }} />
+
       <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)_22rem]">
-        <div className="space-y-4 lg:order-none">
+        <div className={cx("space-y-4", on("here"))}>
           <Here data={data} />
         </div>
-        <div className="min-w-0 space-y-4 lg:order-none order-first">
-          {table}
-          <AskBar place={p.id} onAnswer={onAnswer} />
-          <TableMaps data={data} onShown={load} />
+        <div className={cx("min-w-0 space-y-4", tab !== "table" && tab !== "ask" && "max-lg:hidden")}>
+          <div className={on("table")}>{table ?? <p className="text-sm text-ink-400 lg:hidden">No tabletop is linked.</p>}</div>
+          <div className={on("ask")}><AskBar place={p.id} onAnswer={onAnswer} /></div>
+          <div className={on("table")}><TableMaps data={data} onShown={load} /></div>
         </div>
-        <div className="space-y-4">
+        <div className={cx("space-y-4", tab !== "ask" && tab !== "log" && "max-lg:hidden")}>
           {answers.map((a) => (
-            <AnswerCard key={a.key} a={a} onClose={() => setAnswers((xs) => xs.filter((x) => x.key !== a.key))}
-              onAsk={(q) => { api.ask(q, p.id).then(onAnswer, () => undefined); }} />
+            <div key={a.key} className={on("ask")}>
+              <AnswerCard a={a} onClose={() => setAnswers((xs) => xs.filter((x) => x.key !== a.key))}
+                onAsk={(q) => { api.ask(q, p.id).then(onAnswer, () => undefined); }} />
+            </div>
           ))}
-          <WhatHappened table={data.table} writable={writable} onChanged={onChanged} />
-          <ComingUp writable={writable} />
+          <div className={on("log")}><WhatHappened table={data.table} writable={writable} onChanged={onChanged} /></div>
+          <div className={on("log")}><ComingUp writable={writable} /></div>
         </div>
       </div>
+    </div>
+  );
+}
+
+type Tab = "ask" | "table" | "here" | "log";
+const TAB_KEY = "lwe-session-tab";
+const TABS: [Tab, string][] = [["ask", "Ask"], ["table", "Table"], ["here", "Here"], ["log", "Log"]];
+
+/** The phone remote's tabs (below lg; the desktop shows every panel at once). */
+function RemoteTabs({ tab, onTab, counts }: { tab: Tab; onTab: (t: Tab) => void; counts: Partial<Record<Tab, number>> }) {
+  return (
+    <div role="tablist" aria-label="Session"
+      className="sticky top-0 z-20 -mx-1 flex gap-1 rounded-xl border border-ink-700/70 bg-ink-950/95 p-1 backdrop-blur lg:hidden">
+      {TABS.map(([t, label]) => (
+        <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}
+          className={cx("flex-1 rounded-lg px-2 py-2 text-sm font-medium",
+            tab === t ? "bg-ember-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}>
+          {label}
+          {!!counts[t] && <span className={cx("ml-1 text-xs", tab === t ? "text-ink-900" : "text-ink-400")}>{counts[t]}</span>}
+        </button>
+      ))}
     </div>
   );
 }

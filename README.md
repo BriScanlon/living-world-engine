@@ -470,7 +470,8 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   foot, riding and marching, *rules for X* / *how does X work* / a spell's name from the SRD rules; answers stack on the right, names open their cards, nothing found offers the
   assistant with the question filled in), and **What just happened?**: every line goes into tonight's log
   on the tabletop (what the next forecast reads); tick *Also add it to canon now* to send it through the quick-note
-  review too. Coming up sits beside it.
+  review too. Coming up sits beside it. On a phone it's a remote: tabs **Ask**, **Table** (with Blackout), **Here**
+  and **Log** under the place's name, one at a time (the table stays connected while you switch).
 * **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
   the top), **World** (the atlas), **Codex** (the world as lists), **Library** (Ingest, Homebrew) and **Assistant**;
   **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
