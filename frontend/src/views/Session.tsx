@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, Health, NamedDoc, Tonight, WROTE_EVENT } from "../api";
+import { api, AskAnswer, Health, NamedDoc, Tonight, WROTE_EVENT } from "../api";
+import { navigate } from "../route";
+import { DRAFT } from "./Assistant";
 import { Day } from "../calendar";
 import { Badge, Button, Card, cx, ErrorBox } from "../ui";
 import { CardLink, RefPicker } from "./cardParts";
@@ -12,6 +14,8 @@ import { QuickCapture } from "./QuickCapture";
 export default function Session({ health, writable, onChanged }: { health: Health | null; writable: boolean; onChanged: () => void }) {
   const [data, setData] = useState<Tonight | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<(AskAnswer & { key: number })[]>([]);
+  const onAnswer = (a: AskAnswer) => setAnswers((xs) => [{ ...a, key: Date.now() }, ...xs].slice(0, 8));
   // where the party is, if the DM said so here (else where the world says): kept for this tab and world
   const key = `lwe-session-place:${health?.campaign ?? ""}`;
   const [place, setPlace] = useState<string>(() => sessionStorage.getItem(key) ?? "");
@@ -63,9 +67,13 @@ export default function Session({ health, writable, onChanged }: { health: Healt
         </div>
         <div className="min-w-0 space-y-4 lg:order-none order-first">
           {table}
+          <AskBar place={p.id} onAnswer={onAnswer} />
           <TableMaps data={data} onShown={load} />
         </div>
         <div className="space-y-4">
+          {answers.map((a) => (
+            <AnswerCard key={a.key} a={a} onClose={() => setAnswers((xs) => xs.filter((x) => x.key !== a.key))} />
+          ))}
           <WhatHappened table={data.table} writable={writable} onChanged={onChanged} />
           <ComingUp writable={writable} />
         </div>
@@ -276,5 +284,87 @@ function TableView({ base }: { base: string }) {
       <iframe ref={frame} src={src} title="The table: fog, tokens and blackout" className="block w-full border-0"
         style={{ height: height ?? "min(72vh, 52rem)" }} allow="fullscreen" />
     </section>
+  );
+}
+
+const PROMPTS = ["Who is ", "What does  know about ", "Stats for ", "Price of ", "How far to "];
+
+/** Ask the world (assistant.ask): who is, what someone knows, stats, prices, how far. Instant, no AI. */
+function AskBar({ place, onAnswer }: { place: string; onAnswer: (a: AskAnswer) => void }) {
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement>(null);
+  const ask = async () => {
+    const text = q.trim();
+    if (!text) return;
+    setBusy(true); setError(null);
+    try {
+      onAnswer(await api.ask(text, place));
+      setQ("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const start = (p: string) => {
+    setQ(p);
+    const at = p.indexOf("  ") >= 0 ? p.indexOf("  ") + 1 : p.length;
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(at, at); });
+  };
+  return (
+    <div>
+      <form onSubmit={(e) => { e.preventDefault(); ask(); }}
+        className="flex items-center gap-2 rounded-xl border-2 border-ember-500/70 bg-ink-900 px-3 focus-within:border-ember-400">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden className="shrink-0 text-ember-400">
+          <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+        </svg>
+        <input ref={box} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Ask the world"
+          placeholder="Ask: who is Sela, what does she know about the docks, ghoul stats, price of a horse, how far to…"
+          className="min-h-12 min-w-0 flex-1 border-0 bg-transparent text-base text-ink-100 shadow-none ring-0 placeholder:text-ink-400 focus:border-0 focus:outline-none focus:ring-0" />
+        <Button variant="primary" type="submit" disabled={busy || !q.trim()}>{busy ? "…" : "Ask"}</Button>
+      </form>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {PROMPTS.map((p) => (
+          <button key={p} type="button" onClick={() => start(p)}
+            className="tap rounded-full border border-ink-700 px-2.5 text-xs text-ink-300 hover:border-ink-500 hover:text-ink-100">
+            {p.replace("  ", " … ").trim()}…
+          </button>
+        ))}
+      </div>
+      <ErrorBox error={error} />
+    </div>
+  );
+}
+
+/** One answer: lines with links to their cards, the DM's line dashed, beliefs set apart. */
+function AnswerCard({ a, onClose }: { a: AskAnswer; onClose: () => void }) {
+  const toAssistant = () => { sessionStorage.setItem(DRAFT, a.q); navigate({ page: "assistant" }); };
+  return (
+    <article className="rounded-xl border border-ink-700/70 bg-ink-900/80 p-3 text-sm">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs text-ink-400">{a.q}</div>
+          <h3 className="font-display text-base text-ink-100">
+            {a.about && a.kind === "who" ? <CardLink id={a.about.id} name={a.title} /> : a.title}
+          </h3>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100">✕</button>
+      </div>
+      <ul className="mt-1.5 space-y-1">
+        {a.lines.map((l, i) => (
+          <li key={i} className={cx(
+            l.tone === "secret" && "rounded-md border border-dashed border-violet-400/70 px-2 py-1 text-xs text-violet-200",
+            l.tone === "belief" && "text-ink-400",
+            l.tone === "fact" && "text-ink-200")}>
+            {l.ref && l.tone !== "secret" && l.text.includes(l.ref.name)
+              ? <>{l.text.slice(0, l.text.indexOf(l.ref.name))}<CardLink id={l.ref.id} name={l.ref.name} />{l.text.slice(l.text.indexOf(l.ref.name) + l.ref.name.length)}</>
+              : l.text}
+          </li>
+        ))}
+      </ul>
+      {a.kind === "none" && <div className="mt-2"><Button onClick={toAssistant}>Ask the assistant</Button></div>}
+    </article>
   );
 }
