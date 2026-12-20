@@ -35,6 +35,9 @@ def _bootstrap() -> None:
             log.info("Waiting for TerminusDB at %s (%s)…", settings.terminusdb_url, attempt + 1)
             time.sleep(2)
     created = store.ensure_database()
+    if settings.rules_on_startup:  # the SRD rules into their own database, for Ask (only when the files changed)
+        from srd import rules
+        rules.ensure_in_background(settings)
     if auth.multi_user():  # every user's world gets new schema fields too, not just the shared demo
         for c in store.list_campaigns():
             if c["id"] != store.db:

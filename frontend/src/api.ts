@@ -765,11 +765,13 @@ export type AtlasLook = "data" | "colour" | "ink";
 /** A quick answer at the table (assistant.ask): no AI. */
 export interface AskAnswer {
   q: string;
-  kind: "who" | "knows" | "stats" | "price" | "far" | "none";
+  kind: "who" | "knows" | "stats" | "price" | "far" | "rule" | "none";
   title: string;
   about: { id: string; name: string; type: string } | null;
   lines: { text: string; tone: "fact" | "belief" | "secret"; ref: { id: string; name: string; type: string } | null }[];
   catalogue: string | null;
+  /** kind "rule": the SRD section (Markdown), where it sits in the book, and the next best sections */
+  rule?: { trail: string; text: string; more: boolean; book: string; also: { title: string; trail: string }[] };
 }
 
 /** The Session screen (graph.tonight): the party's place today, who's there, rumours, its maps, the table. */

@@ -67,7 +67,10 @@ backend/
             batch.py (battle maps of a whole area in waves across the farm, #160)
   wizard/   spec.py, builder.py (World Builder's Guidebook-style new-world wizard, one commit per step),
             prose.py (real model rewrites template descriptions in a 6th `[setup] prose` commit; public facts only)
-  srd/      srd_5_2_1.json (generated, CC-BY-4.0) + catalogue.py (lookups, biome bestiary, NPC templates,
+  srd/      rules/*.md (SRD 5.2.1 as Markdown, one file a chapter, made by scripts/build_srd_rules.py from the PDF) +
+            rules.py (split at every heading into `RuleSection` docs in their own database `RULES_DB`; `ensure` at
+            start-up in a thread, reloading only when the files' hash differs from the `RuleBook`'s; `search` = BM25
+            on rough stems, kept per commit; never creates the database), srd_5_2_1.json (generated, CC-BY-4.0) + catalogue.py (lookups, biome bestiary, NPC templates,
             homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
@@ -89,7 +92,7 @@ backend/
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
 frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library, ＋ New quick capture), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Session (#245: graph/tonight.py; the table in its middle is an iframe of the VTT's `/dm/embed` =
-            `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table; Ask = `assistant/ask.py`, regex shapes then name search, no LLM), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
+            `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table; Ask = `assistant/ask.py`, regex shapes then name search then the rules, no LLM), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
             NewWorld}.tsx, MapKey.tsx (the atlas key: colours copied from Atlas.tsx's layers, change them together)  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}

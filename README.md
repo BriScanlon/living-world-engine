@@ -420,6 +420,13 @@ and animal stat blocks, 259 magic items, 9 species, 12 classes, 4 backgrounds an
 NPC species, classes and stat-block templates (`srd_ref`), each biome's bestiary within a challenge-rating window, and
 the contested magic item. See [backend/srd/README.md](backend/srd/README.md).
 
+**The rules** (`backend/srd/rules/`, `srd/rules.py`): the whole SRD 5.2.1 as Markdown, one file a chapter
+(`python -I scripts/build_srd_rules.py SRD_CC_v5.2.1.pdf` rebuilds them from the official PDF; headings come from its
+bookmarks and fonts, stat blocks and spells keep their labels; tables read as plain lines). Every start-up loads them
+into their own database (`RULES_DB`, default `srd_rules`, shared by every world and user) when the files have changed,
+about 2,000 sections, one per heading. The Session screen's **Ask** searches them: *rules for cover*, *how does
+grappling work*, *what does fireball do*, or a spell or condition's name.
+
 **Homebrew** (`backend/srd/homebrew.py`, the **Homebrew** tab): your own creatures, peoples and treasures, shaped like
 SRD entries (ids `home:<name>`). Make one from blank or start from an SRD entry (search, pick, rename, change);
 export and import the library as JSON to share it. Entries live in a homebrew library database (`HOMEBREW_DB`) and are
@@ -460,7 +467,7 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   which turns the players' screen black), **Maps of here**: the maps of the place and the places holding it, one
   press puts one on the table, **Ask** under the table (instant, no AI: *who is X* or just a name, *what does X know
   (about Y)* with beliefs set apart, *stats for X*, *price of X* by the place's fortunes, *how far (from A) to B* on
-  foot, riding and marching; answers stack on the right, names open their cards, nothing found offers the
+  foot, riding and marching, *rules for X* / *how does X work* / a spell's name from the SRD rules; answers stack on the right, names open their cards, nothing found offers the
   assistant with the question filled in), and **What just happened?**: every line goes into tonight's log
   on the tabletop (what the next forecast reads); tick *Also add it to canon now* to send it through the quick-note
   review too. Coming up sits beside it.
@@ -1261,7 +1268,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
 | GET | `/api/session` | the Session screen: the party's place today (or `?place=`), who's there with a line for the DM, rumours, maps, the table |
 | POST | `/api/session/note` | a line in tonight's log on the tabletop |
-| POST | `/api/session/ask` | a quick answer, no AI: who is, what someone knows, stats, prices, how far |
+| POST | `/api/session/ask` | a quick answer, no AI: who is, what someone knows, stats, prices, how far, the rules |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
 | POST | `/api/admin/seed?reset=true` | reset to the demo world |
 
