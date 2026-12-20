@@ -506,6 +506,10 @@ needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` 
 
 ## Adding places on the map
 
+Map presets (#247, `PRESETS` in `Atlas.tsx`): Political, Trade and fortunes (Fortunes | Resources), Armies (`armiesOn`:
+realms faded, events hidden, companies bigger, in `useAtlasMap`'s look effect), Party's eye (= party view); the key names
+the preset. *＋ Here…* (bottom right, DM view) opens `SpotMenu` at the map's middle. Card tabs (`cardTabs`) are fixed per
+kind of card; one that doesn't apply is greyed with its reason (`off`).
 Right-click (`contextmenu`, ignored after a right-drag) or a 550 ms one-finger long-press on the globe opens `SpotMenu`
 (DM view only; `quietUntil` swallows the click the lifted finger makes). `AddHere` drops a draggable `maplibregl.Marker`
 (`useDragPin`), asks `GET /api/atlas/spot` (`atlas.local.spot`: province, `settlement_at`, the district and the building

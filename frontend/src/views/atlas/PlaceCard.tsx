@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { DungeonCard } from "../DungeonWizard";
 import { ShopsPanel } from "../Shops";
 import { Map as MlMap } from "maplibre-gl";
@@ -48,6 +49,9 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
   sheetTall: boolean;
   setSheetTall: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
+  const tabs = cardTabs(detail);
+  const open = tabs.find((t) => t.id === cardTab);
+  useEffect(() => { if (!open || open.off) setCardTab("about"); });  // the view changed under a tab that no longer applies
   return (
             <div className={cx("fixed inset-x-0 bottom-[var(--tabbar)] z-30 overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none",
               sheetTall ? "max-h-[calc(100dvh-var(--tabbar)-env(safe-area-inset-top)-0.5rem)]" : "max-h-[45dvh]")}>
@@ -97,7 +101,7 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
                   bar={<WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
                   onSaved={() => { setEditing(false); openDetail(detail.id); load(); }} />
               )}
-              <CardTabs tabs={cardTabs(detail)} tab={cardTab} onTab={setCardTab} />
+              <CardTabs tabs={tabs} tab={cardTab} onTab={setCardTab} />
               {cardTab === "about" && <>
                 {detail.view === "party" && (
                   <p className="mb-1 text-xs text-ember-300">
