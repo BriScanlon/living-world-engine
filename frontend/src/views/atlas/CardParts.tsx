@@ -198,7 +198,7 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
         onTokens={() => run("tokens", async () => {
           const r = await api.paintTokens(detail.id, { branch, day });
           if (!r.queued.length) return r.already.length ? "Everyone here already has a portrait." : "Nobody is here to paint.";
-          return `Painting ${plural(r.queued.length, "portrait")} on the tabletop${r.already.length ? ` (${r.already.length} already done)` : ""}. They show in the World panel next time you send the scene.`;
+          return `Painting ${plural(r.queued.length, "portrait")} on the tabletop${r.already.length ? ` (${r.already.length} already done)` : ""}. If this place is on the table, they appear there when they are done.`;
         })} tokensBusy={busy === "tokens"} />
       {note && <p className="mt-1.5 text-xs text-emerald-300">{note}</p>}
       {err && <p className="mt-1.5 text-xs text-rose-300">{err}</p>}
