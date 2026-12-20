@@ -506,6 +506,10 @@ needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` 
 
 ## Adding places on the map
 
+Map presets (#247, `PRESETS` in `Atlas.tsx`): Political, Trade and fortunes (Fortunes | Resources), Armies (`armiesOn`:
+realms faded, events hidden, companies bigger, in `useAtlasMap`'s look effect), Party's eye (= party view); the key names
+the preset. *＋ Here…* (bottom right, DM view) opens `SpotMenu` at the map's middle. Card tabs (`cardTabs`) are fixed per
+kind of card; one that doesn't apply is greyed with its reason (`off`).
 Right-click (`contextmenu`, ignored after a right-drag) or a 550 ms one-finger long-press on the globe opens `SpotMenu`
 (DM view only; `quietUntil` swallows the click the lifted finger makes). `AddHere` drops a draggable `maplibregl.Marker`
 (`useDragPin`), asks `GET /api/atlas/spot` (`atlas.local.spot`: province, `settlement_at`, the district and the building
@@ -560,9 +564,14 @@ its planned docs on the in-memory `Job` (`plans`, `base` = branch head, `db`, `r
 nodes (refs moved, name added to `aliases`); refuses changes to non-new things. Saving checks `base` (409, `force`).
 Previews are lost on restart.
 
-Quick capture (`views/QuickCapture.tsx`, header **＋ New** / Ctrl+K in `App.tsx`, only on writable worlds): an ingest
+Quick capture (`views/QuickCapture.tsx`, header **＋ New** or the palette's *Jot down*, only on writable worlds): an ingest
 dry run of the text into `main` (`Quick note.md`, `is_session` = *This just happened*), then Ingest's exported `Review`.
 No backend of its own. The Codex reloads on `WROTE_EVENT`.
+
+Command palette (#249, `frontend/src/Palette.tsx`, Ctrl/⌘+K in `App.tsx`, header search box / phone icon opens it with
+what was typed): items `{group, label, hint, words, run}`, ranked by `score` (word starts, then letters in order);
+strong command matches, then `api.searchAtlas` hits on canon (`#/world/place/<id>`), then weaker ones, then *Jot down*
+(opens QuickCapture with the text). Write actions only when `writable`; add new actions there, only ones that exist.
 
 Search and travel: `atlas/search.search(w, q, view=)` covers Location, Province, Faction, Character, Monster, Item
 (`where` = location/parent/headquarters/province name; party view: Locations with `pv.place_state`); every card has
@@ -572,9 +581,15 @@ view and close enough); `travelNext` makes cards opened by a route change or `fo
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
 targets, holdings, own faction/place/seat), from the edges at once. The page flags *unknown* (no knowers) and *idle*
-(no motives or goals), opens rows on the atlas, and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
+(no motives or goals), opens rows in a side panel (`CardView mode="panel"`, from `lg`; narrower: the card page), and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
 `askNewFaction`, or `NewInside` (a place with a `parent`). It `setConfirmWrite(() => true)`: it always writes on the
 latest day.
+
+Card page (#250, `views/CardPage.tsx`, route `#/card/<id>?day=&forecast=&view=party`): `CardView` loads `api.place` and
+draws the atlas's `PlaceCard` with `layout="page"` (no phone sheet); PlaceCard needs no map (`mapRef`/`setMoving`
+optional: no Move without them; `onShowOnMap` -> `#/world/place/<id>`). Kind constants live in `atlas/kinds.ts`
+(re-exported by `mapLayers.ts`) so the card's chunk has no MapLibre. `CardLink` opens the card page (`map` for the
+World page). End… shows its notice as a toast with Undo; the page asks before writes to a past day like the atlas.
 
 Endings (`graph/ending.py`): `end_doc(id, how)` with `ENDINGS` per type (the card gets `endings` from `_about`; none
 for the party): `builders.end` on the doc (a Location: and every place inside it), its RelationshipEdges both ways,

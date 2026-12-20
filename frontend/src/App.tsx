@@ -2,12 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { api, Branch, Campaign, Health, Me } from "./api";
 import { JobTray, StatusMenu } from "./JobTray";
 import { QuickCapture } from "./views/QuickCapture";
+import { Palette, PALETTE_KEY } from "./Palette";
 import { Assistant } from "./views/Assistant";
 import { LibraryTab, navigate, parse, Route } from "./route";
 import { Button, cx } from "./ui";
 import History from "./views/History";
 import Machines from "./views/Machines";
 import Codex from "./views/Codex";
+import CardPage from "./views/CardPage";
 import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
@@ -16,7 +18,7 @@ import Session from "./views/Session";
 import CalendarDialog from "./views/CalendarDialog";
 import { CALENDAR_EVENT } from "./views/cardParts";
 import { Dialog, Toaster, toast } from "./dialogs";
-import { CalendarDays, Check, ChevronDown, GameIcon, Icon, Plus, Sparkles, Users } from "./icons";
+import { CalendarDays, Check, ChevronDown, GameIcon, Icon, Plus, Search, Sparkles, Users } from "./icons";
 
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
@@ -58,6 +60,7 @@ export default function App() {
   }, []);
   const [copying, setCopying] = useState(false);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
+  const navPage = route.page === "card" ? "codex" : route.page;  // a card's own page sits with the codex
 
   useEffect(() => {
     const on = () => setRoute(parse(window.location.hash));
@@ -97,16 +100,20 @@ export default function App() {
     }
   };
 
-  // Ctrl/⌘+K: jot something down from anywhere (on a world you can change)
-  const [capturing, setCapturing] = useState(false);
+  // ＋ New: jot something down (on a world you can change); Ctrl/⌘+K or the search box: the palette (any world)
+  const [capturing, setCapturing] = useState<string | false>(false);
+  const [palette, setPalette] = useState<string | false>(false);
   const canWrite = !!active?.writable;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && canWrite) { e.preventDefault(); setCapturing(true); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (capturing === false) setPalette((p) => (p === false ? "" : false));
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [canWrite]);
+  }, [capturing]);
 
   // Poll while any forecast is running so lists stay live.
   useEffect(() => {
@@ -130,16 +137,21 @@ export default function App() {
           <nav aria-label="Main" className="order-last hidden w-full gap-1 md:flex lg:order-none lg:w-auto lg:flex-1">
             {NAV.map((n) => (
               <button key={n.page} type="button" onClick={() => navigate(n.to)} title={n.title}
-                aria-current={route.page === n.page ? "page" : undefined}
+                aria-current={navPage === n.page ? "page" : undefined}
                 className={cx("rounded-lg px-3 py-1.5 text-sm transition",
-                  route.page === n.page ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100")}>
+                  navPage === n.page ? "bg-ink-800 text-ember-300 ring-1 ring-ink-600" : "text-ink-300 hover:bg-ink-900 hover:text-ink-100")}>
                 {n.label}
               </button>
             ))}
           </nav>
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs lg:ml-0">
+            <input type="search" value="" onChange={(e) => setPalette(e.target.value)} onClick={() => setPalette("")}
+              aria-label={`Search or do something (${PALETTE_KEY})`} placeholder={`Search or do…  ${PALETTE_KEY}`}
+              className="hidden w-44 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-ink-100 placeholder:text-ink-400 focus:border-ember-500 focus:outline-none md:block xl:w-56" />
+            <button type="button" onClick={() => setPalette("")} aria-label="Search or do something" title={`Search or do something (${PALETTE_KEY})`}
+              className="tap rounded-md px-2 py-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100 md:hidden"><Icon of={Search} className="size-4" /></button>
             {canWrite && (
-              <button type="button" onClick={() => setCapturing(true)} title="Jot down a person, place or happening in a sentence (Ctrl+K)"
+              <button type="button" onClick={() => setCapturing("")} title="Jot down a person, place or happening in a sentence"
                 className="rounded-md bg-ember-500/15 px-2 py-1 text-ember-300 ring-1 ring-ember-500/40 hover:bg-ember-500/25"><Icon of={Plus} /> New</button>
             )}
             {campaigns.length > 0 && health && (
@@ -170,7 +182,12 @@ export default function App() {
           </div>
         </div>
       )}
-      {capturing && <QuickCapture onClose={() => setCapturing(false)} onChanged={refresh} />}
+      {capturing !== false && <QuickCapture initial={capturing} onClose={() => setCapturing(false)} onChanged={refresh} />}
+      {palette !== false && (
+        <Palette initial={palette} onClose={() => setPalette(false)} branches={branches} worlds={campaigns} active={active}
+          writable={canWrite} admin={!!me?.admin} tabletop={health?.vtt_public_url}
+          onQuickNote={(text) => setCapturing(text)} onSwitchWorld={switchCampaign} />
+      )}
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {dating && <CalendarDialog onClose={() => setDating(false)} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
@@ -199,7 +216,8 @@ export default function App() {
             {route.tab === "ingest" ? <Ingest branches={branches} health={health} onChanged={refresh} /> : <Homebrew />}
           </div>
         )}
-        {route.page === "codex" && <Codex tab={route.tab} branches={branches} />}
+        {route.page === "codex" && <Codex tab={route.tab} branches={branches} writable={canWrite} />}
+        {route.page === "card" && <CardPage route={route} writable={canWrite} />}
         {route.page === "history" && <History onChanged={refresh} />}
         {route.page === "machines" && <Machines me={me} />}
         {route.page === "assistant" && active && <Assistant world={active.id} writable={canWrite} onChanged={refresh} />}
@@ -210,9 +228,9 @@ export default function App() {
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-ink-700 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {NAV.map((n) => (
           <button key={n.page} type="button" onClick={() => navigate(n.to)}
-            aria-current={route.page === n.page ? "page" : undefined}
+            aria-current={navPage === n.page ? "page" : undefined}
             className={cx("flex min-h-[3.75rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px]",
-              route.page === n.page ? "text-ember-300" : "text-ink-400")}>
+              navPage === n.page ? "text-ember-300" : "text-ink-400")}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d={ICONS[n.page]} />
             </svg>

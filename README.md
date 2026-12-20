@@ -182,6 +182,12 @@ notes again (`POST /api/ingest/jobs/{id}/save`; refused with 409 if the world ch
 A preview into a new draft name reads canon and makes the draft when saved. Or ingest into a scratch branch (e.g.
 `ingest-session-15`), review it in the map (or Library → Ingest's drafts), then merge.
 
+**Read and check** is the Ingest page's main button (saving without checking is the small link beside it). Each fact
+in the list shows the line of the note it came from (`lines`: the lines naming most of what it's about; extraction
+doesn't say which line it read, so it's a match by name), and a **Cast** lists the people and creatures named, new or
+known, with names the notes matched to someone already in the world. A new thing renamed in the review keeps the name
+it was read as as an alias, so the next notes that call it that find it (`ingestion/review.py`).
+
 ### 3. Simulation (`backend/simulation/engine.py`)
 
 A compiled LangGraph `StateGraph`:
@@ -452,6 +458,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
      WANTS/NEEDS/FEARS, control changes, treasury, casualties, what each agent learned.
   4. *Tavern Rumors & Hooks* — filter by location and accuracy; copy dialogue.
   Plus agent intents/activation trace and the raw TerminusDB JSON patch.
+  **Why it happened** (`graph/briefing.py` `why_of`, `trail_of`): every event shows, inline, who chose it, the action,
+  the goal it served, what it answered, their reasoning, and what they knew or believed that day of the things they
+  acted on (and since when); a passed-on rumour shows the towns it came through (`heard_from`). Ticked off-screen
+  events are kept per forecast across reloads (localStorage) with **all / none** for the list and each day; on
+  **Discard & Re-run** the events left unticked are remembered (by title and actors, per session and canon save) and
+  the re-run hides look-alikes behind *Show them*.
 * **Branch controls** — Merge to Canon, Cherry-Pick, Discard & Re-run (fresh seed), Discard.
 * **Unfinished forecasts** — runs are kept on disk, so a forecast survives a backend restart: one cut off by a
   restart shows as *interrupted* (one stopped by an error, such as a model timeout, as *failed*) and **▶ Resume**
@@ -474,12 +486,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   and **Log** under the place's name, one at a time (the table stays connected while you switch).
 * **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
   the top), **World** (the atlas), **Codex** (the world as lists), **Library** (Ingest, Homebrew) and **Assistant**;
-  **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
+  **＋ New** for a quick note; the search box (**Ctrl/⌘+K** anywhere) opens the command palette; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
   switch world, New world, Make my own copy, Share, the calendar and **Canon history and undo**; **Machines** is in
   the status menu (admins). Every screen and every opened card has its own link (`frontend/src/route.ts`:
-  `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/codex/<tab>`, `#/library/…`, `#/history`,
+  `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/card/<id>?day=&forecast=&view=party` (a card on
+  its own page, without the globe: quick on a phone, with **Show on the map**), `#/codex/<tab>`, `#/library/…`, `#/history`,
   `#/assistant`, `#/machines`; the old one-word hashes still work), and every name in the Briefing, Coming up, the
-  Assistant's proposals and the undo preview opens its card, so a place can be bookmarked or shared and the browser's Back
+  Assistant's proposals, the Session screen and the undo preview opens its card (on the card's own page), so a place can be bookmarked or shared and the browser's Back
   steps back through opened cards. Today isn't written into a link, so a bookmark follows the world as it moves on.
   Labels say **canon** (main) and **forecast** (a forecast branch). Words used everywhere: **tabletop** (the VTT
   app), **the table** (the players' screen), **canon**, **forecast**, **rumours**, **factions**; no database or
@@ -688,7 +701,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
   need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
   know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
-* **Jot it down** — **＋ New** in the header (or **Ctrl/⌘+K** anywhere) takes a sentence or two ("Captain Brand hired a
+* **Command palette** — **Ctrl/⌘+K**, the header's search box or the search icon on a phone. *Go to* any page,
+  forecast or world, or any place, realm, person, creature or thing by name; *Do* a quick note (with what you typed),
+  start a forecast, add a faction, open the calendar, start a new world, open your tabletop or switch the look. Arrows
+  move, Enter opens, Esc closes. On a read-only world it only goes places.
+* **Jot it down** — **＋ New** in the header (or *Jot down* in the command palette) takes a sentence or two ("Captain Brand hired a
   sellsword named Garrick Thorne to watch the docks"), reads it like a note, and shows the ingest review's checklist:
   untick, rename, change the kind, or pick who it already is, then **Save** to canon. *This just happened* dates it today
   as session notes; otherwise it's lore. Ctrl+Enter reads it; the Codex updates as soon as it's saved.
@@ -707,7 +724,8 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
   population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs
   attention* for people and factions nobody knows of (forecasts can't use them) or that nothing drives; click a row to
-  open it on the map. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
+  open its card in a side panel (wide screens; *Open on its own page* there) or on its own page (phones), and
+  **Show on the map** from the card. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
   (`GET /api/world/codex?kind=people|factions|places|things&branch=&day=`).
 * **Calendar** — the world menu's **📅 Calendar…** names the engine's days. Start from a year of 365 days (twelve
   months of 30 and five festival days: the Midwinter Solstice opens the year, then the equinoxes, Midsummer and Harvest

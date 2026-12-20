@@ -328,7 +328,9 @@ def _ingest_source(store: GraphStore, src: Source, branch: str, day: int | None,
                       for i in gb.events],
            "aliases_merged": gb.merged, "edges": gb.edges, "catalogue_links": gb.linked, "in_world_day": gb.day}
     if dry_run:
-        out["preview"] = [describe(gb, d) for d in docs]
+        from ingestion.review import names_of, source_lines
+        out["preview"] = [{**describe(gb, d), "lines": source_lines(text, names_of(d, lambda i: gb.cur(i) if i else None))}
+                          for d in docs]
         out["_docs"] = docs  # kept on the job (``start_job``), not sent
     return out
 
@@ -361,6 +363,8 @@ def describe(gb: "GraphBuilder", d: dict[str, Any]) -> dict[str, Any]:
     if t in ("Character", "Faction", "Location", "Item", "Monster"):
         out["name"] = d.get("name")
         out["detail"] = d.get("role") or d.get("location_type") or d.get("item_type") or None
+        if d.get("aliases"):
+            out["aliases"] = sorted(d["aliases"])
     return out
 
 

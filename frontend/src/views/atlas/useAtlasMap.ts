@@ -10,7 +10,7 @@ type Ref<T> = React.MutableRefObject<T>;
  * with every state) kept in step with the atlas's state. */
 export function useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quietUntil, loadedSlug, openRef, footprintIds,
   footprintsRef, townIds, travelNext, travelled, ready, setReady, setZoom, setMenu, state, look, view, outerAdded,
-  setOuterAdded, load, showSecret, fortunesOn, resourcesOn }: {
+  setOuterAdded, load, showSecret, fortunesOn, resourcesOn, armiesOn }: {
   mapEl: React.RefObject<HTMLDivElement>;
   mapRef: Ref<MlMap | null>;
   writableRef: Ref<boolean>;
@@ -37,6 +37,8 @@ export function useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quie
   showSecret: boolean;
   fortunesOn: boolean;
   resourcesOn: boolean;
+  /** the Armies preset: realms faded, events hidden, companies and their marches bigger */
+  armiesOn: boolean;
 }) {
   // ------------------------------------------------------------------ map init
   useEffect(() => {
@@ -112,8 +114,16 @@ export function useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quie
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", parchment ? "none" : "visible");
     }
     if (map.getLayer("province-fill")) {  // realm colours: faint on parchment, fainter still in ink
-      map.setPaintProperty("province-fill", "fill-opacity", look === "ink" ? 0.1 : parchment ? 0.22 : 0.5);
+      map.setPaintProperty("province-fill", "fill-opacity", (look === "ink" ? 0.1 : parchment ? 0.22 : 0.5) * (armiesOn ? 0.4 : 1));
     }
+    if (map.getLayer("events")) map.setLayoutProperty("events", "visibility", armiesOn ? "none" : "visible");
+    if (map.getLayer("companies")) {
+      map.setPaintProperty("companies", "circle-radius", ["interpolate", ["linear"], ["zoom"], 3, armiesOn ? 8 : 5, 10, armiesOn ? 12 : 8]);
+    }
+    if (map.getLayer("marches")) {
+      map.setPaintProperty("marches", "line-width", ["case", ["==", ["get", "part"], "ahead"], armiesOn ? 4 : 2.5, armiesOn ? 2.5 : 1.5]);
+    }
+    if (map.getLayer("label-company")) map.setLayerZoomRange("label-company", armiesOn ? 2 : 4, 24);
     if (map.getLayer("province-line")) map.setLayoutProperty("province-line", "visibility", parchment ? "none" : "visible");
     for (const sid of townIds.current) styleTown(map, sid, look);  // town plans: inked on paper, or data colours
     if (map.getLayer("places")) {  // the parchment draws castles at capitals: there a marker only needs to be clickable
@@ -163,7 +173,7 @@ export function useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quie
       // (a bare ["get", "campaign"] on a feature without it is an error, and MapLibre then draws the label black)
       map.setPaintProperty(l.id, "text-halo-color", parchment ? "#f1e8cf" : "#0b0f16");
     }
-  }, [look, ready, state?.atlas?.slug, view, outerAdded]);
+  }, [look, ready, state?.atlas?.slug, view, outerAdded, armiesOn]);
 
   // ------------------------------------------------------------------ static layers (once per atlas)
   useEffect(() => {
