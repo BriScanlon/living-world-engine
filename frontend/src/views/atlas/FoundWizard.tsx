@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, Spot, NamedDoc } from "../../api";
 import { confirmWrite, RefPicker } from "../cardParts";
+import { Dialog } from "../../dialogs";
 import { newFaction } from "../NewFaction";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../../ui";
 import { PLACE_ICONS, SETTLE_CHIPS, SETTLEMENT_KINDS, POPULATION_GUESS } from "./mapLayers";
 import { CataloguePicker } from "./AtPlace";
 import { PLACE_KINDS } from "./EditDoc";
+import { ArrowLeft, ArrowRight, Icon, Plus, X } from "../../icons";
 
 /** What a new settlement or stronghold usually has inside it, and who keeps each (the wizard's suggestions). */
 const INSIDE_OF: Record<string, string[]> = {
@@ -72,11 +74,6 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
     api.names(["Faction", "Character"], branch, day).then(setHolders).catch(() => undefined);
     api.names(["Character", "Monster", "Item"], branch, day).then(setMovable).catch(() => undefined);
   }, [branch, day]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    document.addEventListener("keydown", key, true);
-    return () => document.removeEventListener("keydown", key, true);
-  }, [onClose]);
   const characters = holders.filter((h) => h.type === "Character");
   const where = (at: number | null) => (at === null ? name || "the settlement" : places[at]?.name || `place ${at + 1}`);
   const addPlace = (k: string) => setPlaces((ps) => [...ps, { name: suggestName(k, name.trim(), ps.length), location_type: k, description: "" }]);
@@ -85,7 +82,7 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
     .filter((n) => !ps.some((p) => p.at === n.at))]);
   const nameless = people.filter((p) => !p.name.trim()).length + places.filter((p) => !p.name.trim()).length;
   const found = async () => {
-    if (!confirmWrite("Founding the place")) return;
+    if (!(await confirmWrite("Founding the place"))) return;
     setBusy(true); setErr(null);
     try {
       const place: Record<string, unknown> = { name: name.trim(), location_type: kind, lon: pos.lon, lat: pos.lat };
@@ -114,7 +111,7 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
     return places.slice(0, at).filter((p) => p.name.trim()).length;
   };
   const row = "grid gap-1.5 rounded-lg border border-ink-700 bg-ink-900/60 p-2";
-  const rm = (fn: () => void) => <button type="button" aria-label="Remove" className="px-1 text-ink-500 hover:text-red-300" onClick={fn}>✕</button>;
+  const rm = (fn: () => void) => <button type="button" aria-label="Remove" className="px-1 text-ink-500 hover:text-red-300" onClick={fn}><Icon of={X} /></button>;
   const whereSelect = (at: number | null, set: (v: number | null) => void) => (
     <select className={inputCls} value={at ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))}>
       <option value="">{name || "The settlement"} itself</option>
@@ -122,13 +119,16 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
     </select>
   );
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/70 p-3" role="dialog" aria-label="Found a settlement">
-      <div className="flex max-h-[92vh] w-full max-w-xl flex-col rounded-xl border border-ink-600 bg-ink-900 shadow-2xl">
-        <div className="flex items-center justify-between gap-2 border-b border-ink-700 px-4 py-3">
-          <h3 className="font-display text-lg text-ink-100">{PLACE_ICONS[kind] ?? "🏘️"} Found {name.trim() || `a ${kind}`}</h3>
-          <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}>✕</button>
-        </div>
-        <ol className="flex flex-wrap gap-1 px-4 pt-3 text-[11px]">
+    <Dialog open onClose={onClose} className="max-w-xl"
+      title={<>{PLACE_ICONS[kind] ?? "🏘️"} Found {name.trim() || `a ${kind}`}</>}
+      footer={<>
+        <Button variant="ghost" onClick={() => (step ? setStep(step - 1) : onClose())} disabled={busy}>{step ? <><Icon of={ArrowLeft} /> Back</> : "Cancel"}</Button>
+        <div className="flex-1" />
+        {busy && <Spinner />}
+        {step < WIZ_STEPS.length - 1 && <Button onClick={() => setStep(step + 1)} disabled={!name.trim()}>Next <Icon of={ArrowRight} /></Button>}
+        <Button variant="primary" onClick={found} disabled={busy || !name.trim()}>Found {name.trim() || "it"}</Button>
+      </>}>
+        <ol className="flex flex-wrap gap-1 text-[11px]">
           {WIZ_STEPS.map((s, i) => (
             <li key={s}>
               <button type="button" onClick={() => setStep(i)} disabled={!name.trim()}
@@ -139,7 +139,7 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
             </li>
           ))}
         </ol>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        <div className="mt-3 max-h-[60dvh] space-y-3 overflow-y-auto pr-1">
           {step === 0 && <>
             <Field label="Name">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Harrowmere" />
@@ -203,11 +203,11 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
               {suggestions.map((k) => (
                 <button key={k} type="button" onClick={() => addPlace(k)}
                   className="rounded-full bg-ink-800 px-2 py-0.5 text-xs text-ink-200 ring-1 ring-ink-700 hover:ring-ink-500">
-                  ＋ {PLACE_ICONS[k] ?? ""} {k}
+                  <Icon of={Plus} /> {PLACE_ICONS[k] ?? ""} {k}
                 </button>
               ))}
               <button type="button" onClick={() => addPlace("place")}
-                className="rounded-full bg-ink-800 px-2 py-0.5 text-xs text-ink-200 ring-1 ring-ink-700 hover:ring-ink-500">＋ other</button>
+                className="rounded-full bg-ink-800 px-2 py-0.5 text-xs text-ink-200 ring-1 ring-ink-700 hover:ring-ink-500"><Icon of={Plus} /> other</button>
             </div>
             {!places.length && <p className="text-xs text-ink-500">Nothing inside yet: tap a kind above. You can add more later from its card.</p>}
             {places.map((p, i) => (
@@ -232,9 +232,9 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
           </>}
           {step === 3 && <>
             <div className="flex flex-wrap gap-1.5">
-              <Button onClick={() => setPeople([...people, { name: "", role: "", at: null, description: "" }])}>＋ Person</Button>
-              {!!places.length && <Button onClick={keepers} title="One person for each place inside, with the usual role">＋ Someone to run each place</Button>}
-              <Button onClick={() => setCreatures([...creatures, { name: "", srd_ref: "", count: 1, at: null }])}>＋ Creatures</Button>
+              <Button onClick={() => setPeople([...people, { name: "", role: "", at: null, description: "" }])}><Icon of={Plus} /> Person</Button>
+              {!!places.length && <Button onClick={keepers} title="One person for each place inside, with the usual role"><Icon of={Plus} /> Someone to run each place</Button>}
+              <Button onClick={() => setCreatures([...creatures, { name: "", srd_ref: "", count: 1, at: null }])}><Icon of={Plus} /> Creatures</Button>
             </div>
             {people.map((p, i) => (
               <div key={`p${i}`} className={row}>
@@ -313,14 +313,6 @@ export function FoundWizard({ start, pos, spot, branch, day, onClose, onFounded 
           </>}
           <ErrorBox error={err} />
         </div>
-        <div className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
-          <Button variant="ghost" onClick={() => (step ? setStep(step - 1) : onClose())} disabled={busy}>{step ? "← Back" : "Cancel"}</Button>
-          <div className="flex-1" />
-          {busy && <Spinner />}
-          {step < WIZ_STEPS.length - 1 && <Button onClick={() => setStep(step + 1)} disabled={!name.trim()}>Next →</Button>}
-          <Button variant="primary" onClick={found} disabled={busy || !name.trim()}>Found {name.trim() || "it"}</Button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -3,6 +3,7 @@ import { api, NamedDoc, PlaceDetail } from "../../api";
 import { confirmWrite, Follow, RefPicker, useWritable } from "../cardParts";
 import { Badge, Button, cx, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../../ui";
 import { Section } from "./CardParts";
+import { Icon, Pencil, Plus, X } from "../../icons";
 
 const TIE_LABELS = ["ally", "friend", "family", "lover", "liege", "vassal", "employer", "servant", "mentor", "student",
   "patron", "informant", "debtor", "creditor", "rival", "enemy"];
@@ -26,7 +27,7 @@ export function TiesEditor({ detail, branch, day, go, onChanged }: {
       {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800" title="Change this feeling"
         onClick={() => setDraft(r.way === "out"
           ? { a: me.id, aName: me.name, b: r.id, bName: r.name, trust: r.trust ?? 0, label: r.label ?? "", old: true }
-          : { a: r.id, aName: r.name, b: me.id, bName: me.name, trust: r.trust ?? 0, label: r.label ?? "", old: true })}>✎</button>}
+          : { a: r.id, aName: r.name, b: me.id, bName: me.name, trust: r.trust ?? 0, label: r.label ?? "", old: true })}><Icon of={Pencil} /></button>}
     </li>
   );
   const out = rel.filter((r) => r.way === "out"), inn = rel.filter((r) => r.way === "in");
@@ -35,7 +36,7 @@ export function TiesEditor({ detail, branch, day, go, onChanged }: {
       <div className="mt-3 flex items-center justify-between">
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">How {detail.name} feels</div>
         {!draft && writable && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800"
-          onClick={() => setDraft({ a: me.id, aName: me.name, b: "", bName: "", trust: 0, label: "", old: false })}>＋ A tie</button>}
+          onClick={() => setDraft({ a: me.id, aName: me.name, b: "", bName: "", trust: 0, label: "", old: false })}><Icon of={Plus} /> A tie</button>}
       </div>
       {draft && <TieForm draft={draft} branch={branch} day={day} onCancel={() => setDraft(null)}
         onDone={() => { setDraft(null); onChanged(); }} />}
@@ -62,7 +63,7 @@ function TieForm({ draft, branch, day, onCancel, onDone }: {
   }, [draft, branch, day]);
   const other = draft.old ? draft.bName : choices.find((c) => c.id === b)?.name ?? "them";
   const send = async (end: boolean) => {
-    if (!confirmWrite(end ? "Ending the tie" : "Saving the tie")) return;
+    if (!(await confirmWrite(end ? "Ending the tie" : "Saving the tie"))) return;
     setBusy(true); setErr(null);
     try {
       await api.tie({ a: draft.a, b, trust, label, both, end, branch, day });
@@ -122,7 +123,7 @@ export function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
       .catch((e) => setErr((e as Error).message));
   }, [adding, mode, branch, day]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async (other: string, k: "KNOWS" | "BELIEVES" | null, what: string) => {
-    if (!confirmWrite(what)) return;
+    if (!(await confirmWrite(what))) return;
     setBusy(true); setErr(null);
     try {
       await api.knows(mode === "knows" ? { agent: detail.id, fact: other, kind: k, branch, day }
@@ -138,7 +139,7 @@ export function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">
           {mode === "knows" ? `What ${detail.name} knows of` : `Who knows of ${detail.name}`}
         </div>
-        {!adding && writable && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800" onClick={() => setAdding(true)}>＋ Add</button>}
+        {!adding && writable && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800" onClick={() => setAdding(true)}><Icon of={Plus} /> Add</button>}
       </div>
       {adding && (
         <div className="mt-1 space-y-2 rounded-lg border border-ink-700 bg-ink-950/50 p-2.5">
@@ -166,7 +167,7 @@ export function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
               {r.kind === "BELIEVES" && <Badge tone="violet">believes</Badge>}
               {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ink-400 hover:text-rose-300" disabled={busy} aria-label={`Forget ${r.name}`}
                 title={mode === "knows" ? "Forget it from this day" : "They forget it from this day"}
-                onClick={() => send(r.id, null, "Forgetting it")}>✕</button>}
+                onClick={() => send(r.id, null, "Forgetting it")}><Icon of={X} /></button>}
             </li>
           ))}
         </ul>

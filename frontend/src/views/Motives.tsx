@@ -109,7 +109,7 @@ function useSend(onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const send = async (what: string, fn: () => Promise<unknown>) => {
-    if (!confirmWrite(what)) return;
+    if (!(await confirmWrite(what))) return;
     setBusy(true); setErr(null);
     try { await fn(); onDone(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };

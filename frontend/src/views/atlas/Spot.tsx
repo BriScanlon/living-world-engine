@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { MATERIALS } from "../MapKey";
 import { useEffect, useRef, useState } from "react";
 import maplibregl, { Map as MlMap } from "maplibre-gl";
@@ -9,6 +8,7 @@ import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../../ui";
 import { PLACE_ICONS, WORKINGS, KIND_CHIPS, SETTLE_CHIPS, SETTLEMENT_KINDS, HELD_KINDS, POPULATION_GUESS, kindAt } from "./mapLayers";
 import { FoundWizard } from "./FoundWizard";
 import { PLACE_KINDS } from "./EditDoc";
+import { GameIcon, Icon, Plus, X } from "../../icons";
 
 /** Right-click or long-press on the globe: what to do at that spot. */
 export function SpotMenu({ at, onAdd, onLocalMap, onDungeon, onClose }: {
@@ -26,13 +26,13 @@ export function SpotMenu({ at, onAdd, onLocalMap, onDungeon, onClose }: {
       <div className="absolute inset-0 z-20" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <div role="menu" className="absolute z-30 w-48 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-xl shadow-black/60"
         style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 12rem))` }}>
-        <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
+        <button role="menuitem" className={item} onClick={onAdd}><Icon of={Plus} /> Add a place here</button>
         <button role="menuitem" className={item} onClick={onDungeon}
-          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for your tabletop">⛏ Dungeon here…</button>
+          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for your tabletop"><GameIcon name="dungeon-gate" /> Dungeon here…</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(true)}
-          title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)">⚔️ Battle map here</button>
+          title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)"><GameIcon name="crossed-swords" /> Battle map here</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(false)}
-          title="Everything that can be made here: a town's plan, battle maps (one or a whole area), a painting from the words">✦ Local map here…</button>
+          title="Everything that can be made here: a town's plan, battle maps (one or a whole area), a painting from the words"><GameIcon name="treasure-map" /> Local map here…</button>
         <button role="menuitem" className={cx(item, "text-ink-400")} onClick={onClose}>Cancel</button>
       </div>
     </>
@@ -106,7 +106,7 @@ export function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
     return () => document.removeEventListener("keydown", key);
   }, [onClose, wizard]);
   const save = async () => {
-    if (!confirmWrite("Adding the place")) return;
+    if (!(await confirmWrite("Adding the place"))) return;
     setBusy(true); setErr(null);
     try {
       const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim() || "place", lon: pos.lon, lat: pos.lat };
@@ -134,7 +134,7 @@ export function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
     <div className={panelCls} role="dialog" aria-label="Add a place here">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-display text-base text-ink-100">A new place</h3>
-        <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}>✕</button>
+        <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}><Icon of={X} /></button>
       </div>
       <p className="mb-2 text-xs text-ink-400">{where ?? <Spinner />} <span className="text-ink-500">· drag the pin to move it</span></p>
       <div className="space-y-2">
@@ -227,9 +227,9 @@ export function AddHere({ at, mapRef, branch, day, onClose, onAdded }: {
         </div>
         <p className="text-[11px] text-ink-500">It exists from day {day ?? "now"}.</p>
       </div>
-      {wizard && createPortal(
+      {wizard && (
         <FoundWizard start={{ name, kind: kind.trim(), population, holder, port, description }} pos={pos} spot={spot}
-          branch={branch} day={day} onClose={() => setWizard(false)} onFounded={onAdded} />, document.body)}
+          branch={branch} day={day} onClose={() => setWizard(false)} onFounded={onAdded} />)}
     </div>
   );
 }
@@ -245,7 +245,7 @@ export function MovePin({ place, mapRef, branch, day, onClose, onMoved }: {
   useDragPin(mapRef, place, setPos);
   const moved = pos.lon !== place.lon || pos.lat !== place.lat;
   const save = async () => {
-    if (!confirmWrite("Moving the place")) return;
+    if (!(await confirmWrite("Moving the place"))) return;
     setBusy(true); setErr(null);
     try {
       await api.editDoc(place.id, { changes: { lon: pos.lon, lat: pos.lat }, branch, day });

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, type DungeonLevel, type DungeonPlan, type DungeonSpec, type DungeonSuggest } from "../api";
 import { Button, ErrorBox, Field, Spinner, cx, inputCls } from "../ui";
 import { confirmWrite } from "./cardParts";
+import { Modal } from "../dialogs";
 import { ArrowLeft, ArrowRight, GameIcon, Icon, Play, RotateCcw } from "../icons";
 
 const STEPS = ["Kind", "Denizens", "Size", "Story", "Preview"];
@@ -48,11 +49,6 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
       setLevels(s.levels); setRooms(s.rooms); setPartyLevel(s.party.level); setPartySize(s.party.size);
     }).catch((e) => setErr(String(e?.message ?? e)));
   }, [at.lon, at.lat, branch, day]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    document.addEventListener("keydown", key, true);
-    return () => document.removeEventListener("keydown", key, true);
-  }, [onClose]);
 
   const k = sug?.kinds.find((x) => x.id === kind);
   const offered = (h: string) => !h || !!sug?.kinds.some((x) => x.hooks.includes(h) || x.styles.some((f) => f.hooks.includes(h)));
@@ -90,7 +86,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   };
   const next = () => { if (step === 3) void preview(); setStep(step + 1); };
   const save = async () => {
-    if (!confirmWrite("Making the dungeon")) return;
+    if (!(await confirmWrite("Making the dungeon"))) return;
     setBusy(true); setErr(null);
     try {
       const r = await api.dungeonSave({ ...spec(), branch, day });
@@ -101,9 +97,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
   const chip = (on: boolean) => cx("rounded-full border px-2 py-0.5 text-xs",
     on ? "border-ember-400 bg-ember-500/20 text-ember-100" : "border-ink-600 text-ink-300 hover:border-ink-400");
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2" onClick={onClose}>
-      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Make a dungeon">
+    <Modal open onClose={onClose} label="Make a dungeon" className="max-w-3xl">
         <div className="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
           <span className="font-semibold text-ink-100"><GameIcon name="dungeon-gate" className="text-ember-300" /> A dungeon here</span>
           <span className="text-xs text-ink-400">
@@ -270,8 +264,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
           {step < 4 && <Button disabled={!sug || busy} onClick={next}>Next <Icon of={ArrowRight} /></Button>}
           {step === 4 && <Button variant="primary" disabled={!plan || busy} onClick={() => void save()}>Make it</Button>}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
