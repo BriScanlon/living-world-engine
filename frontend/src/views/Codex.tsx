@@ -1,5 +1,6 @@
 // The codex: the world's people, factions, places and creatures/things as lists, without the map. Sort, filter, see
-// who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
+// who needs attention (nobody knows of them, nothing drives them), open one's card (in a side panel on wide screens,
+// on its own page on narrow ones: views/CardPage.tsx), or make a new one.
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Day } from "../calendar";
 import { api, Branch, CodexKind, CodexRow, COMPANY_KINDS, NamedDoc, WROTE_EVENT } from "../api";
@@ -11,6 +12,7 @@ import { askNewFaction } from "./NewFaction";
 import { WorldDungeons } from "./WorldDungeons";
 import { Dialog } from "../dialogs";
 import { ChevronDown, ChevronUp, GameIcon, Icon, Plus } from "../icons";
+import { CardView } from "./CardPage";
 
 const TABS: { tab: CodexTab; label: string }[] = [
   { tab: "people", label: "People" }, { tab: "factions", label: "Factions" },
@@ -87,7 +89,10 @@ function needs(kind: CodexKind, r: CodexRow): string | null {
   return null;
 }
 
-export default function Codex({ tab, branches }: { tab: CodexTab; branches: Branch[] }) {
+/** Wide enough for the list and the card side by side; narrower screens open the card's own page. */
+const SIDE_BY_SIDE = "(min-width: 1024px)";
+
+export default function Codex({ tab, branches, writable = true }: { tab: CodexTab; branches: Branch[]; writable?: boolean }) {
   const [branch, setBranch] = useState("main");
   const [rows, setRows] = useState<CodexRow[] | null>(null);
   const [day, setDay] = useState<number | null>(null);
@@ -97,6 +102,8 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
   const [attention, setAttention] = useState(false);
   const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: "name", down: false });
   const [making, setMaking] = useState(false);
+  const [open_, setOpen] = useState<string | null>(null);  // the card in the side panel
+  useEffect(() => setOpen(null), [tab, branch]);
   useEffect(() => setConfirmWrite(() => true), []);  // the codex writes on the latest day, whatever the atlas showed
   const load = useCallback(() => {
     setErr(null);
@@ -129,7 +136,11 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
   };
   const [dungeons, setDungeons] = useState(false);
   const flagged = (rows ?? []).filter((r) => needs(tab, r)).length;
-  const open = (id: string) => navigate({ page: "world", place: id, forecast: branch !== "main" ? branch : undefined });
+  const forecast = branch !== "main" ? branch : undefined;
+  const open = (id: string) => {
+    if (matchMedia(SIDE_BY_SIDE).matches) setOpen(id);
+    else navigate({ page: "card", id, forecast });
+  };
   const make = async () => {
     if (tab === "factions") {
       const f = await askNewFaction("", branch, null);
@@ -165,7 +176,8 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
         </div>
       </nav>
       {dungeons && <WorldDungeons onClose={() => setDungeons(false)} onMade={load} />}
-      <Card>
+      <div className={cx(open_ && "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)] lg:items-start lg:gap-4")}>
+      <Card className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <input type="search" aria-label="Search names and columns" className={cx(inputCls, "w-full sm:!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
           {FILTERS[tab].map((k) => (
@@ -230,7 +242,8 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
                 {shown.map((r) => {
                   const flag = needs(tab, r);
                   return (
-                    <tr key={r.id} onClick={() => open(r.id)} className="cursor-pointer border-b border-ink-900 hover:bg-ink-800/60 focus-within:bg-ink-800/60">
+                    <tr key={r.id} onClick={() => open(r.id)} aria-selected={open_ === r.id}
+                      className={cx("cursor-pointer border-b border-ink-900 hover:bg-ink-800/60 focus-within:bg-ink-800/60", open_ === r.id && "bg-ink-800/80")}>
                       <td className="px-2 py-1.5">
                         <span className="flex items-center gap-1.5">
                           {tab === "factions" && <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: r.color ?? "#555" }} />}
@@ -255,6 +268,13 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
           </div>
         )}
       </Card>
+      {open_ && (
+        <aside aria-label="The open card" className="scroll-thin hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1">
+          <CardView key={`${branch}|${open_}`} id={open_} branch={branch} day={null} writable={writable} mode="panel"
+            onClose={() => setOpen(null)} pageLink />
+        </aside>
+      )}
+      </div>
       {making && <MakeAt tab={tab} branch={branch} onClose={() => setMaking(false)} onDone={() => { setMaking(false); load(); }} />}
     </div>
   );
@@ -312,7 +332,7 @@ function NewCompany({ at, branch, onDone, onCancel }: { at: NamedDoc; branch: st
     api.names(["Character"], branch, null).then(setPeople).catch(() => undefined);
   }, [branch]);
   const save = async () => {
-    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       const n = parseInt(troops, 10);
@@ -359,7 +379,7 @@ function NewInside({ parent, branch, onDone, onCancel }: { parent: NamedDoc; bra
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const save = async () => {
-    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       await api.addDoc({ type: "Location", fields: { name: name.trim(), location_type: kind, parent: parent.id,

@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { LogEntry } from '../lib/types'
 import { Button, Panel } from './ui'
+import type { LucideIcon } from 'lucide-react'
+import { ask } from '../dialogs'
+import { House, Icon, MapIcon, Pencil, X } from '../icons'
 
-const ICON: Record<LogEntry['kind'], string> = { note: '✎', map: '▦', scene: '⌂' }
+const ICON: Record<LogEntry['kind'], LucideIcon> = { note: Pencil, map: MapIcon, scene: House }
 
 function clock(at: number) {
   return new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -32,7 +35,7 @@ export function SessionLog({ entries, toast }: { entries: LogEntry[]; toast: (m:
   }
 
   const newSession = async () => {
-    if (!confirm('Start a new session? This clears the log (pull it into the world engine first).')) return
+    if (!(await ask({ title: 'Start a new session?', body: 'This clears the log: pull it into the world engine first.', yes: 'Start a new session' }))) return
     await api.newSession().catch((e) => toast((e as Error).message, 'error'))
   }
 
@@ -52,12 +55,12 @@ export function SessionLog({ entries, toast }: { entries: LogEntry[]; toast: (m:
             rows={2}
             maxLength={2000}
             placeholder="What just happened? e.g. The party sank the Guild's barge"
-            className="min-w-0 flex-1 resize-y rounded-lg bg-slate-800 px-2.5 py-1.5 text-sm text-slate-100 ring-1 ring-white/10 placeholder:text-slate-500 focus:outline-none focus:ring-amber-400/60"
+            className="min-w-0 flex-1 resize-y rounded-lg bg-ink-800 px-2.5 py-1.5 text-sm text-ink-100 ring-1 ring-ink-700 placeholder:text-ink-400 focus:outline-none focus:ring-ember-400/60"
           />
           <Button variant="primary" disabled={busy || !text.trim()} onClick={add} title="Add note (Ctrl+Enter)">Add</Button>
         </div>
         {entries.length === 0 ? (
-          <p className="text-slate-500">
+          <p className="text-ink-400">
             Nothing yet. Maps you show and world scenes you open are logged here automatically. The world engine's
             Session Forecaster can pull this log into the next forecast.
           </p>
@@ -65,15 +68,16 @@ export function SessionLog({ entries, toast }: { entries: LogEntry[]; toast: (m:
           <ol className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
             {entries.slice().reverse().map((e) => (
               <li key={e.id} className="group flex gap-2">
-                <span className="w-10 shrink-0 font-mono text-[11px] leading-5 text-slate-500">{clock(e.at)}</span>
-                <span className={`shrink-0 leading-5 ${e.kind === 'note' ? 'text-amber-300' : 'text-slate-500'}`}>{ICON[e.kind] ?? '·'}</span>
-                <span className={`min-w-0 flex-1 whitespace-pre-wrap leading-5 ${e.kind === 'note' ? 'text-slate-100' : 'text-slate-400'}`}>{e.text}</span>
+                <span className="w-10 shrink-0 font-mono text-[11px] leading-5 text-ink-400">{clock(e.at)}</span>
+                <span className={`shrink-0 leading-5 ${e.kind === 'note' ? 'text-ember-300' : 'text-ink-400'}`}>{ICON[e.kind] ? <Icon of={ICON[e.kind]} /> : '·'}</span>
+                <span className={`min-w-0 flex-1 whitespace-pre-wrap leading-5 ${e.kind === 'note' ? 'text-ink-100' : 'text-ink-400'}`}>{e.text}</span>
                 <button
-                  className="shrink-0 text-xs text-slate-600 opacity-0 hover:text-red-400 group-hover:opacity-100"
+                  className="shrink-0 text-xs text-ink-600 opacity-0 hover:text-rose-400 group-hover:opacity-100"
                   title="Remove"
+                  aria-label="Remove"
                   onClick={() => api.deleteLogEntry(e.id).catch((err) => toast((err as Error).message, 'error'))}
                 >
-                  ✕
+                  <Icon of={X} />
                 </button>
               </li>
             ))}

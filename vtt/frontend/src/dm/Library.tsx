@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import type { Asset } from '../lib/types'
 import { Button, Panel, Segmented } from './ui'
+import { ask, askText } from '../dialogs'
+import { Icon, Pencil, Play, Trash2, Upload, User, X } from '../icons'
 
 type Toast = (m: string, l?: 'info' | 'warn' | 'error' | 'success') => void
 
@@ -43,12 +45,12 @@ export function Library({ version, currentMapId, toast }: { version: number; cur
     }
   }
   const rename = async (a: Asset) => {
-    const title = window.prompt('Rename map', a.title)?.trim()
+    const title = (await askText({ title: 'Rename map', value: a.title, yes: 'Rename' }))?.trim()
     if (!title || title === a.title) return
     await api.rename(a.id, title).catch((e) => toast((e as Error).message, 'error'))
   }
   const remove = async (a: Asset) => {
-    if (!window.confirm(`Delete “${a.title}” and its files? This cannot be undone.`)) return
+    if (!(await ask({ title: `Delete “${a.title}”?`, body: 'Its files go too. This cannot be undone.', yes: 'Delete', danger: true }))) return
     await api.remove(a.id).catch((e) => toast((e as Error).message, 'error'))
   }
 
@@ -61,7 +63,7 @@ export function Library({ version, currentMapId, toast }: { version: number; cur
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter…"
-            className="w-36 rounded-lg bg-slate-800 px-2.5 py-1 text-sm ring-1 ring-white/10 outline-none focus:ring-amber-400 sm:w-48"
+            className="w-36 rounded-lg bg-ink-800 px-2.5 py-1 text-sm ring-1 ring-ink-700 outline-none focus:ring-ember-400 sm:w-48"
           />
           <div className="w-40">
             <Segmented
@@ -82,7 +84,7 @@ export function Library({ version, currentMapId, toast }: { version: number; cur
       }
     >
       {!loading && shown.length === 0 && (
-        <p className="py-8 text-center text-sm text-slate-500">
+        <p className="py-8 text-center text-sm text-ink-400">
           {assets.length === 0
             ? kind === 'map'
               ? 'No maps yet — generate one, import an Inkarnate export, or run scripts/seed_starter_assets.py.'
@@ -135,7 +137,7 @@ function MapCard({
 
   return (
     <div
-      className={`group overflow-hidden rounded-lg bg-slate-800/70 ring-1 transition ${onTable ? 'ring-2 ring-amber-400' : 'ring-white/10 hover:ring-white/25'}`}
+      className={`group overflow-hidden rounded-lg bg-ink-800/70 ring-1 transition ${onTable ? 'ring-2 ring-ember-400' : 'ring-ink-700 hover:ring-ink-600'}`}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
@@ -155,7 +157,7 @@ function MapCard({
           />
         )}
         <div className="absolute top-1.5 left-1.5 flex gap-1">
-          <Badge tone={isVideo ? 'emerald' : 'slate'}>{isVideo ? '▶ loop' : 'static'}</Badge>
+          <Badge tone={isVideo ? 'emerald' : 'slate'}>{isVideo ? <><Icon of={Play} /> loop</> : 'still'}</Badge>
           {a.pack && <Badge tone="sky">{a.pack}</Badge>}
           {a.mock && <Badge tone="fuchsia">mock</Badge>}
           {a.tags?.some((t) => t.startsWith('lwe:') || t.startsWith('lwe-overland:')) && (
@@ -167,7 +169,7 @@ function MapCard({
         </div>
         {onTable && (
           <div className="absolute top-1.5 right-1.5">
-            <Badge tone="amber">ON TABLE</Badge>
+            <Badge tone="amber">On the table</Badge>
           </div>
         )}
         <button
@@ -175,26 +177,26 @@ function MapCard({
           onClick={() => onPush(a)}
           className="absolute inset-0 flex items-center justify-center bg-black/50 text-sm font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
         >
-          {a.asset_type === 'token' ? '◉ Place on Table' : '⇧ Push to Table'}
+          {a.asset_type === 'token' ? <><Icon of={User} /> Place on the table</> : <><Icon of={Upload} /> Put on the table</>}
         </button>
       </div>
       <div className="flex items-center gap-1 px-2.5 py-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-slate-200" title={a.title}>
+          <div className="truncate text-sm font-medium text-ink-200" title={a.title}>
             {a.title}
           </div>
-          <div className="truncate text-[11px] text-slate-500" title={a.description ?? a.motion_prompt ?? ''}>
+          <div className="truncate text-[11px] text-ink-400" title={a.description ?? a.motion_prompt ?? ''}>
             {a.source} · {new Date(a.created_at * 1000).toLocaleDateString()}
           </div>
         </div>
         <Button variant="primary" className="px-2 py-1 text-xs" onClick={() => onPush(a)}>
-          {a.asset_type === 'token' ? 'Place' : 'Push'}
+          {a.asset_type === 'token' ? 'Place' : 'Show'}
         </Button>
-        <Button variant="subtle" className="px-1.5 py-1 text-xs" onClick={() => onRename(a)} title="Rename">
-          ✎
+        <Button variant="subtle" className="px-1.5 py-1 text-xs" onClick={() => onRename(a)} title="Rename" aria-label="Rename">
+          <Icon of={Pencil} />
         </Button>
-        <Button variant="subtle" className="px-1.5 py-1 text-xs hover:text-red-400" onClick={() => onDelete(a)} title="Delete">
-          🗑
+        <Button variant="subtle" className="px-1.5 py-1 text-xs hover:text-rose-400" onClick={() => onDelete(a)} title="Delete" aria-label="Delete">
+          <Icon of={Trash2} />
         </Button>
       </div>
     </div>
@@ -203,32 +205,33 @@ function MapCard({
 
 function TokenCard({ asset: a, onDelete }: { asset: Asset; onDelete: (a: Asset) => void }) {
   return (
-    <div className="group relative rounded-lg bg-slate-800/70 p-2 text-center ring-1 ring-white/10">
+    <div className="group relative rounded-lg bg-ink-800/70 p-2 text-center ring-1 ring-ink-700">
       <img src={a.thumb_url ?? a.media_url} alt={a.title} className="mx-auto aspect-square w-full object-contain" loading="lazy" />
-      <div className="mt-1 truncate text-xs text-slate-300" title={a.description ?? ''}>
+      <div className="mt-1 truncate text-xs text-ink-300" title={a.description ?? ''}>
         {a.title}
       </div>
-      <a href={a.media_url} download className="text-[11px] text-amber-300/80 hover:text-amber-200">
+      <a href={a.media_url} download className="text-[11px] text-ember-300/80 hover:text-ember-200">
         Download
       </a>
       <button
         type="button"
         onClick={() => onDelete(a)}
-        className="absolute top-1 right-1 rounded px-1 text-xs text-slate-500 opacity-0 group-hover:opacity-100 hover:text-red-400"
+        className="absolute top-1 right-1 rounded px-1 text-xs text-ink-400 opacity-0 group-hover:opacity-100 hover:text-rose-400"
         title="Delete"
+        aria-label="Delete"
       >
-        ✕
+        <Icon of={X} />
       </button>
     </div>
   )
 }
 
 const tones = {
-  slate: 'bg-slate-900/80 text-slate-300',
+  slate: 'bg-ink-900/80 text-ink-300',
   emerald: 'bg-emerald-900/80 text-emerald-200',
   sky: 'bg-sky-900/80 text-sky-200',
   fuchsia: 'bg-fuchsia-900/80 text-fuchsia-200',
-  amber: 'bg-amber-500 text-slate-950',
+  amber: 'bg-ember-500 text-ink-950',
 }
 function Badge({ tone, children }: { tone: keyof typeof tones; children: React.ReactNode }) {
   return <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${tones[tone]}`}>{children}</span>

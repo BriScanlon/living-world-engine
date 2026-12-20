@@ -32,7 +32,7 @@ export default function EndIt({ detail, branch, day, onCancel, onEnded }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const go = async () => {
-    if (!confirmWrite(`Ending ${detail.name}`)) return;
+    if (!(await confirmWrite(`Ending ${detail.name}`))) return;
     setBusy(true); setErr(null);
     try {
       const r = await api.endDoc({ id: detail.id, how, note: note.trim() || null, record, branch, day });

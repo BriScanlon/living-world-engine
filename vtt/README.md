@@ -1,4 +1,6 @@
-# Local-AI Tabletop VTT
+# Living World Engine · Tabletop
+
+(Formerly "Local-AI Tabletop VTT"; it shares the engine's look, kit and icons: see the main README's *Look*.)
 
 An open-source (MIT) virtual tabletop engine for a **physical 32" 4K monitor laid flat on the table**.
 It runs entirely on your LAN, draws a **calibrated 1-inch hex grid** that matches real miniature

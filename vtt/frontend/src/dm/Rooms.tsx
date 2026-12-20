@@ -36,9 +36,9 @@ export function RoomList({ state, sync, rooms, compact = false }: {
     sync.sendFogOp({ mode, shape: 'poly', pts: r.pts })
   }
   const frame = (r: MapRoom) => sync.patch('view', { cx: r.centre[0], cy: r.centre[1] })
-  if (!state.map) return <p className="text-sm text-slate-500">No map on the table.</p>
+  if (!state.map) return <p className="text-sm text-ink-400">No map on the table.</p>
   if (!rooms.length) {
-    return <p className="text-sm text-slate-500">This map has no rooms to reveal: brush the fog by hand. Maps drawn in Map Studio (dungeon levels) list their rooms here.</p>
+    return <p className="text-sm text-ink-400">This map has no rooms to reveal: brush the fog by hand. Maps drawn in Map Studio (dungeon levels) list their rooms here.</p>
   }
   return (
     <ul className={compact ? 'flex flex-wrap gap-1.5' : 'space-y-1.5'}>
@@ -46,7 +46,7 @@ export function RoomList({ state, sync, rooms, compact = false }: {
         <li key={`${i}-${r.name}`} className={compact
           ? 'flex items-center gap-1 rounded-lg bg-white/5 py-0.5 pr-0.5 pl-2 text-xs ring-1 ring-white/10'
           : 'flex items-center gap-2 text-sm'}>
-          <span className={`min-w-0 truncate ${compact ? '' : 'flex-1'} ${r.secret ? 'text-fuchsia-300' : 'text-slate-200'}`}
+          <span className={`min-w-0 truncate ${compact ? '' : 'flex-1'} ${r.secret ? 'text-fuchsia-300' : 'text-ink-200'}`}
             title={r.secret ? 'Secret: hidden from the players until you reveal it' : undefined}>
             {r.name}{r.secret ? ' (secret)' : ''}
           </span>

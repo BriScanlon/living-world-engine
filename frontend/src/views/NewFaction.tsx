@@ -33,7 +33,7 @@ export function NewFactionDialog({ name: start, branch, day, onClose, onMade }: 
     api.names(["Character", "Faction", "Location", "Item", "Monster", "Province"], branch, day).then(setThings).catch(() => undefined);
   }, [branch, day]);
   const save = async () => {
-    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       const fields: Record<string, unknown> = { name: name.trim(), is_major: major, color };

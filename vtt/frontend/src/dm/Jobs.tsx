@@ -1,5 +1,6 @@
 import type { Job } from '../lib/types'
 import { Panel, ProgressBar } from './ui'
+import { Film, Icon, MapIcon, Palette, Sparkles, User } from '../icons'
 
 const STAGES: Record<Job['kind'], { key: Job['stage']; label: string }[]> = {
   generate: [
@@ -31,21 +32,21 @@ export function Jobs({ jobs }: { jobs: Job[] }) {
   return (
     <Panel title="AI Jobs">
       {visible.length === 0 ? (
-        <p className="text-sm text-slate-500">No jobs yet. Generate or import a map to see live progress here.</p>
+        <p className="text-sm text-ink-400">No jobs yet. Generate or import a map to see live progress here.</p>
       ) : (
         <ul className="space-y-3">
           {visible.map((job) => {
             const current = ORDER.indexOf(job.stage)
             const tone = job.status === 'error' ? 'red' : job.status === 'done' ? 'green' : 'amber'
             return (
-              <li key={job.id} className="rounded-lg bg-slate-800/60 p-3 ring-1 ring-white/5">
+              <li key={job.id} className="rounded-lg bg-ink-800/60 p-3 ring-1 ring-ink-800">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="truncate text-sm text-slate-200" title={title(job)}>
-                    {job.kind === 'animate' ? '🎞️' : job.kind === 'token' ? '◉' : job.kind === 'studio_pack' ? '🎨' : job.kind === 'plan' ? '🗺️' : '✦'} {title(job)}
+                  <span className="truncate text-sm text-ink-200" title={title(job)}>
+                    <Icon of={job.kind === 'animate' ? Film : job.kind === 'token' ? User : job.kind === 'studio_pack' ? Palette : job.kind === 'plan' ? MapIcon : Sparkles} className="text-ink-400" /> {title(job)}
                   </span>
                   <span
                     className={`shrink-0 text-xs font-medium ${
-                      tone === 'red' ? 'text-red-400' : tone === 'green' ? 'text-emerald-400' : 'text-amber-300'
+                      tone === 'red' ? 'text-rose-400' : tone === 'green' ? 'text-emerald-400' : 'text-ember-300'
                     }`}
                   >
                     {job.status === 'running' ? `${Math.round(job.progress * 100)}%` : job.stage_label ?? job.status}
@@ -63,10 +64,10 @@ export function Jobs({ jobs }: { jobs: Job[] }) {
                         key={s.key}
                         className={`flex-1 rounded px-1.5 py-0.5 text-center text-[10px] font-medium ${
                           active
-                            ? 'bg-amber-500/25 text-amber-200'
+                            ? 'bg-ember-500/25 text-ember-200'
                             : done
                               ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-white/5 text-slate-500'
+                              : 'bg-ink-800/60 text-ink-400'
                         }`}
                       >
                         {s.label}
@@ -75,7 +76,7 @@ export function Jobs({ jobs }: { jobs: Job[] }) {
                   })}
                 </div>
                 {(job.error || job.message) && (
-                  <p className={`mt-1.5 line-clamp-2 text-xs ${job.error ? 'text-red-400' : 'text-slate-500'}`}>
+                  <p className={`mt-1.5 line-clamp-2 text-xs ${job.error ? 'text-rose-400' : 'text-ink-400'}`}>
                     {job.error ?? job.message}
                   </p>
                 )}

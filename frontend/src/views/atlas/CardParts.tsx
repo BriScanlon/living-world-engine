@@ -2,7 +2,8 @@ import { MATERIALS } from "../MapKey";
 import { useEffect, useRef, useState } from "react";
 import { api, MapBrief, NamedDoc, PaintStatus, PartyKnows, PlaceDetail, VttMap } from "../../api";
 import { confirmWrite, Follow, RefPicker } from "../cardParts";
-import { Button, cx, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../../ui";
+import { Button, cx, ErrorBox, Field, inputCls, Spinner, TrustBar, AiBadge } from "../../ui";
+import { Icon, Play, Send, Sparkles, Users, X } from "../../icons";
 
 const ICON_OF: Record<string, string> = Object.fromEntries(MATERIALS.map(([m, i]) => [m, i]));
 const madeText = (made: Record<string, number>, top = 6) => Object.entries(made).sort((a, b) => b[1] - a[1]).slice(0, top)
@@ -83,7 +84,7 @@ export function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDet
   const [err, setErr] = useState<string | null>(null);
   const p = detail.party!;
   const set = async (state: "visited" | "heard" | "unknown") => {
-    if (!confirmWrite("Marking what the party knows")) return;
+    if (!(await confirmWrite("Marking what the party knows"))) return;
     setBusy(true); setErr(null);
     try { await api.markParty({ place: detail.id, state, branch, day }); onChanged(); }
     catch (e) { setErr((e as Error).message); }
@@ -161,16 +162,16 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
           <li key={m.id} className="flex items-center gap-2 rounded-lg border border-ink-800 p-1.5">
             {m.thumb ? <img src={m.thumb} alt="" className="h-10 w-16 rounded object-cover" /> : <div className="h-10 w-16 rounded bg-ink-800" />}
             <div className="min-w-0 flex-1 text-sm">
-              <div className="truncate text-ink-100">{m.name}</div>
+              <div className="flex items-center gap-1.5 text-ink-100"><span className="truncate">{m.name}</span>{m.painted && <AiBadge />}</div>
               <div className="text-xs text-ink-400">{m.kind} map · from day {m.from_day}</div>
             </div>
             <Button variant="primary" disabled={!!busy} onClick={() => run("show", async () => {
               const r = await api.toTable(detail.id, { branch, day, map_doc_id: m.id });
               return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}).`;
-            })}>{busy === "show" ? <Spinner /> : "▶"} Show</Button>
-            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => confirmWrite("Unlinking the map") && run("unlink", async () => {
+            })}>{busy === "show" ? <Spinner /> : <Icon of={Play} />} Show</Button>
+            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={async () => (await confirmWrite("Unlinking the map")) && run("unlink", async () => {
               await api.unlinkMap(m.id, branch, day); onChanged(); return "Unlinked.";
-            })}>✕</Button>
+            })}><Icon of={X} /></Button>
           </li>
         ))}
       </ul>
@@ -178,7 +179,7 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
         <Button className="mt-1" disabled={!!busy} onClick={() => run("scene", async () => {
           const r = await api.toTable(detail.id, { branch, day });
           return `Scene sent to your tabletop (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}). Link a map to show it to the players too.`;
-        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to your tabletop</Button>
+        })}>{busy === "scene" ? <Spinner /> : <Icon of={Send} />} Send the scene to your tabletop</Button>
       )}
       <div className="mt-2 flex gap-1.5">
         <select className={cx(inputCls, "py-1 text-xs")} value={pick}
@@ -187,7 +188,7 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
           <option value="">{library ? "Link a map from the tabletop library…" : "Loading the tabletop library…"}</option>
           {library?.map((m) => <option key={m.id} value={m.id}>{m.title}{m.source ? ` (${m.source})` : ""}</option>)}
         </select>
-        <Button disabled={!pick || !!busy} onClick={() => confirmWrite("Linking the map") && run("link", async () => {
+        <Button disabled={!pick || !!busy} onClick={async () => (await confirmWrite("Linking the map")) && run("link", async () => {
           await api.linkMap(detail.id, { vtt_map_id: pick, branch, day });
           setPick(""); onChanged();
           return `Linked from day ${day ?? "now"}.`;
@@ -227,7 +228,7 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
   };
 
   const paint = async () => {
-    if (!brief || !confirmWrite("Painting the map")) return;
+    if (!brief || !(await confirmWrite("Painting the map"))) return;
     setErr(null);
     try {
       const r = await api.paintMap(detail.id, { branch, day: brief.day, description: text !== brief.description ? text : undefined });
@@ -251,10 +252,10 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
       {!brief && (
         <div className="flex flex-wrap gap-1.5">
           <Button disabled={busy || !!running} onClick={open} title="Paint a battle map of this place as it is now, from world state">
-            ✦ Paint it as it is{day !== null ? ` on day ${day}` : ""}
+            <Icon of={Sparkles} /> Paint it as it is{day !== null ? ` on day ${day}` : ""}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onTokens} title="Portrait tokens for the people here">
-            {tokensBusy ? <Spinner /> : "◉"} Portraits
+            {tokensBusy ? <Spinner /> : <Icon of={Users} />} Portraits
           </Button>
         </div>
       )}
@@ -290,28 +291,46 @@ export const DESIRE: Record<string, string> = { WANTS: "Wants", NEEDS: "Needs", 
 const TOWNISH = ["capital", "city", "town", "village"];
 const SETTLEMENT = [...TOWNISH, "hamlet"];  // places with shops (simulation/economy.py SETTLEMENTS)
 
-/** The card's tabs: About always, the rest only when there is something under them. */
-export function cardTabs(d: PlaceDetail): { id: CardTab; label: string }[] {
-  const dm = d.view !== "party", place = d.type === "Location";
-  const out: { id: CardTab; label: string }[] = [{ id: "about", label: "About" }];
-  if (dm && (d.type === "Character" || d.type === "Faction")) out.push({ id: "motives", label: "Motives" });
-  if (place && (d.places.length || dm)) out.push({ id: "places", label: d.places.length ? `Places (${d.places.length})` : "Places" });
-  if (dm && place && SETTLEMENT.includes(d.kind ?? "") && !d.fields?.parent) out.push({ id: "shops", label: "Shops" });
-  if (dm && d.type !== "Event" && d.known_by) out.push({ id: "ties", label: d.type === "Character" || d.type === "Faction" ? "Ties" : "Who knows" });
-  if (d.events.length || (!dm && d.goals?.length)) out.push({ id: "history", label: "History" });
-  if (place && (d.town_plan || dm)) out.push({ id: "maps", label: "Maps & tabletop" });
-  if (dm && (d.party || TOWNISH.includes(d.kind ?? ""))) out.push({ id: "tools", label: "DM tools" });
-  return out;
+/** A card tab; `off` = why it doesn't apply to this card (shown greyed with that reason, not removed). */
+export interface CardTabInfo { id: CardTab; label: string; off?: string }
+
+/** The card's tabs, always in the same places for a kind of card (#247): a person or faction has About, Motives,
+ * Ties, History; a place About, Places, Shops, Who knows, History, Maps & tabletop, DM tools; anything else About,
+ * Who knows, History. A tab with nothing under it, or only for the DM view, is greyed with the reason. */
+export function cardTabs(d: PlaceDetail): CardTabInfo[] {
+  const dm = d.view !== "party", place = d.type === "Location", agent = d.type === "Character" || d.type === "Faction";
+  const dmOnly = dm ? undefined : "Only in the DM view";
+  const history: CardTabInfo = { id: "history", label: "History",
+    off: d.events.length || (!dm && d.goals?.length) ? undefined : "Nothing has happened here yet" };
+  const ties: CardTabInfo = { id: "ties", label: agent ? "Ties" : "Who knows",
+    off: d.type === "Event" ? "Events have no ties" : dmOnly ?? (d.known_by ? undefined : "Nothing to show") };
+  if (agent) return [{ id: "about", label: "About" }, { id: "motives", label: "Motives", off: dmOnly }, ties, history];
+  if (!place) return [{ id: "about", label: "About" }, ties, history];
+  const settlement = SETTLEMENT.includes(d.kind ?? "");
+  return [
+    { id: "about", label: "About" },
+    { id: "places", label: d.places.length ? `Places (${d.places.length})` : "Places",
+      off: d.places.length || dm ? undefined : "No places inside that the party knows of" },
+    { id: "shops", label: "Shops", off: dmOnly ?? (!settlement ? "Only towns and villages have shops"
+      : d.fields?.parent ? "Its shops are on the town's own card" : undefined) },
+    ties,
+    history,
+    { id: "maps", label: "Maps & tabletop", off: d.town_plan || dm ? undefined : "No maps the party has seen" },
+    { id: "tools", label: "DM tools", off: dmOnly ?? (d.party || TOWNISH.includes(d.kind ?? "") ? undefined
+      : "For towns, villages and where the party is") },
+  ];
 }
 
-export function CardTabs({ tabs, tab, onTab }: { tabs: { id: CardTab; label: string }[]; tab: CardTab; onTab: (t: CardTab) => void }) {
+export function CardTabs({ tabs, tab, onTab }: { tabs: CardTabInfo[]; tab: CardTab; onTab: (t: CardTab) => void }) {
   if (tabs.length < 2) return null;
   return (
     <div role="tablist" aria-label="Card sections" className="-mx-1 mb-3 flex flex-wrap gap-x-1 border-b border-ink-800 px-1">
       {tabs.map((t) => (
-        <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => onTab(t.id)}
+        <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} aria-disabled={!!t.off}
+          title={t.off} onClick={() => { if (!t.off) onTab(t.id); }}
           className={cx("whitespace-nowrap border-b-2 px-2 py-1.5 text-xs font-medium transition",
-            tab === t.id ? "border-ember-400 text-ember-300" : "border-transparent text-ink-400 hover:text-ink-200")}>
+            t.off ? "cursor-default border-transparent text-ink-600"
+              : tab === t.id ? "border-ember-400 text-ember-300" : "border-transparent text-ink-400 hover:text-ink-200")}>
           {t.label}
         </button>
       ))}
@@ -377,7 +396,7 @@ export function MarchTo({ detail, branch, day, onDone, onCancel }: {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.names(["Location"], branch, day).then(setPlaces).catch(() => undefined); }, [branch, day]);
   const go = async () => {
-    if (!to || !(confirmWrite(`Sending ${detail.name} on the march`))) return;
+    if (!to || !(await confirmWrite(`Sending ${detail.name} on the march`))) return;
     setBusy(true); setErr(null);
     try {
       await api.march({ id: detail.id, to, branch, day, pace: pace || null });

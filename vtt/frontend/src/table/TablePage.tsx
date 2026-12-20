@@ -8,6 +8,7 @@ import { DEFAULT_VIEW, gridFor, isOverland, mapRect, useNaturalSize } from '../l
 import { useTableSync } from '../lib/sync'
 import { useDevicePixelRatio, useElementSize } from '../lib/useElementSize'
 import { CalibrationOverlay } from './CalibrationOverlay'
+import { Lantern } from '../brand'
 
 const CURSOR_HIDE_MS = 2500
 
@@ -128,7 +129,7 @@ export function TablePage() {
 
       {!connected && (
         <div className="absolute top-4 right-4 rounded-full bg-red-600/90 px-4 py-2 text-sm font-semibold text-white shadow-lg">
-          Reconnecting to VTT server…
+          Reconnecting to the tabletop…
         </div>
       )}
       {cursorVisible && !isFullscreen && (
@@ -142,12 +143,9 @@ export function TablePage() {
 
 function IdleScreen() {
   return (
-    <div className="layer flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,#1e293b_0%,#020617_70%)]">
-      <svg viewBox="0 0 64 64" className="h-32 w-32 opacity-80">
-        <polygon points="32,6 54.5,19 54.5,45 32,58 9.5,45 9.5,19" fill="none" stroke="#f59e0b" strokeWidth="3" />
-        <circle cx="32" cy="32" r="5" fill="#f59e0b" />
-      </svg>
-      <p className="mt-6 text-3xl font-semibold tracking-wide text-slate-300">Waiting for the Dungeon Master…</p>
+    <div className="layer flex flex-col items-center justify-center bg-ink-950">
+      <span className="text-9xl text-ember-300 opacity-80"><Lantern /></span>
+      <p className="mt-6 font-display text-3xl tracking-wide text-ink-300">Waiting for the Dungeon Master…</p>
     </div>
   )
 }

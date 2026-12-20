@@ -8,9 +8,9 @@ import { format } from "../route";
 /** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
  * the world from that past day on. Set by the (one) Atlas on every render (``setConfirmWrite``); a view without the
  * slider (the codex) always writes on the latest day, so the default lets it through. */
-let ask: (what: string) => boolean = () => true;
-export const confirmWrite = (what: string) => ask(what);
-export function setConfirmWrite(fn: (what: string) => boolean) { ask = fn; }
+let check: (what: string) => boolean | Promise<boolean> = () => true;
+export const confirmWrite = async (what: string): Promise<boolean> => check(what);
+export function setConfirmWrite(fn: (what: string) => boolean | Promise<boolean>) { check = fn; }
 
 /** Whether the open world can be changed by you (false: a demo or a world shared read-only). Cards hide their
  * add, edit, move and end controls when it can't, instead of letting the server refuse the write afterwards. */
@@ -77,16 +77,18 @@ export function Follow({ id, name, go }: { id: string; name: string; go: (id: st
   return <button type="button" className="text-left text-ember-300 hover:underline" onClick={() => go(id)}>{name}</button>;
 }
 
-/** A name outside the atlas (briefing, coming up, assistant, history) that opens its card on the World page: a plain
- * link, so Back returns and a middle-click opens a new tab. ``forecast``: the branch to open it on (canon when
- * missing); ``day``: the card as of that day (the branch's latest when missing). No ``id``: just the name. */
-export function CardLink({ id, name, forecast, day, className }: {
-  id?: string | null; name: string; forecast?: string | null; day?: number | null; className?: string;
+/** A name outside the atlas (briefing, coming up, assistant, history, session) that opens its card on the card's own
+ * page (no globe to load; it has "Show on the map"), or with ``map`` on the World page: a plain link, so Back returns
+ * and a middle-click opens a new tab. ``forecast``: the branch to open it on (canon when missing); ``day``: the card
+ * as of that day (the branch's latest when missing). No ``id``: just the name. */
+export function CardLink({ id, name, forecast, day, className, map }: {
+  id?: string | null; name: string; forecast?: string | null; day?: number | null; className?: string; map?: boolean;
 }) {
   if (!id) return <span className={className}>{name}</span>;
-  const href = format({ page: "world", place: id, forecast: forecast && forecast !== "main" ? forecast : undefined, day: day ?? undefined });
+  const on = { forecast: forecast && forecast !== "main" ? forecast : undefined, day: day ?? undefined };
+  const href = format(map ? { page: "world", place: id, ...on } : { page: "card", id, ...on });
   return (
-    <a href={href} title={`Open ${name} on the map`}
+    <a href={href} title={map ? `Open ${name} on the map` : `Open ${name}'s card`}
       className={`underline decoration-dotted decoration-ink-500 underline-offset-2 hover:text-ember-300 hover:decoration-ember-400 ${className ?? ""}`}>
       {name}
     </a>

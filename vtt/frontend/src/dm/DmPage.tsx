@@ -16,7 +16,10 @@ import { useNaturalSize } from '../lib/mapView'
 import { CalibrationControls, DisplayControls, FxControls, GridControls, MapScaleControls } from './TableControls'
 import { ArrangeProvider, ZoneView } from './Arrange'
 import { DEFAULT_LAYOUT, loadLayout, normalize, sameLayout, saveLayout, type Layout, type PanelId } from './layout'
-import { Button } from './ui'
+import { Button, LookPicker } from './ui'
+import { Brand } from '../brand'
+import { ask, askText } from '../dialogs'
+import { ExternalLink, Icon, LayoutGrid, Link, RotateCw } from '../icons'
 
 /** /dm — the Dungeon Master's control panel (laptop / tablet). */
 export function DmPage() {
@@ -53,7 +56,7 @@ export function DmPage() {
   }, [])
 
   useEffect(() => {
-    document.title = 'DM · Local-AI VTT'
+    document.title = 'DM screen · Living World Engine · Tabletop'
   }, [])
 
   const renderPanel = (id: PanelId): ReactNode => {
@@ -103,14 +106,10 @@ export function DmPage() {
   }
 
   return (
-    <div className="min-h-full bg-[#0b0d12] text-slate-200">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b border-white/10 bg-[#0b0d12]/90 px-4 py-2.5 backdrop-blur">
-        <svg viewBox="0 0 64 64" className="h-7 w-7">
-          <polygon points="32,6 54.5,19 54.5,45 32,58 9.5,45 9.5,19" fill="none" stroke="#f59e0b" strokeWidth="5" />
-          <circle cx="32" cy="32" r="6" fill="#f59e0b" />
-        </svg>
-        <h1 className="text-base font-semibold tracking-wide">DM Control Panel</h1>
-        <StatusPill ok={connected} label={connected ? 'Server connected' : 'Reconnecting…'} />
+    <div className="min-h-full bg-ink-950 text-ink-200">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b border-ink-700 bg-ink-950/90 px-4 py-2.5 backdrop-blur">
+        <h1><Brand what="Tabletop · DM screen" /></h1>
+        <StatusPill ok={connected} label={connected ? 'Connected' : 'Reconnecting…'} />
         {state && (
           <StatusPill
             ok={state.clients.table > 0}
@@ -118,28 +117,30 @@ export function DmPage() {
           />
         )}
         {config?.mock && (
-          <span className="rounded bg-fuchsia-500/20 px-2 py-0.5 text-xs font-semibold text-fuchsia-300">
-            MOCK_AI_PIPELINE
+          <span className="rounded bg-violet-500/15 px-2 py-0.5 text-xs font-semibold tracking-wide text-violet-300 uppercase ring-1 ring-violet-500/40 ring-inset"
+            title="Maps and pictures are made by fixed stand-ins (the AI is off)">
+            AI (mock)
           </span>
         )}
         <div className="ml-auto flex items-center gap-3">
           {!editing && state && (
             <Button variant="subtle" onClick={startEditing} title="Rearrange and move the DM panels">
-              ⊞ Edit layout
+              <Icon of={LayoutGrid} /> Edit layout
             </Button>
           )}
           <EngineLink base={engineBase(config)} scene={sync.scene} />
           <ScreenLink toast={toast} />
-          <a href="/table" target="_blank" rel="noreferrer" className="text-sm text-amber-300 hover:text-amber-200">
-            Open /table ↗
+          <LookPicker />
+          <a href="/table" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-ember-300 hover:text-ember-200">
+            Open the table <Icon of={ExternalLink} />
           </a>
         </div>
       </header>
 
       {editing && draft && (
-        <div className="sticky top-[49px] z-20 flex flex-wrap items-center gap-3 border-b border-amber-400/30 bg-amber-950/90 px-4 py-2 backdrop-blur">
-          <span className="text-sm font-semibold text-amber-200">Layout edit mode</span>
-          <span className="text-xs text-amber-200/70">
+        <div className="sticky top-[49px] z-20 flex flex-wrap items-center gap-3 border-b border-ember-400/30 bg-ember-900/90 px-4 py-2 backdrop-blur">
+          <span className="text-sm font-semibold text-ember-200">Layout edit mode</span>
+          <span className="text-xs text-ember-200/70">
             Drag panels to reorder or move them between the main area and the sidebar, or use the arrows. Esc cancels.
           </span>
           <div className="ml-auto flex gap-2">
@@ -159,7 +160,7 @@ export function DmPage() {
       )}
 
       {!state ? (
-        <div className="flex h-[60vh] items-center justify-center text-slate-500">Connecting to VTT server…</div>
+        <div className="flex h-[60vh] items-center justify-center text-ink-400">Connecting to the tabletop…</div>
       ) : (
         <ArrangeProvider value={{ editing, layout, setLayout: setDraft }}>
           <main className="mx-auto grid max-w-[1800px] items-start gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -173,14 +174,15 @@ export function DmPage() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`rounded-lg px-4 py-2.5 text-sm shadow-xl ring-1 ${
+            role="status"
+            className={`rounded-lg border bg-ink-900 px-3 py-2 text-sm shadow-xl ${
               t.level === 'error'
-                ? 'bg-red-950 text-red-200 ring-red-500/40'
+                ? 'border-rose-500/50 text-rose-200'
                 : t.level === 'success'
-                  ? 'bg-emerald-950 text-emerald-200 ring-emerald-500/40'
+                  ? 'border-emerald-500/50 text-emerald-200'
                   : t.level === 'warn'
-                    ? 'bg-amber-950 text-amber-200 ring-amber-500/40'
-                    : 'bg-slate-800 text-slate-200 ring-white/10'
+                    ? 'border-ember-500/50 text-ember-200'
+                    : 'border-ink-600 text-ink-100'
             }`}
           >
             {t.message}
@@ -196,16 +198,16 @@ function EngineLink({ base, scene }: { base: string | null; scene: ReturnType<ty
   if (!base) return null
   return (
     <a href={atlasLink(base, scene?.place, scene?.day, scene?.branch)} target="lwe-world" rel="noreferrer"
-      className="text-sm text-amber-300 hover:text-amber-200" title="Open the world engine's atlas (on the scene's place)">
-      Open in the World atlas ↗
+      className="text-sm text-ember-300 hover:text-ember-200" title="Open the world engine's atlas (on the scene's place)">
+      Open in the World atlas <Icon of={ExternalLink} />
     </a>
   )
 }
 
 function StatusPill({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-xs text-slate-300 ring-1 ring-white/10">
-      <span className={`h-2 w-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-red-500 animate-pulse'}`} />
+    <span className="flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2.5 py-0.5 text-xs text-ink-300 ring-1 ring-ink-700">
+      <span className={`h-2 w-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-rose-500 animate-pulse'}`} />
       {label}
     </span>
   )
@@ -224,10 +226,10 @@ function ScreenLink({ toast }: { toast: ReturnType<typeof useTableSync>['toast']
   const copy = (u: string) =>
     navigator.clipboard.writeText(u).then(
       () => toast('Player screen link copied: open it on the table display', 'success'),
-      () => window.prompt('Player screen link (open it on the table display):', u),
+      () => void askText({ title: 'Player screen link', body: 'Open it on the table display.', value: u, yes: 'Done', readOnly: true }),
     )
   const rotate = async () => {
-    if (!window.confirm('Make a new player screen link? Screens using the old link will stop showing your table.')) return
+    if (!(await ask({ title: 'Make a new player screen link?', body: 'Screens using the old link will stop showing your table.', yes: 'Make a new link' }))) return
     const r = await fetch('/gateway/screen/rotate', { method: 'POST' })
     const d = await r.json()
     const u = new URL(d.url, location.href).href
@@ -237,10 +239,10 @@ function ScreenLink({ toast }: { toast: ReturnType<typeof useTableSync>['toast']
   return (
     <span className="flex items-center gap-1">
       <Button variant="subtle" onClick={() => copy(url)} title="Copy the link that shows your table on the players' screen">
-        🔗 Player screen link
+        <Icon of={Link} /> Player screen link
       </Button>
-      <Button variant="subtle" onClick={rotate} title="Replace the link (old links stop working)">
-        ↻
+      <Button variant="subtle" onClick={rotate} title="Replace the link (old links stop working)" aria-label="Make a new link">
+        <Icon of={RotateCw} />
       </Button>
     </span>
   )

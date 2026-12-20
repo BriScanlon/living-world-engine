@@ -53,11 +53,13 @@ def test_a_reviewed_preview_saves_what_it_showed(store):
     assert {"Mother Hesk", "Ma Grubb", "Old Harbour Steps"} <= set(new)
     assert "_docs" not in job.results[0] and "plans" not in job.dump()
     hesk, grubb, steps = new["Mother Hesk"]["id"], new["Ma Grubb"]["id"], new["Old Harbour Steps"]["id"]
+    assert new["Ma Grubb"]["lines"][0]["n"] == 6  # the note line naming her (#248)
     out = commit_reviewed(store, job, {"rename": {hesk: "Mother Hesk Varrow"}, "retype": {steps: "Location"},
                                        "merge": {grubb: WENNA}})
     w = WorldView.load(store, "main")
     me = w.get(hesk)
     assert out["written"] and me["name"] == "Mother Hesk Varrow" and me["faction"] == "Faction/the-ashen-guild"
+    assert "Mother Hesk" in me["aliases"]  # the name as read finds her next time
     assert not w.all.get(steps) and w.get("Location/" + steps.split("/", 1)[1])["@type"] == "Location"
     assert not w.all.get(grubb) and "Ma Grubb" in w.get(WENNA).get("aliases", [])
     for e in w.edges():                                          # nothing points at what moved

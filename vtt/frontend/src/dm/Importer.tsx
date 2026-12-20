@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { uploadMap } from '../lib/api'
 import { Panel, ProgressBar, Segmented, Toggle } from './ui'
+import { Icon, Upload } from '../icons'
 
 const ACCEPT = '.png,.webp,.jpg,.jpeg,.mp4,.webm'
 
@@ -46,12 +47,12 @@ export function Importer({ toast, watchInbox }: { toast: (m: string, l?: 'info' 
           }}
           onClick={() => input.current?.click()}
           className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors ${
-            drag ? 'border-amber-400 bg-amber-400/10' : 'border-white/15 hover:border-white/30'
+            drag ? 'border-ember-400 bg-ember-400/10' : 'border-ink-600 hover:border-ink-600'
           }`}
         >
-          <span className="text-2xl">⇪</span>
-          <span className="mt-1 text-sm text-slate-300">Drop 4K gridless PNG / WebP here, or click to browse</span>
-          <span className="text-xs text-slate-500">MP4/WebM loops are imported as-is</span>
+          <Icon of={Upload} className="size-7 text-ink-300" />
+          <span className="mt-1 text-sm text-ink-300">Drop 4K gridless PNG / WebP here, or click to browse</span>
+          <span className="text-xs text-ink-400">MP4/WebM loops are imported as-is</span>
           <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void handle(e.target.files)} />
         </div>
         <Segmented
@@ -65,13 +66,13 @@ export function Importer({ toast, watchInbox }: { toast: (m: string, l?: 'info' 
         <Toggle label={mode === 'display' ? 'Push to table immediately' : 'Push to table when animated'} checked={push} onChange={setPush} />
         {uploads.map((u) => (
           <div key={u.name} className="space-y-1">
-            <div className="truncate text-xs text-slate-400">Uploading {u.name}</div>
+            <div className="truncate text-xs text-ink-400">Uploading {u.name}</div>
             <ProgressBar value={u.progress} />
           </div>
         ))}
         {watchInbox && (
-          <p className="text-xs text-slate-500">
-            Tip: files dropped into the server's <span className="font-mono text-slate-400">data/inbox/</span> folder are
+          <p className="text-xs text-ink-400">
+            Tip: files dropped into the server's <span className="font-mono text-ink-400">data/inbox/</span> folder are
             animated and imported automatically.
           </p>
         )}

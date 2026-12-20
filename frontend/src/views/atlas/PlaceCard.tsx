@@ -1,22 +1,26 @@
+import { useEffect } from "react";
 import { DungeonCard } from "../DungeonWizard";
 import { ShopsPanel } from "../Shops";
-import { Map as MlMap } from "maplibre-gl";
+import type { Map as MlMap } from "maplibre-gl";
 import { AtlasView, PlaceDetail } from "../../api";
 import { Follow } from "../cardParts";
 import MotivesEditor from "../Motives";
 import EndIt, { Ended } from "../EndIt";
 import { accuracyTone, Badge, Button, Card, cx } from "../../ui";
-import { PLACE_ICONS_FROM, NOT_MOVED } from "./mapLayers";
+import { PLACE_ICONS_FROM, NOT_MOVED } from "./kinds";
 import { OutputLine, PurseLine, TravelInfo, PartyMark, Section, TableLink, CardTab, DESIRE, cardTabs, CardTabs, Relationships, LastEdit, MARCHERS, MarchTo, WriteBar } from "./CardParts";
 import { TownPlanView, ReplaceWizardVersion } from "./TownPlans";
 import { AtPlace } from "./AtPlace";
 import { TiesEditor, KnowsEditor } from "./Ties";
 import { AddPlace, EditDoc } from "./EditDoc";
+import { ArrowLeft, Icon, MapPin, X } from "../../icons";
 
-/** The open card (a place, person, faction, thing...): its buttons, its tabs, and on phones a sheet over the map. */
+/** The open card (a place, person, faction, thing...): its buttons, its tabs, and on phones a sheet over the map.
+ * Needs no map: ``layout="page"`` draws it in the page's flow (the card page, the codex's side panel), without the
+ * phone sheet; without ``mapRef``/``setMoving`` there is no Move; ``onShowOnMap`` adds "Show on the map". */
 export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, setEditing, mapRef, setAdding, setMoving,
   marching, setMarching, ending, setEnding, setEnded, closeDetail, branch, day, today, toToday, load, openDetail,
-  cardTab, setCardTab, follow, view, writable, sheetTall, setSheetTall }: {
+  cardTab, setCardTab, follow, view, writable, sheetTall = false, setSheetTall, layout = "sheet", onShowOnMap }: {
   detail: PlaceDetail;
   trail: string[];
   setTrail: React.Dispatch<React.SetStateAction<string[]>>;
@@ -24,9 +28,9 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
   dmWrite: boolean;
   editing: boolean;
   setEditing: React.Dispatch<React.SetStateAction<boolean>>;
-  mapRef: React.MutableRefObject<MlMap | null>;
-  setAdding: (at: { lon: number; lat: number } | null) => void;
-  setMoving: (moving: { id: string; name: string; lon: number; lat: number } | null) => void;
+  mapRef?: React.MutableRefObject<MlMap | null>;
+  setAdding?: (at: { lon: number; lat: number } | null) => void;
+  setMoving?: (moving: { id: string; name: string; lon: number; lat: number } | null) => void;
   marching: boolean;
   setMarching: React.Dispatch<React.SetStateAction<boolean>>;
   ending: boolean;
@@ -44,30 +48,41 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
   follow: (id: string) => void;
   view: AtlasView;
   writable: boolean;
-  sheetTall: boolean;
-  setSheetTall: React.Dispatch<React.SetStateAction<boolean>>;
+  sheetTall?: boolean;
+  setSheetTall?: React.Dispatch<React.SetStateAction<boolean>>;
+  /** sheet: a sheet over the map on phones, beside it on wide screens; page: in the page's flow */
+  layout?: "sheet" | "page";
+  /** "Show on the map": open it on the World page */
+  onShowOnMap?: () => void;
 }) {
+  const sheet = layout === "sheet";
+  const tabs = cardTabs(detail);
+  const open = tabs.find((t) => t.id === cardTab);
+  useEffect(() => { if (!open || open.off) setCardTab("about"); });  // the view changed under a tab that no longer applies
   return (
-            <div className={cx("fixed inset-x-0 bottom-[var(--tabbar)] z-30 overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none",
+            <div className={!sheet ? undefined : cx("fixed inset-x-0 bottom-[var(--tabbar)] z-30 overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none",
               sheetTall ? "max-h-[calc(100dvh-var(--tabbar)-env(safe-area-inset-top)-0.5rem)]" : "max-h-[45dvh]")}>
-            <button type="button" onClick={() => setSheetTall((t) => !t)}
+            {sheet && <button type="button" onClick={() => setSheetTall?.((t) => !t)}
               aria-label={sheetTall ? "Show less of the card" : "Show more of the card"} aria-expanded={sheetTall}
               className="sticky top-0 z-10 flex h-7 w-full items-center justify-center rounded-t-2xl bg-ink-900 xl:hidden">
               <span className="h-1 w-10 rounded-full bg-ink-600" />
-            </button>
-            <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
+            </button>}
+            <Card className={sheet ? "rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" : undefined} title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<>
-                {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
+                {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before"><Icon of={ArrowLeft} /> Back</Button>}
                 {dmWrite && !!Object.keys(detail.editable ?? {}).length && (
                   <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
                 )}
-                {dmWrite && detail.editable?.lon && !NOT_MOVED.includes(detail.kind ?? "") && (
+                {onShowOnMap && (
+                  <Button variant="ghost" title="Open it on the World page's map" onClick={onShowOnMap}><Icon of={MapPin} /> Show on the map</Button>
+                )}
+                {dmWrite && mapRef && setMoving && detail.editable?.lon && !NOT_MOVED.includes(detail.kind ?? "") && (
                   <Button variant="ghost" title="Drag its pin to where it stands on the map"
                     onClick={() => {
                       const c = mapRef.current?.getCenter();
                       const lon = typeof detail.fields?.lon === "number" ? detail.fields.lon : c?.lng ?? 0;
                       const lat = typeof detail.fields?.lat === "number" ? detail.fields.lat : c?.lat ?? 0;
-                      setAdding(null);
+                      setAdding?.(null);
                       setMoving({ id: detail.id, name: detail.name, lon, lat });
                       mapRef.current?.easeTo({ center: [lon, lat], zoom: Math.max(mapRef.current.getZoom(), PLACE_ICONS_FROM) });
                     }}>Move</Button>
@@ -80,7 +95,7 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
                   <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
                     onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
                 )}
-                <Button variant="ghost" aria-label="Close the card" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
+                <Button variant="ghost" aria-label="Close the card" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}><Icon of={X} /></Button>
               </>}>
               {dmWrite && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {marching && (
@@ -96,7 +111,7 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
                   bar={<WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
                   onSaved={() => { setEditing(false); openDetail(detail.id); load(); }} />
               )}
-              <CardTabs tabs={cardTabs(detail)} tab={cardTab} onTab={setCardTab} />
+              <CardTabs tabs={tabs} tab={cardTab} onTab={setCardTab} />
               {cardTab === "about" && <>
                 {detail.view === "party" && (
                   <p className="mb-1 text-xs text-ember-300">

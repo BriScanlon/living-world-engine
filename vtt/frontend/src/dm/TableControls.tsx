@@ -4,14 +4,16 @@ import { AI_SQUARES_ACROSS, FEET_PER_SQUARE, type Size } from '../lib/mapView'
 import type { FxName, MapView, TableState } from '../lib/types'
 import type { useTableSync } from '../lib/sync'
 import { Button, Panel, Segmented, Slider, Toggle } from './ui'
+import type { LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Cloud, CloudRain, Flame, Grid3x3, Hexagon, Icon, Ruler, Sparkles } from '../icons'
 
 type Sync = ReturnType<typeof useTableSync>
 
-const FX_META: Record<FxName, { label: string; icon: string }> = {
-  fog: { label: 'Drifting fog', icon: '☁️' },
-  rain: { label: 'Rain', icon: '🌧️' },
-  embers: { label: 'Floating embers', icon: '✨' },
-  torch: { label: 'Torchlight flicker', icon: '🔥' },
+const FX_META: Record<FxName, { label: string; icon: LucideIcon }> = {
+  fog: { label: 'Drifting fog', icon: Cloud },
+  rain: { label: 'Rain', icon: CloudRain },
+  embers: { label: 'Floating embers', icon: Sparkles },
+  torch: { label: 'Torchlight flicker', icon: Flame },
 }
 
 export function GridControls({ state, patch }: { state: TableState; patch: Sync['patch'] }) {
@@ -24,19 +26,19 @@ export function GridControls({ state, patch }: { state: TableState; patch: Sync[
           value={g.type}
           onChange={(type) => patch('grid', { type })}
           options={[
-            { value: 'hex-pointy', label: '⬡ Pointy-top' },
-            { value: 'hex-flat', label: '⬢ Flat-top' },
-            { value: 'square', label: '▦ Square' },
+            { value: 'hex-pointy', label: <><Icon of={Hexagon} /> Pointy-top</> },
+            { value: 'hex-flat', label: <><Icon of={Hexagon} className="rotate-90" /> Flat-top</> },
+            { value: 'square', label: <><Icon of={Grid3x3} /> Square</> },
           ]}
         />
         <div className="flex items-center gap-3 pt-1">
-          <label className="flex items-center gap-2 text-sm text-slate-300">
+          <label className="flex items-center gap-2 text-sm text-ink-300">
             Color
             <input
               type="color"
               value={g.color}
               onChange={(e) => patch('grid', { color: e.target.value })}
-              className="h-8 w-12 cursor-pointer rounded border border-white/10 bg-transparent"
+              className="h-8 w-12 cursor-pointer rounded border border-ink-700 bg-transparent"
             />
           </label>
           {['#ffffff', '#000000', '#fde047', '#22d3ee'].map((c) => (
@@ -45,7 +47,7 @@ export function GridControls({ state, patch }: { state: TableState; patch: Sync[
               type="button"
               aria-label={`grid color ${c}`}
               onClick={() => patch('grid', { color: c })}
-              className="h-6 w-6 rounded-full ring-1 ring-white/30"
+              className="h-6 w-6 rounded-full ring-1 ring-ink-600"
               style={{ background: c }}
             />
           ))}
@@ -78,7 +80,7 @@ export function FxControls({ state, patch }: { state: TableState; patch: Sync['p
               <Toggle
                 label={
                   <span>
-                    {FX_META[name].icon} {FX_META[name].label}
+                    <Icon of={FX_META[name].icon} /> {FX_META[name].label}
                   </span>
                 }
                 checked={fx.enabled}
@@ -163,7 +165,7 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
   return (
     <Panel title={`Map Scale · 1" = ${FEET_PER_SQUARE} ft`}>
       {!map ? (
-        <p className="text-sm text-slate-500">Push a map to the table to set its scale.</p>
+        <p className="text-sm text-ink-400">Push a map to the table to set its scale.</p>
       ) : (
         <div className="space-y-3">
           <Segmented
@@ -176,15 +178,15 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
             ]}
           />
           {v.mode !== 'scale' ? (
-            <p className="text-xs leading-relaxed text-amber-300/80">
+            <p className="text-xs leading-relaxed text-ember-300/80">
               Fill/Fit stretch the image to the screen, so its squares won't match your minis. Switch to{' '}
-              <b>1" = 5 ft</b> and use the <b>📏 Measure</b> tool in the preview.
+              <b>1" = 5 ft</b> and use the <b><Icon of={Ruler} /> Measure</b> tool in the preview.
             </p>
           ) : (
             <>
-              <div className="rounded-lg bg-slate-800/60 p-2.5 text-xs leading-relaxed text-slate-400">
+              <div className="rounded-lg bg-ink-800/60 p-2.5 text-xs leading-relaxed text-ink-400">
                 <div>
-                  <span className="font-mono text-base text-amber-300">{v.pxPerSquare.toFixed(2)}</span> image px = 5 ft = 1"
+                  <span className="font-mono text-base text-ember-300">{v.pxPerSquare.toFixed(2)}</span> image px = 5 ft = 1"
                 </div>
                 {natural && (
                   <div>
@@ -197,7 +199,7 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
               </div>
 
               <div>
-                <div className="mb-1 text-xs text-slate-400">Zoom map</div>
+                <div className="mb-1 text-xs text-ink-400">Zoom map</div>
                 <div className="grid grid-cols-6 gap-1">
                   {ZOOM_STEPS.map((p) => (
                     <Button key={p} className="px-1 font-mono text-xs" onClick={() => zoom(p)} title={p > 0 ? 'Zoom in (map bigger)' : 'Zoom out (map smaller)'}>
@@ -209,7 +211,7 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs text-slate-400">
+                <label className="text-xs text-ink-400">
                   Squares across
                   <input
                     value={draftSquares}
@@ -218,10 +220,10 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
                     onKeyDown={(e) => e.key === 'Enter' && natural && setPx(natural.w / parseFloat(draftSquares))}
                     inputMode="decimal"
                     disabled={!natural}
-                    className="mt-1 w-full rounded-lg bg-slate-800 px-2.5 py-1.5 font-mono text-sm text-slate-200 ring-1 ring-white/10 outline-none focus:ring-amber-400"
+                    className="mt-1 w-full rounded-lg bg-ink-800 px-2.5 py-1.5 font-mono text-sm text-ink-200 ring-1 ring-ink-700 outline-none focus:ring-ember-400"
                   />
                 </label>
-                <label className="text-xs text-slate-400">
+                <label className="text-xs text-ink-400">
                   Image px per square
                   <input
                     value={draftPx}
@@ -229,7 +231,7 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
                     onBlur={() => setPx(parseFloat(draftPx))}
                     onKeyDown={(e) => e.key === 'Enter' && setPx(parseFloat(draftPx))}
                     inputMode="decimal"
-                    className="mt-1 w-full rounded-lg bg-slate-800 px-2.5 py-1.5 font-mono text-sm text-slate-200 ring-1 ring-white/10 outline-none focus:ring-amber-400"
+                    className="mt-1 w-full rounded-lg bg-ink-800 px-2.5 py-1.5 font-mono text-sm text-ink-200 ring-1 ring-ink-700 outline-none focus:ring-ember-400"
                   />
                 </label>
               </div>
@@ -237,15 +239,15 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
               <div className="flex items-center gap-3">
                 <div className="grid grid-cols-3 gap-1" title="Slide the map ⅒ square to line painted squares up with the grid">
                   <span />
-                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(0, -1)}>↑</Button>
+                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(0, -1)} aria-label="Up"><Icon of={ArrowUp} /></Button>
                   <span />
-                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(-1, 0)}>←</Button>
+                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(-1, 0)} aria-label="Left"><Icon of={ArrowLeft} /></Button>
                   <Button className="px-2 py-1 text-xs" onClick={() => set({ cx: 0.5, cy: 0.5 })} title="Centre map">
                     ⊙
                   </Button>
-                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(1, 0)}>→</Button>
+                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(1, 0)} aria-label="Right"><Icon of={ArrowRight} /></Button>
                   <span />
-                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(0, 1)}>↓</Button>
+                  <Button className="px-2 py-1 text-xs" onClick={() => nudge(0, 1)} aria-label="Down"><Icon of={ArrowDown} /></Button>
                   <span />
                 </div>
                 <div className="flex flex-1 flex-col gap-1.5">
@@ -254,13 +256,13 @@ export function MapScaleControls({ state, patch, natural }: { state: TableState;
                       AI map preset (140 ft wide)
                     </Button>
                   )}
-                  <p className="text-[11px] leading-snug text-slate-500">Arrows move the map ⅒ square to line painted squares up with the grid.</p>
+                  <p className="text-[11px] leading-snug text-ink-400">Arrows move the map ⅒ square to line painted squares up with the grid.</p>
                 </div>
               </div>
             </>
           )}
-          <p className="text-xs leading-relaxed text-slate-500">
-            Fastest way: pick <b>📏 Measure</b> in the preview, drag across several painted squares (or anything with a known
+          <p className="text-xs leading-relaxed text-ink-400">
+            Fastest way: pick <b><Icon of={Ruler} /> Measure</b> in the preview, drag across several painted squares (or anything with a known
             size), type the distance in feet. Saved per map.
           </p>
         </div>
@@ -288,14 +290,14 @@ export function CalibrationControls({ state, send, defaultHexPx }: { state: Tabl
       title="1-Inch Calibration"
       actions={
         <Button active={cal.active} onClick={() => send({ type: 'calibration', patch: { active: !cal.active } })}>
-          {cal.active ? '● Ruler on table' : 'Show ruler on table'}
+          {cal.active ? 'Ruler on the table' : 'Show the ruler on the table'}
         </Button>
       }
     >
       <div className="space-y-3">
         <div className="flex items-baseline justify-between">
-          <span className="text-sm text-slate-400">1" hex, flat-to-flat</span>
-          <span className="font-mono text-2xl text-amber-300">{cal.hexFlatToFlatPx.toFixed(2)} px</span>
+          <span className="text-sm text-ink-400">1" hex, flat-to-flat</span>
+          <span className="font-mono text-2xl text-ember-300">{cal.hexFlatToFlatPx.toFixed(2)} px</span>
         </div>
         <div className="grid grid-cols-6 gap-1">
           {NUDGES.map((n) => (
@@ -312,7 +314,7 @@ export function CalibrationControls({ state, send, defaultHexPx }: { state: Tabl
             onBlur={commit}
             onKeyDown={(e) => e.key === 'Enter' && commit()}
             inputMode="decimal"
-            className="w-full rounded-lg bg-slate-800 px-3 py-1.5 font-mono text-sm ring-1 ring-white/10 outline-none focus:ring-amber-400"
+            className="w-full rounded-lg bg-ink-800 px-3 py-1.5 font-mono text-sm ring-1 ring-ink-700 outline-none focus:ring-ember-400"
           />
           <Button onClick={() => send({ type: 'calibration', patch: { hexFlatToFlatPx: Number(expected32.toFixed(2)) } })} title="Theoretical value for a 32-inch 3840x2160 panel at the table's current scaling">
             32" 4K preset
@@ -321,11 +323,11 @@ export function CalibrationControls({ state, send, defaultHexPx }: { state: Tabl
             Reset
           </Button>
         </div>
-        <p className="text-xs leading-relaxed text-slate-500">
+        <p className="text-xs leading-relaxed text-ink-400">
           Turn on the ruler, lay a physical ruler (or a 1" mini base) on the glass and nudge until 10 cells span exactly
           10 inches. Measured in the table browser's CSS pixels, so OS scaling (table reports{' '}
-          <span className="font-mono text-slate-400">{tv.dpr}×</span>) is already included. Theory for a 32" 4K panel at
-          this scaling: <span className="font-mono text-slate-400">{expected32.toFixed(2)} px</span>.
+          <span className="font-mono text-ink-400">{tv.dpr}×</span>) is already included. Theory for a 32" 4K panel at
+          this scaling: <span className="font-mono text-ink-400">{expected32.toFixed(2)} px</span>.
         </p>
       </div>
     </Panel>

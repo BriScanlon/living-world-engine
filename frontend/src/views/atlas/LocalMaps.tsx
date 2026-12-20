@@ -4,6 +4,7 @@ import { api, Condition, LocalBrief, LocalMaps } from "../../api";
 import { confirmWrite } from "../cardParts";
 import { Button, cx, inputCls, Spinner } from "../../ui";
 import { WriteBar } from "./CardParts";
+import { ExternalLink, Icon, Play, Sparkles, X } from "../../icons";
 
 export const LOCAL_ZOOM = 9; // close enough to pick a spot for a battle map
 
@@ -32,7 +33,7 @@ function AreaMaps({ lon, lat, branch, day, town, cond, onStarted }: {
     return () => { live = false; };
   }, [body]);
   const start = async () => {
-    if (!body || !plan || !confirmWrite("Making the battle maps")) return;
+    if (!body || !plan || !(await confirmWrite("Making the battle maps"))) return;
     setBusy(true); setErr(null);
     try {
       const r = await api.localMaps(body);
@@ -69,7 +70,7 @@ function AreaMaps({ lon, lat, branch, day, town, cond, onStarted }: {
           {plan.tiles > 0 && (
             <Button variant="primary" disabled={busy} onClick={start}
               title="Rendered across your battle-map machines; tiles with nothing to build are skipped">
-              {busy ? <Spinner /> : "✦"} Make {plan.tiles} battle maps
+              {busy ? <Spinner /> : <Icon of={Sparkles} />} Make {plan.tiles} battle maps
             </Button>
           )}
         </div>
@@ -135,7 +136,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
   const savePlan = async (push: boolean) => {
     if (!brief) return;
     const s = brief.look.settlement!;
-    if (!confirmWrite("Saving the plan")) return;
+    if (!(await confirmWrite("Saving the plan"))) return;
     setErr(null); setBusy(true);
     try {
       const r = await api.planHere({ lon: brief.look.lon, lat: brief.look.lat, branch, day, push });
@@ -160,7 +161,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
   // `fromPlan`: rendered from the town's own streets (Blender + the painter) rather than painted from the words
   const paint = async (fromPlan = false, from: LocalBrief | null = brief) => {
     const brief = from;
-    if (!brief || !confirmWrite("Painting the map")) return;
+    if (!brief || !(await confirmWrite("Painting the map"))) return;
     setErr(null); setBusy(true);
     try {
       const r = await api.paintLocal({ lon: brief.look.lon, lat: brief.look.lat, branch, day,
@@ -205,7 +206,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
           <div className="flex items-center gap-2">
             {busy && <Spinner />}
             <span className="flex-1 text-xs text-ink-300">{status ?? (busy ? "Looking at the spot…" : "")}</span>
-            <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}>✕</button>
+            <button type="button" aria-label="Close" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onClose}><Icon of={X} /></button>
           </div>
         ) : null}
         {brief && <WriteBar branch={branch} day={day} today={today} onToday={onToday} compact />}
@@ -215,7 +216,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
               <span className="font-display text-base text-ink-100">{brief.look.settlement.name}</span>
               <span className="text-xs text-ink-400">{brief.look.settlement.kind}</span>
               <a className="ml-auto text-xs text-ember-300 hover:underline" href={brief.look.settlement.plan.link}
-                target="_blank" rel="noreferrer">Open the plan ↗</a>
+                target="_blank" rel="noreferrer">Open the plan <Icon of={ExternalLink} /></a>
             </div>
             <p className="text-xs text-ink-300">
               Its {["village", "hamlet"].includes(brief.look.settlement.kind) ? "village" : "town"} plan from Watabou's City Generator,
@@ -223,7 +224,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <Button variant="primary" disabled={busy} onClick={() => savePlan(true)}>
-                {busy ? <Spinner /> : "▶"} Show on the tabletop
+                {busy ? <Spinner /> : <Icon of={Play} />} Show on the tabletop
               </Button>
               <Button variant="secondary" disabled={busy} onClick={() => savePlan(false)}>Save to library</Button>
               <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -237,7 +238,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button variant="primary" disabled={busy} onClick={() => paint(true)}
                     title="Rendered in 3D from the town plan, then painted in the illustrated style">
-                    {busy ? <Spinner /> : "✦"} Battle map here
+                    {busy ? <Spinner /> : <Icon of={Sparkles} />} Battle map here
                   </Button>
                   {condSelect}
                 </div>
@@ -256,7 +257,7 @@ export function LocalPaint({ at, mapRef, branch, day, today, onToday, onClose, o
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button variant="primary" disabled={busy} onClick={() => paint(true)}
                   title="Rendered in 3D from the atlas, its roads and rivers where the globe has them, then painted">
-                  {busy ? <Spinner /> : "✦"} Battle map from the atlas
+                  {busy ? <Spinner /> : <Icon of={Sparkles} />} Battle map from the atlas
                 </Button>
                 {condSelect}
               </div>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { locate, movePanel, PANEL_TITLES, WIDE, ZONE_TITLES, type Layout, type PanelId, type Zone } from './layout'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Icon } from '../icons'
 
 /**
  * Layout edit mode for the DM screen. While editing, panels render as compact cards that can be
@@ -104,20 +105,20 @@ function Slot({ id, zone, index, count, children }: { id: PanelId; zone: Zone; i
     >
       {before && <DropBar side="top" />}
       <div
-        className={`flex cursor-grab flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-slate-900/80 px-3 text-center transition active:cursor-grabbing ${
-          a.dragging === id ? 'border-amber-300 opacity-40' : 'border-amber-400/40 hover:border-amber-300'
+        className={`flex cursor-grab flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-ink-900/80 px-3 text-center transition active:cursor-grabbing ${
+          a.dragging === id ? 'border-ember-300 opacity-40' : 'border-ember-400/40 hover:border-ember-300'
         }`}
         style={{ height: CARD_HEIGHT[id] ?? 104 }}
       >
-        <div className="text-sm font-semibold text-amber-100">
-          <span className="mr-1.5 text-amber-400">⠿</span>
+        <div className="text-sm font-semibold text-ember-100">
+          <span className="mr-1.5 text-ember-400">⠿</span>
           {PANEL_TITLES[id]}
         </div>
         <div className="flex flex-wrap justify-center gap-1">
-          <CardButton label="↑" title="Move earlier" disabled={index === 0} onClick={() => move(zone, index - 1)} />
-          <CardButton label="↓" title="Move later" disabled={index === count - 1} onClick={() => move(zone, index + 1)} />
+          <CardButton label={<Icon of={ArrowUp} />} title="Move earlier" disabled={index === 0} onClick={() => move(zone, index - 1)} />
+          <CardButton label={<Icon of={ArrowDown} />} title="Move later" disabled={index === count - 1} onClick={() => move(zone, index + 1)} />
           <CardButton
-            label={zone === 'main' ? 'To sidebar →' : '← To main area'}
+            label={zone === 'main' ? <>To sidebar <Icon of={ArrowRight} /></> : <><Icon of={ArrowLeft} /> To main area</>}
             title={`Move to the ${ZONE_TITLES[other]}`}
             onClick={() => move(other, a.layout[other].length)}
           />
@@ -136,7 +137,7 @@ function EndDrop({ zone, empty }: { zone: Zone; empty: boolean }) {
       className={`flex items-center justify-center rounded-xl border-2 border-dashed px-3 text-center text-xs transition ${
         zone === 'main' ? 'md:col-span-2 2xl:col-span-3' : ''
       } ${
-        active ? 'border-amber-300 bg-amber-400/10 text-amber-200' : 'border-white/10 text-slate-500'
+        active ? 'border-ember-300 bg-ember-400/10 text-ember-200' : 'border-ink-700 text-ink-400'
       }`}
       style={{ height: empty ? 120 : 48 }}
       onDragOver={(e) => {
@@ -158,10 +159,10 @@ function EndDrop({ zone, empty }: { zone: Zone; empty: boolean }) {
 }
 
 function DropBar({ side }: { side: 'top' | 'bottom' }) {
-  return <div className={`pointer-events-none absolute right-0 left-0 z-10 h-1 rounded bg-amber-400 ${side === 'top' ? '-top-2.5' : '-bottom-2.5'}`} />
+  return <div className={`pointer-events-none absolute right-0 left-0 z-10 h-1 rounded bg-ember-400 ${side === 'top' ? '-top-2.5' : '-bottom-2.5'}`} />
 }
 
-function CardButton({ label, title, onClick, disabled }: { label: string; title: string; onClick: () => void; disabled?: boolean }) {
+function CardButton({ label, title, onClick, disabled }: { label: ReactNode; title: string; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
@@ -169,7 +170,7 @@ function CardButton({ label, title, onClick, disabled }: { label: string; title:
       disabled={disabled}
       onClick={onClick}
       onMouseDown={(e) => e.stopPropagation()}
-      className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-amber-500 hover:text-slate-950 disabled:opacity-30 disabled:hover:bg-white/10 disabled:hover:text-slate-200"
+      className="inline-flex items-center gap-1 rounded-md bg-ink-700/70 px-2.5 py-1 text-xs font-medium text-ink-200 hover:bg-ember-500 hover:text-ink-950 disabled:opacity-30 disabled:hover:bg-ink-700/70 disabled:hover:text-ink-200"
     >
       {label}
     </button>

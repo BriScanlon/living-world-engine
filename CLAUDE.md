@@ -190,7 +190,7 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   km off their town only so markers don't overlap: **travel treats places in one settlement as no journey**.
   `atlas.travel.coords()` resolves anything to a position (parent, location, headquarters, province, faction land).
 - **Maps.** A VTT battle map linked to a place is a bi-temporal `Map` doc (`vtt_map_id`, `metres_per_px`,
-  anchor lon/lat); a new link ends the previous one that day. AI maps are 140 ft = 28 five-foot squares across, so
+  anchor lon/lat; `source` = the tabletop asset's, `generated`/`battlemap` = `painted`: the card shows the AI badge); a new link ends the previous one that day. AI maps are 140 ft = 28 five-foot squares across, so
   footprints are ~43 m and only visible at globe zoom 11+ (raster layers `fp-<id>`).
 - **Long jobs and the job tray** (`jobs.py`): a route that starts a VTT painting, town plan, own plan, portraits or
   plan redraw calls `jobs.track(..., poll=...)` (`_track_vtt` in `routes.py`); the watcher thread polls until the job
@@ -203,8 +203,8 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `scene.resend_if_shown` (the VTT's `GET /api/scene` names the same place: sent again with the same branch, day, map).
   `/api/jobs` is in `main.OWN_CHECKS` (allowed on read-only worlds).
   Frontend: `JobTray.tsx` (polls 3 s while running, else 30 s, and on `WROTE_EVENT`, which `req` fires after every
-  successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `confirmWrite` (module-level in
-  `Atlas.tsx`, set by the Atlas each render): it asks first when the day slider is before the branch's last day.
+  successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `await confirmWrite(what)` (async, in
+  `views/cardParts.tsx`, set by the Atlas each render): it `ask()`s first when the day slider is before today.
 - **Engine -> VTT is push-only.** The VTT never calls the engine (its *Open in the World atlas* links are plain
   links: `ENGINE_PUBLIC_URL` -> `/api/config` `engineUrl`, `vtt/frontend/src/lib/engine.ts`). Scenes (`POST /api/scene`) and the session log
   are **DM-socket only**; hidden tokens never reach `role=table` sockets (per-role `tokens` message). Token pictures
@@ -513,6 +513,10 @@ needs a road or river through and a `TREES_PER_HA` biome); `look["renderable"]` 
 
 ## Adding places on the map
 
+Map presets (#247, `PRESETS` in `Atlas.tsx`): Political, Trade and fortunes (Fortunes | Resources), Armies (`armiesOn`:
+realms faded, events hidden, companies bigger, in `useAtlasMap`'s look effect), Party's eye (= party view); the key names
+the preset. *＋ Here…* (bottom right, DM view) opens `SpotMenu` at the map's middle. Card tabs (`cardTabs`) are fixed per
+kind of card; one that doesn't apply is greyed with its reason (`off`).
 Right-click (`contextmenu`, ignored after a right-drag) or a 550 ms one-finger long-press on the globe opens `SpotMenu`
 (DM view only; `quietUntil` swallows the click the lifted finger makes). `AddHere` drops a draggable `maplibregl.Marker`
 (`useDragPin`), asks `GET /api/atlas/spot` (`atlas.local.spot`: province, `settlement_at`, the district and the building
@@ -567,9 +571,14 @@ its planned docs on the in-memory `Job` (`plans`, `base` = branch head, `db`, `r
 nodes (refs moved, name added to `aliases`); refuses changes to non-new things. Saving checks `base` (409, `force`).
 Previews are lost on restart.
 
-Quick capture (`views/QuickCapture.tsx`, header **＋ New** / Ctrl+K in `App.tsx`, only on writable worlds): an ingest
+Quick capture (`views/QuickCapture.tsx`, header **＋ New** or the palette's *Jot down*, only on writable worlds): an ingest
 dry run of the text into `main` (`Quick note.md`, `is_session` = *This just happened*), then Ingest's exported `Review`.
 No backend of its own. The Codex reloads on `WROTE_EVENT`.
+
+Command palette (#249, `frontend/src/Palette.tsx`, Ctrl/⌘+K in `App.tsx`, header search box / phone icon opens it with
+what was typed): items `{group, label, hint, words, run}`, ranked by `score` (word starts, then letters in order);
+strong command matches, then `api.searchAtlas` hits on canon (`#/world/place/<id>`), then weaker ones, then *Jot down*
+(opens QuickCapture with the text). Write actions only when `writable`; add new actions there, only ones that exist.
 
 Search and travel: `atlas/search.search(w, q, view=)` covers Location, Province, Faction, Character, Monster, Item
 (`where` = location/parent/headquarters/province name; party view: Locations with `pv.place_state`); every card has
@@ -579,9 +588,15 @@ view and close enough); `travelNext` makes cards opened by a route change or `fo
 Codex (`graph/codex.py`, `GET /api/world/codex`, `views/Codex.tsx`, route `#/codex/<tab>`, header nav): rows per kind
 from one WorldView; `known_by` counts agents that may reason over a thing the way `known_ids` does (marks, ties, desire
 targets, holdings, own faction/place/seat), from the edges at once. The page flags *unknown* (no knowers) and *idle*
-(no motives or goals), opens rows on the atlas, and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
+(no motives or goals), opens rows in a side panel (`CardView mode="panel"`, from `lg`; narrower: the card page), and makes new things via `NewAtPlace` (moved to `views/NewAtPlace.tsx`),
 `askNewFaction`, or `NewInside` (a place with a `parent`). It `setConfirmWrite(() => true)`: it always writes on the
 latest day.
+
+Card page (#250, `views/CardPage.tsx`, route `#/card/<id>?day=&forecast=&view=party`): `CardView` loads `api.place` and
+draws the atlas's `PlaceCard` with `layout="page"` (no phone sheet); PlaceCard needs no map (`mapRef`/`setMoving`
+optional: no Move without them; `onShowOnMap` -> `#/world/place/<id>`). Kind constants live in `atlas/kinds.ts`
+(re-exported by `mapLayers.ts`) so the card's chunk has no MapLibre. `CardLink` opens the card page (`map` for the
+World page). End… shows its notice as a toast with Undo; the page asks before writes to a past day like the atlas.
 
 Endings (`graph/ending.py`): `end_doc(id, how)` with `ENDINGS` per type (the card gets `endings` from `_about`; none
 for the party): `builders.end` on the doc (a Location: and every place inside it), its RelationshipEdges both ways,
@@ -915,13 +930,25 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   first render in `main.tsx`; picker `LookPicker` in `JobTray.tsx`'s status menu) overrides the `@theme` variables:
   the ink scale (950 = page ... 100 = text; light looks run it the other way), ember, fonts, and in light looks the
   status colours (emerald/rose/amber/sky/violet -300 are dark there). So draw with `ink-*`/`ember-*`/those shades, never
-  raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits).
+  raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits). The tokens live in
+  `theme.css` (imported by index.css). **The tabletop shares them** (#252): `vtt/frontend/src/{theme.css,looks.css,
+  looks.ts}` are copies made by `python scripts/sync_looks.py` (`tests/test_shared_look.py` checks); its `main.tsx`
+  applies `?look=` (the engine's `looks.withLook(url)`, used by Session.tsx), `dm/ui.tsx` is the engine's kit
+  (`LookPicker` in the DM header), `dialogs.tsx` has `ask`/`askText` (no `window.confirm`/`prompt`), `icons.tsx`
+  Lucide, `brand.tsx` the lantern + "Living World Engine". The table's map overlays (`bg-black/*`) stay dark.
+- **Wizards** (`frontend/src/wizard.tsx`, #252): `Steps` (jump to any step up to `reached`, ticks by `done`), `Knob`
+  (named sizes; null = custom), `SummaryRow` (a line that goes back to its step). DungeonWizard re-plans on every change
+  (debounced `dungeonPlan`, stale answers dropped) beside each step, `SIZES` knob; FoundWizard's places have stable
+  `key`s (people/creatures point at them, `reindex` at save) and the `FILL` knob adds/removes `auto` places only;
+  NewWorld keeps `touched` fields across a focus change. Wizards `ask` before closing once something was chosen.
 - **Icons and dialogs** (#238, #244): icons are `src/icons.tsx`: `<Icon of={Plus} />` (Lucide, for actions) and
   `<GameIcon name="castle" />` (game-icons.net, CC BY 3.0, for world things; only the names in
   `frontend/scripts/build_game_icons.mjs` ship, in the generated `src/gameIcons.ts`: add one there and rerun it). No emoji
   or Unicode symbols as icons (arrows in running text are fine). Overlays use `src/dialogs.tsx`: `Dialog` (Radix: focus
   trap, Escape, one `z-50` layer), `await ask({title, body, yes, danger})` instead of `window.confirm`, `toast(text,
   {undo})` instead of `alert` (`<Toaster />` is in App). `AiBadge` (ui.tsx) marks what a model made.
+  `Modal` (centred, the caller's own header/footer: wizards) and `Sheet` (right edge: the edit form) share `Dialog`'s
+  focus trap; `useStay` keeps a lower dialog open under `ask()`/`askNewFaction`, which render in their own React roots.
 - **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).

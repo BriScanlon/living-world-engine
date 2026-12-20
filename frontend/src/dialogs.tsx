@@ -3,16 +3,34 @@
  * `window.confirm` (it says what will change and resolves true/false); `toast()` replaces `alert` and quiet
  * notices, optionally with an Undo. Mount `<Toaster />` once (App). Overlays share one layer: `z-50`. */
 import * as D from "@radix-ui/react-dialog";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, cx } from "./ui";
 import { Icon, X } from "./icons";
 
 const overlay = "fixed inset-0 z-50 bg-black/60";
+
+/** `ask()` and `askNewFaction` open in their own React roots, so Radix can't tell they sit on top of an open dialog:
+ * a click in them would count as "outside" the one below, and Escape would close both. These keep the lower one
+ * open while the click lands in another dialog (or a toast), or while focus is in something else (the one on top). */
+function useStay(sticky = false) {
+  const ref = useRef<HTMLDivElement>(null);
+  return {
+    ref,
+    onInteractOutside: (e: Event) => {
+      const t = e.target as Element | null;
+      if (sticky || t?.closest?.('[role="dialog"],[role="alertdialog"],[data-toast]')) e.preventDefault();
+    },
+    onEscapeKeyDown: (e: KeyboardEvent) => {
+      const f = document.activeElement;
+      if (ref.current && f && f !== document.body && !ref.current.contains(f)) e.preventDefault();
+    },
+  };
+}
 const panel = "fixed left-1/2 z-50 max-h-[92dvh] w-[calc(100%-1.5rem)] -translate-x-1/2 "
   + "overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl focus:outline-none sm:p-5";
 
-export function Dialog({ open, onClose, title, description, children, footer, className, top }: {
+export function Dialog({ open, onClose, title, description, children, footer, className, top, sticky }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -25,12 +43,15 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   className?: string;
   /** sit near the top (a palette or quick note) instead of the middle */
   top?: boolean;
+  /** a click outside doesn't close it (wizards: a stray click mustn't lose the steps); Escape and ✕ still do */
+  sticky?: boolean;
 }) {
+  const stay = useStay(sticky);
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
         <D.Overlay className={overlay} />
-        <D.Content className={cx(panel, top ? "top-[10vh]" : "top-1/2 -translate-y-1/2", className ?? "max-w-md")}
+        <D.Content {...stay} className={cx(panel, top ? "top-[10vh]" : "top-1/2 -translate-y-1/2", className ?? "max-w-md")}
 >
           <div className="flex items-start gap-2">
             <D.Title className="font-display text-lg text-ink-100">{title}</D.Title>
@@ -43,6 +64,51 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
             : <D.Description className="sr-only">{typeof title === "string" ? title : "Dialog"}</D.Description>}
           {children && <div className="mt-3">{children}</div>}
           {footer && <div className="mt-4 flex flex-wrap justify-end gap-2">{footer}</div>}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+/** A panel along the right edge (an edit form beside the map): the same focus trap, Escape and click-outside as
+ * `Dialog`, but its insides are the caller's own (`label` names it for screen readers). */
+export function Sheet({ open, onClose, label, children, className }: {
+  open: boolean; onClose: () => void; label: string; children: ReactNode; className?: string;
+}) {
+  const stay = useStay();
+  return (
+    <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <D.Portal>
+        <D.Overlay className={overlay} />
+        <D.Content {...stay} aria-describedby={undefined}
+          className={cx("fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-ink-700 bg-ink-900 shadow-2xl "
+            + "shadow-black/60 focus:outline-none", className ?? "max-w-lg")}>
+          <D.Title className="sr-only">{label}</D.Title>
+          {children}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+/** A centred modal whose header, body and footer are the caller's own (a wizard with steps): `Dialog`'s focus
+ * trap, Escape and click-outside; `label` names it for screen readers; `className` sets the width (`max-w-2xl`). */
+export function Modal({ open, onClose, label, children, className, sticky }: {
+  open: boolean; onClose: () => void; label: string; children: ReactNode; className?: string;
+  /** a click outside doesn't close it (see `Dialog`) */
+  sticky?: boolean;
+}) {
+  const stay = useStay(sticky);
+  return (
+    <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
+      <D.Portal>
+        <D.Overlay className={overlay} />
+        <D.Content {...stay} aria-describedby={undefined}
+          className={cx("fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 "
+            + "flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-900 shadow-2xl focus:outline-none",
+            className ?? "max-w-2xl")}>
+          <D.Title className="sr-only">{label}</D.Title>
+          {children}
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -103,7 +169,7 @@ export function Toaster() {
   const [list, setList] = useState<Toast[]>(toasts);
   useEffect(() => { listeners.add(setList); return () => void listeners.delete(setList); }, []);
   return (
-    <div aria-live="polite" role="status"
+    <div aria-live="polite" role="status" data-toast
       className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar)+0.75rem)] z-[60] flex flex-col items-center gap-2 px-3 md:items-end md:px-4">
       {list.map((t) => (
         <div key={t.id} className={cx(

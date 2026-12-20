@@ -1,5 +1,5 @@
-import { createPortal } from "react-dom";
 import { DungeonWizard } from "./DungeonWizard";
+import { ask } from "../dialogs";
 import { MapKey } from "./MapKey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
@@ -19,8 +19,18 @@ import { LocalPaint } from "./atlas/LocalMaps";
 import { SpotMenu, AddHere, MovePin } from "./atlas/Spot";
 import { DRAG_DOC } from "./atlas/AtPlace";
 import { zoomFor, travelTo, MapSearch, ZoomHint } from "./atlas/Search";
+import { CalendarDays, ChevronDown, ChevronUp, Icon, Pause, Play, Plus, Settings, X } from "../icons";
 
 // what other modules imported from here before Atlas.tsx was split (#246)
+type Preset = "political" | "trade" | "armies" | "party";
+/** The map's presets: what each shows, said again at the top of the key. */
+export const PRESETS: [Preset, string, string][] = [
+  ["political", "Political", "Realms, places and what happened: the DM's whole map"],
+  ["trade", "Trade and fortunes", "Towns and provinces coloured by their fortunes, or by what they're known for"],
+  ["armies", "Armies", "Companies and their marches stand out; realms faded, events hidden"],
+  ["party", "Party's eye", "Only what the player characters know: visited, heard of, or fog"],
+];
+
 export { FORTUNE_COLORS, RESOURCE_COLORS } from "./atlas/mapLayers";
 
 export default function Atlas({ branches, route, writable = true }: {
@@ -100,7 +110,7 @@ export default function Atlas({ branches, route, writable = true }: {
     const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers })[0];
     const place = f?.properties?.id as string | undefined;
     if (!place) { setDropNote(`Drop ${who.name} on a place's marker`); return; }
-    if (!confirmWrite(`Moving ${who.name}`)) return;
+    if (!(await confirmWrite(`Moving ${who.name}`))) return;
     try {
       await api.editDoc(who.id, { changes: { location: place }, branch, day });
       setDropNote(`${who.name} is now at ${f.properties?.name ?? "that place"}`);
@@ -112,13 +122,18 @@ export default function Atlas({ branches, route, writable = true }: {
   const [showSecret, setShowSecret] = useState(false);
   const [fortunesOn, setFortunesOn] = useState(false);  // colour towns and provinces by their fortunes (DM view)
   const [resourcesOn, setResourcesOn] = useState(false);  // colour provinces by what they're known for (DM view)
+  const [armiesOn, setArmiesOn] = useState(false);  // the Armies preset: companies and marches stand out
   const compareTo = branch !== "main" && compare ? "main" : null;
   const today = state ? state.today ?? state.max_day : null;
   const toToday = () => setDay(null);
   setConfirmWrite((what) => {
     if (day === null || today === null || day >= today) return true;
-    return window.confirm(`${what} changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} `
-      + `before today (day ${today}). Go ahead?`);
+    return ask({
+      title: `${what} in the past?`,
+      body: `This changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} before today `
+        + `(day ${today}). Everything after it is rewritten to follow.`,
+      yes: "Go ahead",
+    });
   });
 
   // ------------------------------------------------------------------ data
@@ -166,7 +181,7 @@ export default function Atlas({ branches, route, writable = true }: {
   // ------------------------------------------------------------------ the map and its layers (atlas/useAtlasMap.ts)
   useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quietUntil, loadedSlug, openRef, footprintIds,
     footprintsRef, townIds, travelNext, travelled, ready, setReady, setZoom, setMenu, state, look, view, outerAdded,
-    setOuterAdded, load, showSecret, fortunesOn, resourcesOn });
+    setOuterAdded, load, showSecret, fortunesOn, resourcesOn, armiesOn });
 
   const openDetail = useCallback(
     (id: string) => {
@@ -305,12 +320,26 @@ export default function Atlas({ branches, route, writable = true }: {
         <p>This world has no map yet.</p>
         <p className="mt-1 text-xs">The new-world wizard makes one with its world; an Azgaar map (“Full JSON” export) can be
           imported with <code>scripts/import_azgaar.py</code>.</p>
-        <Button variant="primary" className="mt-3" onClick={() => navigate({ page: "new" })}>✦ Make a new world…</Button>
+        <Button variant="primary" className="mt-3" onClick={() => navigate({ page: "new" })}><Icon of={Plus} /> Make a new world…</Button>
       </Empty>
     );
   }
 
   const dmWrite = !!detail && detail.view !== "party" && writable;
+  // map presets (#247): one choice instead of a row of switches; the key says what each shows
+  const preset: Preset = view === "party" ? "party" : armiesOn ? "armies" : fortunesOn || resourcesOn ? "trade" : "political";
+  const choosePreset = (p: Preset) => {
+    setArmiesOn(p === "armies");
+    if (p === "trade") { if (!resourcesOn) setFortunesOn(true); } else { setFortunesOn(false); setResourcesOn(false); }
+    const v: AtlasView = p === "party" ? "party" : "dm";
+    if (v !== view) { setView(v); closeDetail(); }
+  };
+  const hereMenu = () => {  // "＋ Here…": the right-click menu, at the middle of the map
+    const map = mapRef.current;
+    if (!map) return;
+    const c = map.getCenter(), r = map.getCanvas().getBoundingClientRect();
+    setMenu({ lon: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), x: r.width / 2, y: r.height / 2 });
+  };
   return (
     <Writable.Provider value={writable}>
     <div className="space-y-4">
@@ -325,19 +354,19 @@ export default function Atlas({ branches, route, writable = true }: {
           </Field>
           <Button variant="secondary" className="md:hidden" onClick={() => setOptsOpen(!optsOpen)}
             title="DM or party view, the map's look, and more">
-            ⚙ Options {optsOpen ? "▴" : "▾"}
+            <Icon of={Settings} /> Options <Icon of={optsOpen ? ChevronUp : ChevronDown} />
           </Button>
           <div className="col-span-2 md:col-span-1">
           <Field label={day === null || !calendar ? `In-world day: ${day ?? "…"}${state ? ` of ${state.max_day}` : ""}` : `${dayTxt(day)} (day ${day}${state ? ` of ${state.max_day}` : ""})`}>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
-                {playing ? "❚❚" : "▶"}
+                <Icon of={playing ? Pause : Play} />
               </Button>
               <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? today ?? 0} onChange={(e) => setDay(+e.target.value)}
                 aria-label="In-world day" className="w-full accent-amber-500" />
               {writable && branch === "main" && (
                 <Button variant="ghost" title="The world's calendar: months, festivals, eras and today"
-                  onClick={() => window.dispatchEvent(new Event(CALENDAR_EVENT))}>📅</Button>
+                  onClick={() => window.dispatchEvent(new Event(CALENDAR_EVENT))}><Icon of={CalendarDays} /></Button>
               )}
             </div>
             {branch === "main" && state && today !== null && (
@@ -347,7 +376,7 @@ export default function Atlas({ branches, route, writable = true }: {
                   <button type="button" className="text-ink-400 underline-offset-2 hover:text-ink-200 hover:underline"
                     title="Move the world's today here: where the map opens and new things are dated"
                     onClick={async () => {
-                      if (!window.confirm(`Make ${dayTxt(day)} (day ${day}) today? The map opens there and new things are dated from it.`)) return;
+                      if (!(await ask({ title: `Make ${dayTxt(day)} today?`, body: "The map opens there and new things are dated from it.", yes: "Make it today" }))) return;
                       await api.setToday(day); setDay(null); load();
                     }}>Make this today</button>
                 </div>
@@ -358,12 +387,12 @@ export default function Atlas({ branches, route, writable = true }: {
           </Field>
           </div>
           <div className={cx(optsOpen ? "flex" : "hidden", "col-span-2 flex-wrap items-center gap-3 pb-1 text-sm text-ink-300 md:col-span-1 md:flex")}>
-            <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="Party view: only what the player characters know">
-              {(["dm", "party"] as const).map((v) => (
-                <button key={v} type="button"
-                  className={cx("rounded-md px-2.5 py-1 text-xs font-medium", view === v ? "bg-amber-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}
-                  onClick={() => { setView(v); closeDetail(); }}>
-                  {v === "dm" ? "DM view" : "Party view"}
+            <div role="radiogroup" aria-label="What the map shows" className="inline-flex flex-wrap rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700">
+              {PRESETS.map(([p, label, hint]) => (
+                <button key={p} type="button" role="radio" aria-checked={preset === p} title={hint}
+                  className={cx("rounded-md px-2.5 py-1 text-xs font-medium", preset === p ? "bg-amber-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}
+                  onClick={() => choosePreset(p)}>
+                  {label}
                 </button>
               ))}
             </div>
@@ -380,7 +409,7 @@ export default function Atlas({ branches, route, writable = true }: {
               <>
                 <Button variant="primary" disabled={tableBusy || !state?.party?.name} onClick={partyToTable}
                   title="Draw this view as an overland map and show it on the players' table">
-                  {tableBusy ? <Spinner /> : "▶"} Party map on the tabletop
+                  {tableBusy ? <Spinner /> : <Icon of={Play} />} Party map on the tabletop
                 </Button>
     <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="The party map's look: colour washes, or paper and ink only like Tolkien's maps">
                   {([["colour", "Colour"], ["ink", "Ink"]] as const).map(([v, label]) => (
@@ -404,14 +433,20 @@ export default function Atlas({ branches, route, writable = true }: {
                   <input type="checkbox" className="accent-amber-500" checked={showSecret} onChange={(e) => setShowSecret(e.target.checked)} />
                   Secret events
                 </label>
-                <label className="flex items-center gap-1.5" title="Colour towns and provinces by their fortunes: thriving, steady, poor, ruined">
-                  <input type="checkbox" className="accent-amber-500" checked={fortunesOn} onChange={(e) => { setFortunesOn(e.target.checked); if (e.target.checked) setResourcesOn(false); }} />
-                  Fortunes
-                </label>
-                <label className="flex items-center gap-1.5" title="Colour provinces by what they're known for: timber, fish, stone, a metal, or their farms">
-                  <input type="checkbox" className="accent-amber-500" checked={resourcesOn} onChange={(e) => { setResourcesOn(e.target.checked); if (e.target.checked) setFortunesOn(false); }} />
-                  Resources
-                </label>
+                {preset === "trade" && (
+                  <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="Colour by fortunes (thriving to ruined), or by what provinces are known for">
+                    {([["fortunes", "Fortunes"], ["resources", "Resources"]] as const).map(([k, label]) => {
+                      const on = k === "fortunes" ? fortunesOn : resourcesOn;
+                      return (
+                        <button key={k} type="button" aria-pressed={on}
+                          className={cx("rounded-md px-2.5 py-1 text-xs font-medium", on ? "bg-ink-600 text-ink-50" : "text-ink-300 hover:text-ink-100")}
+                          onClick={() => { setFortunesOn(k === "fortunes"); setResourcesOn(k === "resources"); }}>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </>
             )}
             {loading && <Spinner />}
@@ -427,7 +462,14 @@ export default function Atlas({ branches, route, writable = true }: {
           onDrop={dropOnMap}>
           {dropNote && <div className="pointer-events-none absolute inset-x-0 top-12 z-20 mx-auto w-fit rounded-lg bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100">{dropNote}</div>}
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
-          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} resources={resourcesOn && view === "dm"} />
+          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} resources={resourcesOn && view === "dm"}
+            preset={PRESETS.find(([p]) => p === preset)!} />
+          {view === "dm" && writable && !menu && !adding && !moving && (
+            <Button className="absolute bottom-8 right-2 z-10 shadow-lg" onClick={hereMenu}
+              title="Add a place, a dungeon or a map at the middle of the map (or right-click / long-press a spot)">
+              <Icon of={Plus} /> Here…
+            </Button>
+          )}
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}
@@ -438,10 +480,9 @@ export default function Atlas({ branches, route, writable = true }: {
                 mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
               }} />
           )}
-          {dungeonAt && createPortal(
+          {dungeonAt && (
             <DungeonWizard at={dungeonAt} branch={branch} day={day} onClose={() => setDungeonAt(null)}
-              onMade={(id) => { setDungeonAt(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />,
-            document.body)}
+              onMade={(id) => { setDungeonAt(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />)}
           {adding && (
             <AddHere key={`${adding.lon},${adding.lat}`} at={adding} mapRef={mapRef} branch={branch} day={day}
               onClose={() => setAdding(null)}
@@ -492,7 +533,7 @@ export default function Atlas({ branches, route, writable = true }: {
                   catch (e) { setEnded({ ...ended, undoing: false, error: (e as Error).message }); }
                 }}>Undo</Button>
               )}
-              <button type="button" aria-label="Dismiss" className="text-ink-400 hover:text-ink-100" onClick={() => setEnded(null)}>✕</button>
+              <button type="button" aria-label="Dismiss" className="text-ink-400 hover:text-ink-100" onClick={() => setEnded(null)}><Icon of={X} /></button>
               {ended.error && <span className="w-full text-xs text-rose-300">{ended.error}</span>}
             </div>
           )}
@@ -509,7 +550,7 @@ export default function Atlas({ branches, route, writable = true }: {
                 onClick={async () => {
                   const f = await askNewFaction("", branch, day);
                   if (f) { load(); openDetail(f.id); }
-                }}>＋ New faction</Button> : undefined}>
+                }}><Icon of={Plus} /> New faction</Button> : undefined}>
               <ul className="scroll-thin max-h-72 space-y-1.5 overflow-auto text-sm">
                 {state?.factions.filter((f) => f.provinces > 0).map((f) => (
                   <li key={f.id}>

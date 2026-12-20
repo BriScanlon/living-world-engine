@@ -2,10 +2,10 @@
  * lost civilisation; a preview of every one (kind, flavour, age, where), then one save (backend dungeon/placing.py).
  * The save is one [dm] commit, so History can take it back; it runs in the job tray (it takes minutes). */
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { api, DungeonsAcross } from "../api";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite } from "./cardParts";
+import { Modal } from "../dialogs";
 import { GameIcon, Icon, RotateCcw } from "../icons";
 
 export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade: () => void }) {
@@ -24,7 +24,7 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
     catch (e) { setErr(String((e as Error)?.message ?? e)); } finally { setBusy(false); }
   };
   const place = async () => {
-    if (!pv || !confirmWrite("Placing the dungeons")) return;
+    if (!pv || !(await confirmWrite("Placing the dungeons"))) return;
     setBusy(true); setErr(null);
     try {
       await api.dungeonsAcross({ ...body(), lost: pv.lost, band: pv.band, seed: pv.seed, preview: false });
@@ -32,10 +32,8 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
       setPv(null); onMade();
     } catch (e) { setErr(String((e as Error)?.message ?? e)); } finally { setBusy(false); }
   };
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2" onClick={onClose}>
-      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Dungeons across the world">
+  return (
+    <Modal open sticky onClose={onClose} label="Dungeons across the world">
         <div className="border-b border-ink-700 px-4 py-2 font-semibold text-ink-100"><GameIcon name="mining" className="text-ember-300" /> Dungeons across the world</div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           <p className="text-xs text-ink-400">Tombs, ruins, warrens, delvers' halls and more, spread over the provinces, each suited to
@@ -81,6 +79,6 @@ export function WorldDungeons({ onClose, onMade }: { onClose: () => void; onMade
           <Button className="ml-auto" disabled={busy} onClick={() => void preview()}>{pv ? <><Icon of={RotateCcw} /> Preview again</> : "Preview"}</Button>
           <Button variant="primary" disabled={busy || !pv || !pv.dungeons.length} onClick={() => void place()}>Place them</Button>
         </div>
-      </div>
-    </div>, document.body);
+    </Modal>
+  );
 }

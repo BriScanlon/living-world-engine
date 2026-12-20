@@ -432,7 +432,7 @@ def place_detail(store: GraphStore, doc_id: str, branch: str = "main", day: int 
         "places": [{"id": l["@id"], "name": l["name"], "kind": l.get("location_type")} for l in w.of_type("Location")
                    if l["@id"] in inside and l["@id"] != doc_id][:20],
         "maps": [{"id": m["@id"], "name": m["name"], "kind": m.get("kind"), "vtt_map_id": m["vtt_map_id"],
-                  "from_day": m.get("in_world_start"),
+                  "from_day": m.get("in_world_start"), "painted": m.get("source") in ("generated", "battlemap"),
                   "thumb": f"/api/vtt/media/{m['thumb_path']}" if m.get("thumb_path") else None}
                  for m in w.of_type("Map") if m.get("place") == doc_id],
         "travel": _travel(w, marks, doc_id),
