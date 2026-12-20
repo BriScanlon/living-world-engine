@@ -22,6 +22,15 @@ import { zoomFor, travelTo, MapSearch, ZoomHint } from "./atlas/Search";
 import { CalendarDays, ChevronDown, ChevronUp, Icon, Pause, Play, Plus, Settings, X } from "../icons";
 
 // what other modules imported from here before Atlas.tsx was split (#246)
+type Preset = "political" | "trade" | "armies" | "party";
+/** The map's presets: what each shows, said again at the top of the key. */
+export const PRESETS: [Preset, string, string][] = [
+  ["political", "Political", "Realms, places and what happened: the DM's whole map"],
+  ["trade", "Trade and fortunes", "Towns and provinces coloured by their fortunes, or by what they're known for"],
+  ["armies", "Armies", "Companies and their marches stand out; realms faded, events hidden"],
+  ["party", "Party's eye", "Only what the player characters know: visited, heard of, or fog"],
+];
+
 export { FORTUNE_COLORS, RESOURCE_COLORS } from "./atlas/mapLayers";
 
 export default function Atlas({ branches, route, writable = true }: {
@@ -113,6 +122,7 @@ export default function Atlas({ branches, route, writable = true }: {
   const [showSecret, setShowSecret] = useState(false);
   const [fortunesOn, setFortunesOn] = useState(false);  // colour towns and provinces by their fortunes (DM view)
   const [resourcesOn, setResourcesOn] = useState(false);  // colour provinces by what they're known for (DM view)
+  const [armiesOn, setArmiesOn] = useState(false);  // the Armies preset: companies and marches stand out
   const compareTo = branch !== "main" && compare ? "main" : null;
   const today = state ? state.today ?? state.max_day : null;
   const toToday = () => setDay(null);
@@ -171,7 +181,7 @@ export default function Atlas({ branches, route, writable = true }: {
   // ------------------------------------------------------------------ the map and its layers (atlas/useAtlasMap.ts)
   useAtlasMap({ mapEl, mapRef, writableRef, viewRef, lookRef, quietUntil, loadedSlug, openRef, footprintIds,
     footprintsRef, townIds, travelNext, travelled, ready, setReady, setZoom, setMenu, state, look, view, outerAdded,
-    setOuterAdded, load, showSecret, fortunesOn, resourcesOn });
+    setOuterAdded, load, showSecret, fortunesOn, resourcesOn, armiesOn });
 
   const openDetail = useCallback(
     (id: string) => {
@@ -316,6 +326,20 @@ export default function Atlas({ branches, route, writable = true }: {
   }
 
   const dmWrite = !!detail && detail.view !== "party" && writable;
+  // map presets (#247): one choice instead of a row of switches; the key says what each shows
+  const preset: Preset = view === "party" ? "party" : armiesOn ? "armies" : fortunesOn || resourcesOn ? "trade" : "political";
+  const choosePreset = (p: Preset) => {
+    setArmiesOn(p === "armies");
+    if (p === "trade") { if (!resourcesOn) setFortunesOn(true); } else { setFortunesOn(false); setResourcesOn(false); }
+    const v: AtlasView = p === "party" ? "party" : "dm";
+    if (v !== view) { setView(v); closeDetail(); }
+  };
+  const hereMenu = () => {  // "＋ Here…": the right-click menu, at the middle of the map
+    const map = mapRef.current;
+    if (!map) return;
+    const c = map.getCenter(), r = map.getCanvas().getBoundingClientRect();
+    setMenu({ lon: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), x: r.width / 2, y: r.height / 2 });
+  };
   return (
     <Writable.Provider value={writable}>
     <div className="space-y-4">
@@ -363,12 +387,12 @@ export default function Atlas({ branches, route, writable = true }: {
           </Field>
           </div>
           <div className={cx(optsOpen ? "flex" : "hidden", "col-span-2 flex-wrap items-center gap-3 pb-1 text-sm text-ink-300 md:col-span-1 md:flex")}>
-            <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="Party view: only what the player characters know">
-              {(["dm", "party"] as const).map((v) => (
-                <button key={v} type="button"
-                  className={cx("rounded-md px-2.5 py-1 text-xs font-medium", view === v ? "bg-amber-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}
-                  onClick={() => { setView(v); closeDetail(); }}>
-                  {v === "dm" ? "DM view" : "Party view"}
+            <div role="radiogroup" aria-label="What the map shows" className="inline-flex flex-wrap rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700">
+              {PRESETS.map(([p, label, hint]) => (
+                <button key={p} type="button" role="radio" aria-checked={preset === p} title={hint}
+                  className={cx("rounded-md px-2.5 py-1 text-xs font-medium", preset === p ? "bg-amber-500 text-ink-950" : "text-ink-300 hover:text-ink-100")}
+                  onClick={() => choosePreset(p)}>
+                  {label}
                 </button>
               ))}
             </div>
@@ -409,14 +433,20 @@ export default function Atlas({ branches, route, writable = true }: {
                   <input type="checkbox" className="accent-amber-500" checked={showSecret} onChange={(e) => setShowSecret(e.target.checked)} />
                   Secret events
                 </label>
-                <label className="flex items-center gap-1.5" title="Colour towns and provinces by their fortunes: thriving, steady, poor, ruined">
-                  <input type="checkbox" className="accent-amber-500" checked={fortunesOn} onChange={(e) => { setFortunesOn(e.target.checked); if (e.target.checked) setResourcesOn(false); }} />
-                  Fortunes
-                </label>
-                <label className="flex items-center gap-1.5" title="Colour provinces by what they're known for: timber, fish, stone, a metal, or their farms">
-                  <input type="checkbox" className="accent-amber-500" checked={resourcesOn} onChange={(e) => { setResourcesOn(e.target.checked); if (e.target.checked) setFortunesOn(false); }} />
-                  Resources
-                </label>
+                {preset === "trade" && (
+                  <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="Colour by fortunes (thriving to ruined), or by what provinces are known for">
+                    {([["fortunes", "Fortunes"], ["resources", "Resources"]] as const).map(([k, label]) => {
+                      const on = k === "fortunes" ? fortunesOn : resourcesOn;
+                      return (
+                        <button key={k} type="button" aria-pressed={on}
+                          className={cx("rounded-md px-2.5 py-1 text-xs font-medium", on ? "bg-ink-600 text-ink-50" : "text-ink-300 hover:text-ink-100")}
+                          onClick={() => { setFortunesOn(k === "fortunes"); setResourcesOn(k === "resources"); }}>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </>
             )}
             {loading && <Spinner />}
@@ -432,7 +462,14 @@ export default function Atlas({ branches, route, writable = true }: {
           onDrop={dropOnMap}>
           {dropNote && <div className="pointer-events-none absolute inset-x-0 top-12 z-20 mx-auto w-fit rounded-lg bg-ink-950/90 px-3 py-1.5 text-sm text-ink-100">{dropNote}</div>}
           <div ref={mapEl} className="h-[78dvh] min-h-[360px] w-full xl:h-[70vh] xl:min-h-[480px]" />
-          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} resources={resourcesOn && view === "dm"} />
+          <MapKey look={look} view={view} fortunes={fortunesOn && view === "dm"} resources={resourcesOn && view === "dm"}
+            preset={PRESETS.find(([p]) => p === preset)!} />
+          {view === "dm" && writable && !menu && !adding && !moving && (
+            <Button className="absolute bottom-8 right-2 z-10 shadow-lg" onClick={hereMenu}
+              title="Add a place, a dungeon or a map at the middle of the map (or right-click / long-press a spot)">
+              <Icon of={Plus} /> Here…
+            </Button>
+          )}
           {menu && (
             <SpotMenu at={menu} onClose={() => setMenu(null)}
               onAdd={() => { setMenu(null); setMoving(null); setAdding({ lon: menu.lon, lat: menu.lat }); }}

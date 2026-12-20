@@ -4,7 +4,7 @@ A dry run keeps the documents it would write (``Job.plans``). Before saving them
 
 * **skip** any of them: a skipped new thing takes with it everything that only makes sense with it (edges to or from
   it, events it acted in when it was their only actor, aliases of it) and is dropped from other new things' fields;
-* **rename** a new thing;
+* **rename** a new thing (the name as read stays on it as an alias, so the next notes that spell it so find it);
 * **retype** a new thing (the model read a tavern as a person): it gets an id of its new type, keeps the fields that
   type has, and references to it move with it (a field that must point at another type is dropped);
 * **merge** a new thing into one already in the world: references move there and its name becomes an alias.
@@ -13,6 +13,7 @@ A dry run keeps the documents it would write (``Job.plans``). Before saving them
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from graph.schema import SCHEMA, doc_id
@@ -83,8 +84,11 @@ def apply(docs: list[dict[str, Any]], world: WorldView, skip: list[str] | None =
             aliases.setdefault(merge[i], set()).add(rename.get(i, d.get("name", "")))
             continue
         d = dict(d)
-        if i in rename and rename[i].strip():
+        if i in rename and rename[i].strip() and rename[i].strip() != d.get("name"):
+            read = d.get("name")
             d["name"] = rename[i].strip()[:200]
+            if read and read not in (d.get("aliases") or []):  # what the notes call it finds it next time
+                d["aliases"] = sorted({*(d.get("aliases") or []), read})
         if i in retype and retype[i] != d["@type"]:
             keep = _fields_of(retype[i])
             d = {k: v for k, v in d.items() if k in keep}
@@ -118,3 +122,47 @@ def apply(docs: list[dict[str, Any]], world: WorldView, skip: list[str] | None =
             base["aliases"] = sorted({*(base.get("aliases") or []), *add})
             out[target] = base
     return list(out.values())
+
+
+# ---------------------------------------------------------------- where in the notes each previewed thing came from
+LINES_SHOWN = 3
+
+
+def names_of(d: dict[str, Any], cur) -> list[str]:
+    """The names a planned document is about, the ones most its own first: a thing's name and aliases; an edge's or
+    event's ends, actors, targets and place (``cur(id)`` = the document as planned or in the world)."""
+    if _is_node(d):
+        return [n for n in [d.get("name"), *(d.get("aliases") or [])] if n]
+    if d["@type"] == "Alias":
+        return [n for n in [d.get("surface"), (cur(d.get("canonical")) or {}).get("name")] if n]
+    ids = [d.get(k) for k in ("from_id", "agent_id", "to_id", "target_id", "fact_or_event_id", "location")]
+    ids += [*(d.get("actors") or []), *(d.get("targets") or [])]
+    out = [(cur(i) or {}).get("name") for i in ids if isinstance(i, str)]
+    if d.get("target_text"):
+        out.append(d["target_text"])
+    return [n for n in dict.fromkeys(out) if n]
+
+
+def source_lines(text: str, names: list[str], limit: int = LINES_SHOWN) -> list[dict[str, Any]]:
+    """The note's lines a previewed fact most likely came from: those naming most of ``names`` (each name counts once
+    a line); none when no line names any. Extraction doesn't say which line it read, so this is a match by name.
+    ``n`` is 1-based, in the text as converted (a PDF's or Word file's text, not its pages)."""
+    pats = []
+    for n in names:
+        n = n.strip()
+        if len(n) < 3:
+            continue
+        pats.append(re.compile(rf"(?<!\w){re.escape(n)}(?!\w)", re.I))
+    if not pats:
+        return []
+    scored = []
+    for i, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        score = sum(1 for p in pats if p.search(line))
+        if score:
+            scored.append((score, i, line.strip()))
+    if not scored:
+        return []
+    best = max(s for s, _, _ in scored)
+    return [{"n": i, "text": line[:240]} for s, i, line in scored if s == best][:limit]

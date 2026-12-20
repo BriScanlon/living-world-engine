@@ -31,6 +31,68 @@ def load_run(world: WorldView, branch: str) -> dict[str, Any] | None:
     return out
 
 
+def intent_for(ev: dict[str, Any], intents: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The intent an event came of, latest round first: an actor's intent answering what the event answers
+    (``caused_by``; both empty counts), else an actor's intent at one of its targets."""
+    actors = ev.get("actors") or []
+    for it in reversed(intents):
+        if it.get("agent_id") in actors and it.get("responding_to") == ev.get("caused_by"):
+            return it
+    for it in reversed(intents):
+        if it.get("agent_id") in actors and it.get("target_id") and it.get("target_id") in (ev.get("targets") or []):
+            return it
+    return None
+
+
+def why_of(ev: dict[str, Any], intents: list[dict[str, Any]], docs: dict[str, dict], name) -> dict[str, Any] | None:
+    """Why an event happened, as the forecast recorded it: the actor's intent (action, reasoning, the goal it served,
+    what it answered) and what that actor knew that day of the things it acted on (its KNOWS/BELIEVES marks of the
+    targets, the place and the event it answered, held on the event's day). None when nothing was recorded."""
+    it = intent_for(ev, intents)
+    agent = it["agent_id"] if it else None
+    day = ev.get("in_world_start") or 0
+    about = [*(ev.get("targets") or []), ev.get("location"), ev.get("caused_by"), (it or {}).get("target_id")]
+    about = [a for a in dict.fromkeys(about) if a]
+    knew = []
+    if agent:
+        for k in docs.values():
+            if (k.get("@type") == "EpistemicEdge" and k.get("agent_id") == agent and k.get("fact_or_event_id") in about
+                    and (k.get("in_world_start") or 0) <= day
+                    and (k.get("in_world_end") is None or k["in_world_end"] > day)):
+                knew.append({"id": k["fact_or_event_id"], "name": name(k["fact_or_event_id"]), "kind": k["kind"],
+                             "confidence": k.get("confidence"), "since": k.get("in_world_start")})
+        knew.sort(key=lambda x: (x["since"] or 0, x["name"] or ""))
+    caused = ev.get("caused_by") or (it or {}).get("responding_to")
+    if not it and not caused:
+        return None
+    goal = (it or {}).get("advances_goal_id")
+    return {
+        "agent": {"id": agent, "name": name(agent)} if agent else None,
+        "action": (it or {}).get("action"),
+        "reasoning": (it or {}).get("reasoning"),
+        "round": (it or {}).get("round"),
+        "goal": {"id": goal, "name": name(goal)} if goal else None,
+        "answering": {"id": caused, "title": name(caused)} if caused else None,
+        "knew": knew,
+    }
+
+
+def trail_of(rumor: dict[str, Any], docs: dict[str, dict], name) -> list[dict[str, Any]]:
+    """The towns a passed-on rumour came through (``heard_from``, simulation.news), first telling first; empty for one
+    heard where it began. Each: the rumour, where and on what day it was heard."""
+    out, seen = [], {rumor["@id"]}
+    prev = rumor.get("heard_from")
+    while prev and prev not in seen and len(out) < 20:
+        seen.add(prev)
+        d = docs.get(prev)
+        if not d:
+            break
+        loc = d.get("location")
+        out.append({"id": prev, "place": {"id": loc, "name": name(loc)} if loc else None, "day": d.get("in_world_start")})
+        prev = d.get("heard_from")
+    return out[::-1]
+
+
 def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]:
     bw = WorldView(store.all_documents(base))
     cw = WorldView(store.all_documents(compare))
@@ -42,19 +104,11 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
     changed = [cw.all[i] for i in cw.all.keys() & bw.all.keys() if _strip(cw.all[i]) != _strip(bw.all[i])]
     removed = [bw.all[i] for i in bw.all.keys() - cw.all.keys()]
 
-    intents_by_event: dict[tuple[str, str | None], dict] = {}
-    for it in report.get("intents", []):
-        intents_by_event[(it["agent_id"], it.get("responding_to"))] = it
+    intents = report.get("intents", [])
 
     def reasoning_for(ev: dict) -> str | None:
-        for a in ev.get("actors", []):
-            it = intents_by_event.get((a, ev.get("caused_by")))
-            if it:
-                return it.get("reasoning")
-        for it in report.get("intents", []):
-            if it["agent_id"] in ev.get("actors", []) and it.get("target_id") in ev.get("targets", []):
-                return it.get("reasoning")
-        return None
+        it = intent_for(ev, intents)
+        return it.get("reasoning") if it else None
 
     maps_at: dict[str, int] = defaultdict(int)
     for m in cw.of_type("Map"):
@@ -80,6 +134,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
             "location": {"id": ev["location"], "name": name(ev["location"])} if ev.get("location") else None,
             "caused_by": {"id": ev["caused_by"], "title": name(ev["caused_by"])} if ev.get("caused_by") else None,
             "reasoning": reasoning_for(ev),
+            "why": why_of(ev, intents, cw.all, name),
         }
 
     new_events = sorted((d for d in added if d["@type"] == "Event"),
@@ -270,6 +325,7 @@ def build_briefing(store: GraphStore, base: str, compare: str) -> dict[str, Any]
         "place": {"id": r["location"], "name": name(r["location"]), "maps": maps_at.get(r["location"], 0)},
         "about_event": {"id": r["about_event"], "title": name(r["about_event"])} if r.get("about_event") else None,
         "hops": r.get("hops") or 0,  # 0: heard near the event; more: passed on town to town (simulation.news)
+        "trail": trail_of(r, cw.all, name),
     } for r in added if r["@type"] == "Rumor"), key=lambda r: (r["day"] or 0, r["location"]["name"]))
 
     # what of this forecast is already canon (merged whole, or ticked events cherry-picked): its own events, by the
