@@ -152,7 +152,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
         ))}
         <div className="ml-auto flex items-center gap-2 pb-1.5">
           {branches.some((b) => b.is_forecast) && (
-            <select className={cx(inputCls, "!w-auto py-1 text-xs")} value={branch} onChange={(e) => setBranch(e.target.value)}
+            <select aria-label="Canon or a forecast" className={cx(inputCls, "!w-auto py-1 text-xs")} value={branch} onChange={(e) => setBranch(e.target.value)}
               title="Canon, or a forecast's version of the world">
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name === "main" ? "Canon" : b.name}</option>)}
             </select>
@@ -166,9 +166,9 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
       {dungeons && <WorldDungeons onClose={() => setDungeons(false)} onMade={load} />}
       <Card>
         <div className="flex flex-wrap items-center gap-2">
-          <input className={cx(inputCls, "!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
+          <input type="search" aria-label="Search names and columns" className={cx(inputCls, "!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
           {FILTERS[tab].map((k) => (
-            <select key={k} className={cx(inputCls, "!w-auto")} value={filters[k] ?? ""}
+            <select key={k} aria-label={`Filter by ${cols.find((c) => c.key === k)?.label || "kind"}`} className={cx(inputCls, "!w-auto")} value={filters[k] ?? ""}
               onChange={(e) => setFilters((f) => ({ ...f, [k]: e.target.value }))}>
               <option value="">{cols.find((c) => c.key === k)?.label || "Kind"}: all</option>
               {options(k).map((o) => <option key={o} value={o}>{o}</option>)}
@@ -189,9 +189,9 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
             <table className="w-full min-w-[640px] text-sm">
               <thead className="border-b border-ink-800">
                 <tr>
-                  <th className={th}><button type="button" onClick={() => sortBy("name")}>Name{sort.key === "name" ? (sort.down ? " ▾" : " ▴") : ""}</button></th>
+                  <th className={th} aria-sort={sort.key === "name" ? (sort.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => sortBy("name")}>Name{sort.key === "name" ? (sort.down ? " ▾" : " ▴") : ""}</button></th>
                   {cols.map((c) => (
-                    <th key={c.key} className={cx(th, c.num && "text-right")}>
+                    <th key={c.key} className={cx(th, c.num && "text-right")} aria-sort={sort.key === c.key ? (sort.down ? "descending" : "ascending") : undefined}>
                       <button type="button" onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.down ? " ▾" : " ▴") : ""}</button>
                     </th>
                   ))}
@@ -201,11 +201,12 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
                 {shown.map((r) => {
                   const flag = needs(tab, r);
                   return (
-                    <tr key={r.id} onClick={() => open(r.id)} className="cursor-pointer border-b border-ink-900 hover:bg-ink-800/60">
+                    <tr key={r.id} onClick={() => open(r.id)} className="cursor-pointer border-b border-ink-900 hover:bg-ink-800/60 focus-within:bg-ink-800/60">
                       <td className="px-2 py-1.5">
                         <span className="flex items-center gap-1.5">
                           {tab === "factions" && <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: r.color ?? "#555" }} />}
-                          <span className="text-ember-300">{r.name}</span>
+                          <button type="button" className="text-left text-ember-300 hover:underline"
+                            onClick={(e) => { e.stopPropagation(); open(r.id); }}>{r.name}</button>
                           {r.major && <Badge tone="slate">major</Badge>}
                           {r.party && <Badge tone="ember">party</Badge>}
                           {flag && <Badge tone="violet" title={flag}>{flag === "Nobody knows of them" ? "unknown" : "idle"}</Badge>}

@@ -44,3 +44,10 @@ body {
   background: var(--color-ink-700);
   border-radius: 4px;
 }
+
+/* A visible ring for keyboard focus only (mouse clicks don't show it): every button, link, field and tab. */
+:focus-visible {
+  outline: 2px solid var(--color-ember-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

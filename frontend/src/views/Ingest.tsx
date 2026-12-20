@@ -229,9 +229,9 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
         <Badge tone={r.change === "new" ? "green" : r.change === "ended" ? "red" : "blue"}>{r.change}</Badge>
         {isNew && !why ? (
           <>
-            <input className={cx(inputCls, "!w-40 py-0.5 text-xs")} value={rename[r.id] ?? r.name ?? ""}
+            <input aria-label="Its name" className={cx(inputCls, "!w-40 py-0.5 text-xs")} value={rename[r.id] ?? r.name ?? ""}
               onChange={(e) => setRename((o) => ({ ...o, [r.id]: e.target.value }))} disabled={!!merge[r.id]} />
-            <select className={cx(inputCls, "!w-auto py-0.5 text-xs")} value={type} disabled={!!merge[r.id]}
+            <select aria-label="What it is" className={cx(inputCls, "!w-auto py-0.5 text-xs")} value={type} disabled={!!merge[r.id]}
               onChange={(e) => { setRetype((o) => ({ ...o, [r.id]: e.target.value })); setMerge(({ [r.id]: _, ...o }) => o); }}>
               {TYPES.map((t) => <option key={t} value={t}>{TYPE_WORD[t]}</option>)}
             </select>

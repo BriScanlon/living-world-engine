@@ -125,7 +125,7 @@ export default function Homebrew() {
 
       <Card title={draft ? (editingUid ? `Edit ${draft.name || ONE[draft.kind]}` : `New ${ONE[draft.kind]}`) : "Editor"}
         subtitle={draft ? (draft.derived_from ? `Started from ${draft.derived_from} (keeps its CC-BY attribution)` : "Your own content") : undefined}
-        actions={draft && <Button variant="ghost" onClick={() => setDraft(null)}>✕</Button>}>
+        actions={draft && <Button variant="ghost" aria-label="Close" onClick={() => setDraft(null)}>✕</Button>}>
         {!draft ? <Empty>Pick an entry to edit, or add a new creature, people or treasure.</Empty> : (
           <div className="space-y-3">
             {!editingUid && (
