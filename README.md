@@ -182,6 +182,12 @@ notes again (`POST /api/ingest/jobs/{id}/save`; refused with 409 if the world ch
 A preview into a new draft name reads canon and makes the draft when saved. Or ingest into a scratch branch (e.g.
 `ingest-session-15`), review it in the map (or Library → Ingest's drafts), then merge.
 
+**Read and check** is the Ingest page's main button (saving without checking is the small link beside it). Each fact
+in the list shows the line of the note it came from (`lines`: the lines naming most of what it's about; extraction
+doesn't say which line it read, so it's a match by name), and a **Cast** lists the people and creatures named, new or
+known, with names the notes matched to someone already in the world. A new thing renamed in the review keeps the name
+it was read as as an alias, so the next notes that call it that find it (`ingestion/review.py`).
+
 ### 3. Simulation (`backend/simulation/engine.py`)
 
 A compiled LangGraph `StateGraph`:
@@ -452,6 +458,12 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
      WANTS/NEEDS/FEARS, control changes, treasury, casualties, what each agent learned.
   4. *Tavern Rumors & Hooks* — filter by location and accuracy; copy dialogue.
   Plus agent intents/activation trace and the raw TerminusDB JSON patch.
+  **Why it happened** (`graph/briefing.py` `why_of`, `trail_of`): every event shows, inline, who chose it, the action,
+  the goal it served, what it answered, their reasoning, and what they knew or believed that day of the things they
+  acted on (and since when); a passed-on rumour shows the towns it came through (`heard_from`). Ticked off-screen
+  events are kept per forecast across reloads (localStorage) with **all / none** for the list and each day; on
+  **Discard & Re-run** the events left unticked are remembered (by title and actors, per session and canon save) and
+  the re-run hides look-alikes behind *Show them*.
 * **Branch controls** — Merge to Canon, Cherry-Pick, Discard & Re-run (fresh seed), Discard.
 * **Unfinished forecasts** — runs are kept on disk, so a forecast survives a backend restart: one cut off by a
   restart shows as *interrupted* (one stopped by an error, such as a model timeout, as *failed*) and **▶ Resume**

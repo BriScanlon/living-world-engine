@@ -8,7 +8,7 @@ import { cx } from "./ui";
 export {
   Plus, X, Check, RotateCcw, RotateCw, Play, Pencil, ChevronDown, ChevronRight, ChevronUp, ArrowRight, ArrowLeft,
   ExternalLink, Download, Undo2, Monitor, Users, CalendarDays, Sparkles, Search, GitMerge, Trash2, Map as MapIcon,
-  CircleAlert, Info, Bot, Mail, Eye, EyeOff, Settings, LayoutGrid, Square, SquareDashed,
+  CircleAlert, Info, Bot, Mail, Eye, EyeOff, Settings, LayoutGrid, Square, SquareDashed, Lightbulb, Route, FileText,
 } from "lucide-react";
 
 export function Icon({ of: Of, className, label }: { of: LucideIcon; className?: string; label?: string }) {

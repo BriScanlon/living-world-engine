@@ -5,6 +5,7 @@ import { RefPicker } from "./cardParts";
 import { navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { ask } from "../dialogs";
+import { FileText, Icon } from "../icons";
 
 export default function Ingest({ branches, health, onChanged }: { branches: Branch[]; health: Health | null; onChanged: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
@@ -93,10 +94,14 @@ export default function Ingest({ branches, health, onChanged }: { branches: Bran
             These are session notes (stamp facts with the day)
           </label>
         </div>
-        <div className="mt-4 flex items-center gap-3">
-          <Button variant="ghost" disabled={!files.length && !text.trim()} onClick={() => submit(true)}
-            title="Read the notes and show what they would add, without writing anything">Preview</Button>
-          <Button variant="primary" disabled={!files.length && !text.trim()} onClick={() => submit()}>Ingest → {target}</Button>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button variant="primary" disabled={!files.length && !text.trim()} onClick={() => submit(true)}
+            title="Read the notes and show what they would add, line by line, to check before anything is saved">Read and check</Button>
+          <button type="button" disabled={!files.length && !text.trim()} onClick={() => submit()}
+            title="Save what the notes say straight away, without checking it first"
+            className="tap text-xs text-ink-400 underline-offset-2 hover:text-ember-300 hover:underline disabled:opacity-40">
+            or save without checking → {target === "main" ? "canon" : target}
+          </button>
           <ErrorBox error={error} />
         </div>
       </Card>
@@ -208,6 +213,10 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
   };
   const toggle = (id: string) => setSkip((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const kept = rows.filter((r) => !gone(r) && !merge[r.id]).length;
+  // the cast: people and creatures the notes name, and names already matched to someone in the world
+  const cast = things.filter((r) => r.type === "Character" || r.type === "Monster");
+  const resolved = job.results.flatMap((r) => r.aliases_merged ?? []);
+  const nameOf = (type: string, id: string) => (names[type] ?? []).find((d) => d.id === id)?.name ?? id.split("/")[1];
   const save = async (force = false) => {
     setBusy(true); setErr(null);
     const review: IngestReview = { skip: [...skip], rename, retype, merge };
@@ -250,6 +259,7 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
           </>
         )}
         {why && why !== "skipped" && <span className="w-full pl-6 text-[11px] text-ink-500">{why}</span>}
+        <Lines lines={r.lines} />
       </li>
     );
   };
@@ -257,6 +267,30 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
     <div className="space-y-2 rounded-lg border border-ink-700 p-3 text-xs">
       <p className="text-sm text-ink-300">Check it before it's saved. Untick anything wrong (what goes with it goes too), fix a
         name or kind, or pick who it already is. This exact list is saved: the notes aren't read again.</p>
+      {(!!cast.length || !!resolved.length) && (
+        <div className="rounded-md border border-ink-800 bg-ink-950/40 p-2">
+          <div className="font-medium uppercase tracking-wide text-ink-400">Cast</div>
+          <p className="mt-0.5 text-[11px] text-ink-500">Who the notes name. A name you fix below is kept as another name for them, so later notes find them.</p>
+          <ul className="mt-1 flex flex-wrap gap-1.5">
+            {cast.map((r) => {
+              const fixed = merge[r.id] ? `same as ${nameOf(retype[r.id] ?? r.type, merge[r.id])}` : rename[r.id]?.trim() && rename[r.id].trim() !== r.name ? rename[r.id].trim() : null;
+              return (
+                <li key={r.id} className={cx("rounded-md border border-ink-800 px-1.5 py-0.5", gone(r) && "line-through opacity-45")}
+                  title={[r.detail, r.aliases?.length ? `also called ${r.aliases.join(", ")}` : null, r.lines?.length ? `line ${r.lines.map((l) => l.n).join(", ")}` : null].filter(Boolean).join(" · ")}>
+                  <span className="text-ink-200">{r.name}</span>
+                  {fixed && <span className="text-ember-300"> → {fixed}</span>}
+                  <span className="ml-1 text-ink-500">{r.change === "new" ? (r.type === "Monster" ? "new creature" : "new") : "known"}</span>
+                </li>
+              );
+            })}
+            {resolved.map((a, i) => (
+              <li key={`a${i}`} className="rounded-md border border-ink-800 px-1.5 py-0.5" title="Matched to someone or something already in the world">
+                <span className="text-ink-400">“{a.surface}”</span> <span className="text-ink-200">= {a.canonical}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!!things.length && <>
         <div className="font-medium uppercase tracking-wide text-ink-400">People, places and things</div>
         <ul className="divide-y divide-ink-900">{things.map(row)}</ul>
@@ -274,5 +308,19 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
         {busy && <Spinner />}
       </div>
     </div>
+  );
+}
+
+/** Where in the notes a previewed fact came from: the first line naming it, the rest on hover. A match by name. */
+function Lines({ lines }: { lines?: { n: number; text: string }[] }) {
+  if (!lines?.length) return null;
+  const [first, ...more] = lines;
+  return (
+    <span className="flex w-full min-w-0 items-baseline gap-1 pl-6 text-[11px] text-ink-500"
+      title={lines.map((l) => `Line ${l.n}: ${l.text}`).join("\n")}>
+      <Icon of={FileText} className="shrink-0" />
+      <span className="shrink-0">line {first.n}{more.length ? ` (+${more.length})` : ""}:</span>
+      <span className="truncate italic">{first.text}</span>
+    </span>
   );
 }
