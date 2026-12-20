@@ -107,7 +107,7 @@ class Conversation:
 
     def dump(self) -> dict[str, Any]:
         return {"id": self.id, "day": self.day, "messages": self.messages, "status": self.status, "error": self.error,
-                "proposals": [{k: p[k] for k in ("n", "tool", "summary", "status", "error") if k in p}
+                "proposals": [{k: p[k] for k in ("n", "tool", "summary", "status", "error", "refs") if k in p}
                               for p in self.proposals]}
 
 
@@ -185,6 +185,23 @@ def _clip(result: Any) -> Any:
     return out
 
 
+def _refs(c: Conversation, args: dict[str, Any], out: dict[str, Any]) -> list[dict[str, str]]:
+    """The things a proposed change touches (its arguments' ids and what it made), named, so the page can link
+    each to its card. Edges and anything not in the draft's world are left out."""
+    ids: list[str] = []
+    for v in [out.get("id"), *args.values()]:
+        for i in (v if isinstance(v, list) else [v]):
+            if isinstance(i, str) and "/" in i and i not in ids:
+                ids.append(i)
+    w = c.draft.world(c.day)
+    found = []
+    for i in ids:
+        d = w.get(i)
+        if d and not d["@type"].endswith("Edge"):
+            found.append({"id": i, "name": d.get("name") or d.get("title") or i})
+    return found
+
+
 def _run(c: Conversation, call: ToolCall) -> dict[str, Any]:
     """One tool call against the conversation's draft: a look-up's answer, or a change tried and kept as a proposal."""
     name, args = call.tool.strip(), dict(call.args)
@@ -199,7 +216,8 @@ def _run(c: Conversation, call: ToolCall) -> dict[str, Any]:
         made = [m.removeprefix("[dm] ") for m in c.draft.messages]
         if not made:
             return {"ok": True, "result": "Already so: nothing to change"}
-        p = {"n": len(c.proposals) + 1, "tool": name, "args": args, "summary": "; ".join(made), "status": "proposed"}
+        p = {"n": len(c.proposals) + 1, "tool": name, "args": args, "summary": "; ".join(made), "status": "proposed",
+             "refs": _refs(c, args, out)}
         c.proposals.append(p)
         return {"ok": True, "proposed": p["summary"], **({"id": out["id"]} if out.get("id") else {})}
     except TypeError as e:

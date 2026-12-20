@@ -259,11 +259,14 @@ def canon_undo(body: UndoBody) -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001
         raise _err(e) from e
     ids = [p.get("@id") for p in patch if isinstance(p, dict) and p.get("@id")]
-    names = {d["@id"]: d.get("name") or d.get("title") or d["@id"] for d in store.all_documents(MAIN)}
+    now = store.all_documents(MAIN)
+    names = {d["@id"]: d.get("name") or d.get("title") or d["@id"] for d in now}
+    cards = {d["@id"] for d in now if not d["@type"].endswith("Edge")}  # things with a card to open
     then = {d["@id"]: d.get("name") or d.get("title") or d["@id"] for d in store.all_documents(MAIN, commit=body.commit)}
     changed = sorted({names.get(i) or then.get(i) or i for i in ids})
     out = {"commit": body.commit, "message": at["message"], "undoes": [c["message"] for c in later],
-           "documents": len(ids), "names": changed[:40]}
+           "documents": len(ids), "names": changed[:40],
+           "docs": sorted(({"id": i, "name": names[i]} for i in set(ids) if i in cards), key=lambda r: r["name"])[:40]}
     if body.dry_run:
         return out
     if not ids:

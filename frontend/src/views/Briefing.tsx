@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Day } from "../calendar";
 import { api, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api";
 import { navigate } from "../route";
+import { CardLink } from "./cardParts";
 import {
   accuracyTone, Badge, Button, Card, Clock, cx, Empty, ErrorBox, inputCls, signed, Spinner, TrustBar, visibilityTone,
 } from "../ui";
@@ -10,6 +11,25 @@ type Tab = "ripples" | "offscreen" | "shifts" | "rumors" | "intents" | "raw";
 
 /** The forecast branch being briefed, when a VTT is connected: "Open in VTT" buttons show only then. */
 const VttBranch = createContext<string | null>(null);
+/** The forecast branch the briefing is about: names open their cards on it. */
+const ForecastBranch = createContext<string | null>(null);
+/** A name that opens its card on this forecast (as of ``day`` if given). */
+function L({ r, day, className }: { r: { id: string; name: string } | null | undefined; day?: number; className?: string }) {
+  const branch = useContext(ForecastBranch);
+  if (!r) return null;
+  return <CardLink id={r.id} name={r.name} forecast={branch} day={day} className={className} />;
+}
+/** Who did it, to whom, where: each name a link. */
+function Who({ ev }: { ev: EventBrief }) {
+  if (!ev.actors.length && !ev.targets.length && !ev.location) return null;
+  return (
+    <p className="mt-0.5 text-xs text-ink-400">
+      {ev.actors.map((a, i) => <span key={a.id}>{i > 0 && ", "}<L r={a} day={ev.day} className="text-ink-200" /></span>)}
+      {!!ev.targets.length && <>{ev.actors.length ? " → " : ""}{ev.targets.map((t, i) => <span key={t.id}>{i > 0 && ", "}<L r={t} day={ev.day} className="text-ink-200" /></span>)}</>}
+      {ev.location && <> @ <L r={ev.location} day={ev.day} className="text-ink-200" /></>}
+    </p>
+  );
+}
 
 export default function Briefing({ branches, selected, onSelect, onChanged, onInCanon, onMerged }: {
   branches: Branch[];
@@ -181,7 +201,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
       {loading && <div className="flex items-center gap-2 text-sm text-ink-400"><Spinner /> Diffing branches…</div>}
 
       {data && !running && (
-        <VttBranch.Provider value={vtt ? data.compare : null}>
+        <ForecastBranch.Provider value={data.compare}><VttBranch.Provider value={vtt ? data.compare : null}>
           <nav className="scroll-thin flex gap-1 overflow-x-auto border-b border-ink-800">
             {tabs.map((t) => (
               <button
@@ -202,7 +222,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
           {tab === "rumors" && <Rumors data={data} />}
           {tab === "intents" && <Intents data={data} />}
           {tab === "raw" && <RawDiff compare={data.compare} />}
-        </VttBranch.Provider>
+        </VttBranch.Provider></ForecastBranch.Provider>
       )}
     </div>
   );
@@ -257,6 +277,7 @@ function EventLine({ ev, depth = 0 }: { ev: EventBrief; depth?: number }) {
           <Badge tone={visibilityTone(ev.visibility)}>{ev.visibility}</Badge>
           <OpenInVtt place={ev.place} day={ev.day} />
         </div>
+        <Who ev={ev} />
         {ev.summary && <p className="mt-1 text-sm text-ink-300">{ev.summary}</p>}
         {ev.reasoning && <p className="mt-1 text-sm italic text-ink-400">“{ev.reasoning}”</p>}
       </div>
@@ -279,11 +300,11 @@ function Ripples({ data }: { data: BriefingT }) {
           <p className="mt-1 text-sm text-ink-300">{r.summary}</p>
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-ink-400">Affected →</span>
-            {r.affected?.map((a) => <Badge key={a.id} tone="ember" title={a.type}>{a.name}</Badge>)}
+            {r.affected?.map((a) => <Badge key={a.id} tone="ember" title={a.type}><L r={a} day={r.day} /></Badge>)}
           </div>
           {!!r.woken?.length && (
             <div className="mt-2 text-xs text-ink-400">
-              Woke: {r.woken.map((w) => <span key={w.id} className="mr-2 text-ink-200" title={w.path.join(" → ")}>{w.name} <span className="text-ink-400">({w.distance} hop{w.distance === 1 ? "" : "s"})</span></span>)}
+              Woke: {r.woken.map((w) => <span key={w.id} className="mr-2 text-ink-200" title={w.path.join(" → ")}><L r={w} /> <span className="text-ink-400">({w.distance} hop{w.distance === 1 ? "" : "s"})</span></span>)}
             </div>
           )}
           <div className="mt-3 border-t border-ink-800 pt-2">
@@ -335,9 +356,9 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
                       <span className="text-sm font-medium text-ink-100">{e.title}</span>
                       <Badge tone="slate">{e.event_type === "letter" ? "✉ letter" : e.event_type.replace("_", " ")}</Badge>
                       <Badge tone={visibilityTone(e.visibility)}>{e.visibility}</Badge>
-                      {e.location && <span className="text-xs text-ink-400">@ {e.location.name}</span>}
                       <OpenInVtt place={e.place} day={e.day} />
                     </div>
+                    <Who ev={e} />
                     <p className="mt-0.5 text-sm text-ink-300">{e.summary}</p>
                     {e.reasoning && <p className="mt-0.5 text-xs italic text-ink-400">“{e.reasoning}”</p>}
                     {e.caused_by && <p className="mt-0.5 text-xs text-ink-400">↳ in response to <span className="text-ink-200">{e.caused_by.title}</span></p>}
@@ -367,8 +388,8 @@ function Shifts({ data }: { data: BriefingT }) {
               <tbody className="divide-y divide-ink-800">
                 {s.relationships.map((r, i) => (
                   <tr key={i} className="align-top">
-                    <td className="py-2 pr-3 text-ink-100">{r.from.name}</td>
-                    <td className="pr-3 py-2 text-ink-200">{r.to.name}</td>
+                    <td className="py-2 pr-3 text-ink-100"><L r={r.from} /></td>
+                    <td className="pr-3 py-2 text-ink-200"><L r={r.to} /></td>
                     <td className="whitespace-nowrap pr-3 py-2 font-mono">
                       <span className="text-ink-400">{r.before ?? "—"}</span> → <span className={(r.after ?? 0) < 0 ? "text-rose-300" : "text-emerald-300"}>{r.after ?? "—"}</span>
                       <span className={cx("ml-2 text-xs", r.delta < 0 ? "text-rose-400" : "text-emerald-400")}>({signed(r.delta)})</span>
@@ -397,7 +418,7 @@ function Shifts({ data }: { data: BriefingT }) {
                     {g.status_after !== "active" && <Badge tone="green">{g.status_after}</Badge>}
                   </div>
                   <div className="text-xs text-ink-400">
-                    {g.owner.name} · clock {g.clock_before ?? 0} → {g.clock_after}/{g.segments}{g.target ? ` · target: ${g.target.name}` : ""}
+                    <L r={g.owner} /> · clock {g.clock_before ?? 0} → {g.clock_after}/{g.segments}{g.target && <> · target: <L r={g.target} /></>}
                   </div>
                 </div>
               </li>
@@ -429,7 +450,7 @@ function Shifts({ data }: { data: BriefingT }) {
             {s.desires.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-2">
                 <Badge tone={d.change === "added" ? "ember" : "slate"}>{d.change}</Badge>
-                <span className="text-ink-100">{d.agent.name}</span>
+                <L r={d.agent} className="text-ink-100" />
                 <Badge tone={d.kind === "FEARS" ? "red" : d.kind === "NEEDS" ? "violet" : "blue"}>{d.kind}</Badge>
                 <span className="text-ink-100">{d.target}</span>
                 <span className="text-xs text-ink-400">p={d.priority}</span>
@@ -458,7 +479,7 @@ function Shifts({ data }: { data: BriefingT }) {
               </li>
             ))}
             {s.deaths.map((d) => (
-              <li key={d.id} className="text-rose-300">☠ {d.name} — <Day day={d.day} short /> ({d.event})</li>
+              <li key={d.id} className="text-rose-300">☠ <L r={d} day={d.day} /> — <Day day={d.day} short /> ({d.event})</li>
             ))}
           </ul>
         )}
@@ -470,9 +491,9 @@ function Shifts({ data }: { data: BriefingT }) {
             {s.moves.map((m) => (
               <li key={m.id} className="flex flex-wrap items-baseline gap-x-2">
                 {m.day != null && <span className="font-mono text-xs text-ink-400">d{m.day}</span>}
-                <span className="text-ink-100">{m.name}</span>
-                <span className="text-ink-400">{m.from?.name ?? "nowhere"} → </span>
-                <span className="text-ember-300">{m.to?.name ?? "gone"}</span>
+                <L r={m} className="text-ink-100" />
+                <span className="text-ink-400">{m.from ? <L r={m.from} /> : "nowhere"} → </span>
+                <span className="text-ember-300">{m.to ? <L r={m.to} /> : "gone"}</span>
                 {m.event && <span className="text-xs italic text-ink-400">({m.event})</span>}
               </li>
             ))}
@@ -487,14 +508,14 @@ function Shifts({ data }: { data: BriefingT }) {
               const diff = (c.troops ?? 0) - (c.troops_before ?? 0);
               return (
                 <li key={c.id}>
-                  <span className="text-ink-100">{c.name}</span>
-                  {c.faction && <span className="text-xs text-ink-400"> · {c.faction.name}</span>}
+                  <L r={c} className="text-ink-100" />
+                  {c.faction && <span className="text-xs text-ink-400"> · <L r={c.faction} /></span>}
                   {c.troops_before != null && diff !== 0 && (
                     <span className={diff < 0 ? "text-rose-300" : "text-emerald-300"}> · {c.troops_before} → {c.troops} troops</span>
                   )}
                   {c.marches.map((m, i) => (
                     <div key={i} className="ml-3 text-xs text-ink-300">
-                      <span className="font-mono text-ink-400">d{m.set_out}–{m.arrives}</span> → <span className="text-ember-300">{m.to.name}</span>
+                      <span className="font-mono text-ink-400">d{m.set_out}–{m.arrives}</span> → <span className="text-ember-300"><L r={m.to} day={m.arrives} /></span>
                       {m.note && <span className="italic text-ink-400"> ({m.note})</span>}
                     </div>
                   ))}
@@ -510,7 +531,7 @@ function Shifts({ data }: { data: BriefingT }) {
           <ul className="space-y-1.5 text-sm">
             {(s.prosperity ?? []).filter((p) => p.band_before !== p.band_after).map((p) => (
               <li key={p.id} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-ink-100">{p.name}</span>
+                <L r={p} className="text-ink-100" />
                 <span className="text-ink-400">{p.band_before} → </span>
                 <span className={p.after < p.before ? "text-rose-300" : "text-emerald-300"}>{p.band_after}</span>
                 <span className="font-mono text-xs text-ink-400">({p.before} → {p.after})</span>
@@ -519,8 +540,8 @@ function Shifts({ data }: { data: BriefingT }) {
             {(s.trade ?? []).map((t, i) => (
               <li key={`${t.caravan.id}-${i}`} className="flex flex-wrap items-baseline gap-x-2">
                 {t.day != null && <span className="font-mono text-xs text-ink-400">d{t.set_out}–{t.day}</span>}
-                <span className="text-ink-100">{t.caravan.name}</span>
-                <span className="text-ink-400">{t.from?.name ?? "?"} → {t.to.name}</span>
+                <L r={t.caravan} className="text-ink-100" />
+                <span className="text-ink-400">{t.from ? <L r={t.from} /> : "?"} → <L r={t.to} /></span>
                 {t.cargo && <span className="text-ink-300">with {t.cargo} ({t.load} gp)</span>}
                 {t.plundered
                   ? <span className="text-rose-300">plundered{t.event ? ` (${t.event})` : ""}, ~{t.gp} gp lost</span>
@@ -540,7 +561,7 @@ function Shifts({ data }: { data: BriefingT }) {
         <div className="grid gap-3 md:grid-cols-2">
           {s.knowledge.map((k) => (
             <details key={k.agent.id} className="rounded-lg border border-ink-800 bg-ink-950/40 px-3 py-2">
-              <summary className="cursor-pointer text-sm text-ink-100">{k.agent.name} <span className="text-xs text-ink-400">({k.learned.length})</span></summary>
+              <summary className="cursor-pointer text-sm text-ink-100"><L r={k.agent} /> <span className="text-xs text-ink-400">({k.learned.length})</span></summary>
               <ul className="mt-2 space-y-1 text-xs text-ink-300">
                 {k.learned.map((l, i) => (
                   <li key={i}><Badge tone={l.kind === "KNOWS" ? "green" : "ember"}>{l.kind} {Math.round(l.confidence * 100)}%</Badge> <span className="ml-1">{l.fact}</span> <span className="text-ink-400">(d{l.day})</span></li>
@@ -589,7 +610,7 @@ function Rumors({ data }: { data: BriefingT }) {
             <figure key={r.id} className="rounded-lg border border-ink-800 bg-ink-950/50 p-4">
               <blockquote className="font-display text-[15px] leading-relaxed text-ink-100">{r.dialogue}</blockquote>
               <figcaption className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-400">
-                <span>— {r.speaker ?? "someone"}, {r.location.name}, <Day day={r.day} short /></span>
+                <span>— {r.speaker ?? "someone"}, <L r={r.location} day={r.day} />, <Day day={r.day} short /></span>
                 <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>
                 {!!r.hops && <span title="Carried here by travellers from a town that heard it first">passed on{r.hops > 1 ? ` ×${r.hops}` : ""}</span>}
                 <span className="ml-auto flex items-center gap-2">
@@ -624,9 +645,9 @@ function Intents({ data }: { data: BriefingT }) {
             {data.intents.map((i, k) => (
               <tr key={k} className="align-top">
                 <td className="py-2 pr-3 text-ink-400">{i.round + 1}</td>
-                <td className="py-2 pr-3 text-ink-100">{i.agent_name}</td>
+                <td className="py-2 pr-3 text-ink-100"><L r={{ id: i.agent_id, name: i.agent_name }} /></td>
                 <td className="py-2 pr-3"><Badge tone="ember">{i.action}</Badge></td>
-                <td className="py-2 pr-3 text-ink-200">{i.target_name ?? "—"}</td>
+                <td className="py-2 pr-3 text-ink-200">{i.target_id && i.target_name ? <L r={{ id: i.target_id, name: i.target_name }} /> : i.target_name ?? "—"}</td>
                 <td className="py-2 pr-3 font-mono text-ink-300">{i.resources_spent}</td>
                 <td className="py-2 pr-3"><Badge tone={visibilityTone(i.public_or_secret)}>{i.public_or_secret}</Badge></td>
                 <td className="py-2 text-xs italic text-ink-400">{i.reasoning}</td>
@@ -639,7 +660,7 @@ function Intents({ data }: { data: BriefingT }) {
       <ul className="space-y-1 text-xs text-ink-300">
         {data.activations.map((a, k) => (
           <li key={k}>
-            <span className="text-ink-400">R{a.round + 1}</span> <span className="text-ink-100">{a.name}</span> —{" "}
+            <span className="text-ink-400">R{a.round + 1}</span> <L r={a} className="text-ink-100" /> —{" "}
             {a.path.length ? <>via {a.path.join(" → ")}</> : null}
             {Object.keys(a.goal_ticks).length ? <Badge tone="violet" className="ml-1">goal clock ticks</Badge> : null}
           </li>

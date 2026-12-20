@@ -266,6 +266,8 @@ export interface CanonUndo {
   undoes: string[];
   documents: number;
   names: string[];
+  /** the changed things that have a card, to open it */
+  docs?: { id: string; name: string }[];
   restored?: boolean;
 }
 
@@ -557,6 +559,8 @@ export interface AssistantProposal {
   summary: string;
   status: "proposed" | "saved" | "skipped" | "failed";
   error?: string;
+  /** the things the change touches, to open their cards */
+  refs?: { id: string; name: string }[];
 }
 export interface Conversation {
   id: string;

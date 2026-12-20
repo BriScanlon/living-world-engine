@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AssistantProposal } from "../api";
 import { api, ApiError, Conversation } from "../api";
 import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
+import { CardLink } from "./cardParts";
 
 const KEY = (world: string) => `lwe-assistant:${world}`;
 // a phone or tablet: no Enter-to-send (Enter is a new line; the Send button sends), no keyboard popping up unasked
@@ -186,6 +187,16 @@ export function Assistant({ world, writable, onChanged }: { world: string; writa
   );
 }
 
+/** Links to the cards of what a change touches (on canon: the assistant works on main). */
+function Refs({ p }: { p: AssistantProposal }) {
+  if (!p.refs?.length) return null;
+  return (
+    <span className="mt-0.5 block text-xs text-ink-400">
+      {p.refs.map((r, i) => <span key={r.id}>{i > 0 && " · "}<CardLink id={r.id} name={r.name} /></span>)}
+    </span>
+  );
+}
+
 /** The proposed changes: tick boxes for the open ones, what became of the rest, and Save. Shared by the wide
  * column and the phone's sheet. */
 function Proposals({ open, done, ticked, thinking, saving, stale, onTick, onSave }: {
@@ -199,13 +210,13 @@ function Proposals({ open, done, ticked, thinking, saving, stale, onTick, onSave
           <label key={p.n} className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 text-ink-200 active:bg-ink-900 lg:px-0 lg:py-1">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-amber-500 lg:h-4 lg:w-4" checked={ticked.has(p.n)} disabled={thinking}
               onChange={(e) => onTick(p.n, e.target.checked)} />
-            <span className="break-words">{p.summary}</span>
+            <span className="break-words">{p.summary}<Refs p={p} /></span>
           </label>
         ))}
         {done.map((p) => (
           <div key={p.n} className={cx("flex gap-2 px-2 py-1 text-xs lg:px-0", p.status === "failed" ? "text-red-300/80" : "text-ink-500")} title={p.error}>
             <span className="shrink-0">{{ saved: "✓ saved", skipped: "– dropped", failed: "✗ failed", proposed: "" }[p.status]}</span>
-            <span className={cx("break-words", p.status === "skipped" && "line-through")}>{p.summary}{p.error ? `: ${p.error}` : ""}</span>
+            <span className={cx("break-words", p.status === "skipped" && "line-through")}>{p.summary}{p.error ? `: ${p.error}` : ""}{p.status === "saved" && <Refs p={p} />}</span>
           </div>
         ))}
       </div>

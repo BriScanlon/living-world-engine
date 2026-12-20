@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, CanonUndo, Commit } from "../api";
 import { Button, Card, ErrorBox, Spinner } from "../ui";
+import { CardLink } from "./cardParts";
 
 /** Plain words for a save's message: its tag ([dm], [merge], [vtt]…) as who or what made it. */
 const TAGS: Record<string, string> = {
@@ -93,7 +94,7 @@ export default function History({ onChanged }: { onChanged: () => void }) {
             </p>
             {preview.names.length > 0 && (
               <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5 text-sm text-ink-200">
-                {preview.names.map((n) => <li key={n}>{n}</li>)}
+                {preview.names.map((n) => <li key={n}><CardLink id={preview.docs?.find((d) => d.name === n)?.id} name={n} /></li>)}
                 {preview.documents > preview.names.length && <li className="text-ink-400">and {preview.documents - preview.names.length} more</li>}
               </ul>
             )}
