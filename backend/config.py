@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     runs_dir: str = ""
     # TerminusDB database holding the homebrew library (custom creatures, peoples, items shared by every world)
     homebrew_db: str = "homebrew_library"
+    rules_db: str = "srd_rules"  # the SRD rules (srd/rules.py), shared by every world and user, loaded at start-up
+    rules_on_startup: bool = True
     # On first start, generate the sample planet, import it and place the Greywater demo on it
     atlas_sample_on_startup: bool = True
     tippecanoe_bin: str = "tippecanoe"

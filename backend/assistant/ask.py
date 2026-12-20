@@ -8,9 +8,11 @@
   there, events there or aimed at it), facts before beliefs;
 * *stats for X* / *X stats*: the catalogue's stat line (a creature in the world uses its ``srd_ref``);
 * *price of X* / *how much is X*: the shop price list, moved by the party's place's fortunes;
-* *how far (from A) to B*: the route from A (default: where the party is) by road, country and sea, in days.
+* *how far (from A) to B*: the route from A (default: where the party is) by road, country and sea, in days;
+* *rules for X* / *how does X work* / *what does X do*: the SRD rules section that fits best (``srd.rules``).
 
-Anything else falls back to name search; nothing found = ``kind: "none"`` (the page then offers the assistant).
+Anything else falls back to name search, then the rules (if one fits well, ``RULE_MIN``); nothing found =
+``kind: "none"`` (the page then offers the assistant).
 Callers resolving catalogue entries run this inside ``catalogue.homebrew(...)``.
 """
 from __future__ import annotations
@@ -31,6 +33,11 @@ _PRICE = [re.compile(r"^(?:how much (?:is|are|does|do|for) |(?:the )?(?:price|co
           re.compile(r"^(.+?) (?:price|cost)$")]
 _STATS = [re.compile(r"^(?:stat ?blocks?|statblock|stats?)(?: for| of)? (?:an? |the )?(.+?)$"),
           re.compile(r"^(?:an? |the )?(.+?) (?:stat ?blocks?|stats?)$")]
+_RULES = [re.compile(r"^(?:what are the )?rules? (?:for|on|about|of) (.+?)$"),
+          re.compile(r"^how (?:does|do) (.+?) work$"), re.compile(r"^how (?:does|do|to|can i|can you) (.+?)$"),
+          re.compile(r"^what does (.+?) do$"), re.compile(r"^(?:spell|condition|rule)s? (.+?)$")]
+RULE_MIN = 5.0  # a question that doesn't ask for a rule gets one only if it matches this well
+RULE_PARAS = 8  # paragraphs shown; the rest behind "Read it all"
 _WHO = re.compile(r"^(?:who|what|where)(?:'s| is| are| was)? (?:an? |the )?(.+?)$")
 
 
@@ -220,6 +227,21 @@ def _days(d: float) -> str:
     return f"{round(d, 1):g} days"
 
 
+def rule(text: str, least: float = 0.0) -> dict[str, Any] | None:
+    """The SRD rules section that best answers ``text`` (srd.rules), with the next best as ``also``."""
+    from srd import rules
+    found = rules.search(text, limit=4)
+    if not found or found[0]["score"] < least:
+        return None
+    top = found[0]
+    paras = [p for p in top["text"].split("\n\n") if p.strip()]
+    return {"kind": "rule", "title": top["title"], "about": None, "catalogue": None,
+            "lines": [_line(p.strip()) for p in paras[:RULE_PARAS]],
+            "rule": {"trail": top["trail"], "text": top["text"], "more": len(paras) > RULE_PARAS,
+                     "book": rules.BOOK_NAME,
+                     "also": [{"title": d["title"], "trail": d["trail"]} for d in found[1:]]}}
+
+
 def answer(w: WorldView, q: str, place: str | None = None) -> dict[str, Any]:
     """The answer to ``q`` on this view (``place``: where the party is, for distances and prices)."""
     t = _clean(q)
@@ -245,10 +267,16 @@ def answer(w: WorldView, q: str, place: str | None = None) -> dict[str, Any]:
             if (m := rx.match(t)) and (out := stats(w, m.group(1))):
                 break
     if out is None:
+        for rx in _RULES:
+            if (m := rx.match(t)) and (out := rule(m.group(1))):
+                break
+    if out is None:
         name = (m.group(1) if (m := _WHO.match(t)) else t)
         d = find(w, name)
         out = who(w, d) if d else None
     if out is None:
+        out = rule(t, RULE_MIN)
+    if out is None:
         out = {"kind": "none", "title": "No quick answer", "about": None, "catalogue": None,
-               "lines": [_line("Nothing in the world matches that. Ask the assistant instead.", "belief")]}
+               "lines": [_line("Nothing in the world or the rules matches that. Ask the assistant instead.", "belief")]}
     return {"q": q.strip(), **out}

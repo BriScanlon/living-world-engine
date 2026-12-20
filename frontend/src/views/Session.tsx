@@ -72,7 +72,8 @@ export default function Session({ health, writable, onChanged }: { health: Healt
         </div>
         <div className="space-y-4">
           {answers.map((a) => (
-            <AnswerCard key={a.key} a={a} onClose={() => setAnswers((xs) => xs.filter((x) => x.key !== a.key))} />
+            <AnswerCard key={a.key} a={a} onClose={() => setAnswers((xs) => xs.filter((x) => x.key !== a.key))}
+              onAsk={(q) => { api.ask(q, p.id).then(onAnswer, () => undefined); }} />
           ))}
           <WhatHappened table={data.table} writable={writable} onChanged={onChanged} />
           <ComingUp writable={writable} />
@@ -287,7 +288,7 @@ function TableView({ base }: { base: string }) {
   );
 }
 
-const PROMPTS = ["Who is ", "What does  know about ", "Stats for ", "Price of ", "How far to "];
+const PROMPTS = ["Who is ", "What does  know about ", "Stats for ", "Rules for ", "Price of ", "How far to "];
 
 /** Ask the world (assistant.ask): who is, what someone knows, stats, prices, how far. Instant, no AI. */
 function AskBar({ place, onAnswer }: { place: string; onAnswer: (a: AskAnswer) => void }) {
@@ -321,7 +322,7 @@ function AskBar({ place, onAnswer }: { place: string; onAnswer: (a: AskAnswer) =
           <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
         </svg>
         <input ref={box} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Ask the world"
-          placeholder="Ask: who is Sela, what does she know about the docks, ghoul stats, price of a horse, how far to…"
+          placeholder="Ask: who is Sela, what does she know about the docks, ghoul stats, rules for grappling, fireball, how far to…"
           className="min-h-12 min-w-0 flex-1 border-0 bg-transparent text-base text-ink-100 shadow-none ring-0 placeholder:text-ink-400 focus:border-0 focus:outline-none focus:ring-0" />
         <Button variant="primary" type="submit" disabled={busy || !q.trim()}>{busy ? "…" : "Ask"}</Button>
       </form>
@@ -339,8 +340,46 @@ function AskBar({ place, onAnswer }: { place: string; onAnswer: (a: AskAnswer) =
 }
 
 /** One answer: lines with links to their cards, the DM's line dashed, beliefs set apart. */
-function AnswerCard({ a, onClose }: { a: AskAnswer; onClose: () => void }) {
+function AnswerCard({ a, onClose, onAsk }: { a: AskAnswer; onClose: () => void; onAsk: (q: string) => void }) {
   const toAssistant = () => { sessionStorage.setItem(DRAFT, a.q); navigate({ page: "assistant" }); };
+  const [all, setAll] = useState(false);
+  if (a.kind === "rule" && a.rule) {
+    const r = a.rule;
+    const paras = all ? r.text.split(/\n\n+/).filter((x) => x.trim()) : a.lines.map((l) => l.text);
+    return (
+      <article className="rounded-xl border border-ink-700/70 bg-ink-900/80 p-3 text-sm">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs text-ink-400">{a.q}</div>
+            <h3 className="font-display text-base text-ink-100">{a.title}</h3>
+            <div className="text-xs text-ink-400">{r.trail.split(" > ").slice(0, -1).join(" › ")}</div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Put this answer away" className="tap -mr-1 rounded px-2 text-ink-400 hover:text-ink-100">✕</button>
+        </div>
+        <div className={cx("mt-1.5 space-y-1.5 text-ink-200", all && "max-h-[60vh] overflow-y-auto pr-1")}>
+          {paras.map((t, i) => <p key={i}><Md text={t} /></p>)}
+        </div>
+        {r.more && (
+          <button type="button" onClick={() => setAll(!all)} className="tap mt-1 text-xs text-ember-300 hover:text-ember-200">
+            {all ? "Show less" : "Read it all"}
+          </button>
+        )}
+        {r.also.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
+            Also:
+            {r.also.map((x) => (
+              <button key={x.trail} type="button" title={x.trail.split(" > ").join(" › ")}
+                onClick={() => onAsk(`rules for ${x.title}`)}
+                className="tap rounded-full border border-ink-700 px-2 text-ink-300 hover:border-ink-500 hover:text-ink-100">
+                {x.title}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="mt-2 text-[11px] text-ink-400">{r.book}, CC-BY-4.0</div>
+      </article>
+    );
+  }
   return (
     <article className="rounded-xl border border-ink-700/70 bg-ink-900/80 p-3 text-sm">
       <div className="flex items-start gap-2">
@@ -366,5 +405,18 @@ function AnswerCard({ a, onClose }: { a: AskAnswer; onClose: () => void }) {
       </ul>
       {a.kind === "none" && <div className="mt-2"><Button onClick={toAssistant}>Ask the assistant</Button></div>}
     </article>
+  );
+}
+
+/** Markdown's **bold** and *italic*, the only marks the rules use. */
+function Md({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return (
+    <>
+      {parts.map((x, i) =>
+        x.startsWith("**") && x.endsWith("**") && x.length > 4 ? <strong key={i} className="text-ink-100">{x.slice(2, -2)}</strong>
+          : x.startsWith("*") && x.endsWith("*") && x.length > 2 ? <em key={i}>{x.slice(1, -1)}</em>
+            : x)}
+    </>
   );
 }

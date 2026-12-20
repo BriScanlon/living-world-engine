@@ -33,7 +33,8 @@ AGENT_TYPES = ["Character", "Faction"]
 EDGE_TYPES = ["DesireEdge", "ControlEdge", "RelationshipEdge", "EpistemicEdge"]
 # where someone or something was, between two days (graph.presence); not an agent-to-agent tie, so not in EDGE_TYPES
 HISTORY_TYPES = ["PresenceEdge", "JourneyEdge"]
-META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry", "Calendar", "WorldClock"]
+META_TYPES = ["ForecastRun", "Alias", "WorldAtlas", "Map", "CatalogueEntry", "Calendar", "WorldClock", "RuleSection",
+              "RuleBook"]
 
 DESIRE_KINDS = ["WANTS", "NEEDS", "FEARS"]
 CONTROL_KINDS = ["CONTROLS", "OWNS"]
@@ -365,6 +366,32 @@ SCHEMA: list[dict[str, Any]] = [
         "overrides": _opt("xsd:string"),  # an SRD id this entry replaces, e.g. srd:goblin
         "derived_from": _opt("xsd:string"),  # the SRD entry it was started from (keeps SRD attribution)
         "updated_at": _opt("xsd:string"),
+    },
+    {
+        "@type": "Class",
+        "@id": "RuleSection",
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "One section of a rules book (SRD 5.2.1, CC-BY-4.0), from backend/srd/rules/*.md. "
+                                       "Lives in the rules database (RULES_DB), loaded at start-up; Ask searches it."},
+        "uid": "xsd:string",
+        "book": "xsd:string",
+        "title": "xsd:string",
+        "chapter": "xsd:string",
+        "trail": "xsd:string",  # the headings above it: "Playing the Game > Combat > Cover"
+        "level": "xsd:integer",  # heading depth: 1 = a chapter
+        "order": "xsd:integer",  # place in the book
+        "text": "xsd:string",  # Markdown
+    },
+    {
+        "@type": "Class",
+        "@id": "RuleBook",
+        "@key": _LEX_UID,
+        "@documentation": {"@comment": "A rules book in the rules database: its files' hash says whether to reload it."},
+        "uid": "xsd:string",
+        "name": "xsd:string",
+        "hash": "xsd:string",
+        "sections": "xsd:integer",
+        "licence": "xsd:string",
     },
     {
         "@type": "Class",
