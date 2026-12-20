@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GameIcon, Icon, X } from "../icons";
 
 /** The atlas's key: what the dots, lines, colours and pictures on the globe mean. A small button in the map's corner
  * opens it; it follows the look (data colours or parchment) and the view (DM or party), and remembers being open.
@@ -85,7 +86,11 @@ const FORTUNES: [string, string, string][] = [
   ["Poor", "#f97316", "prices +20%, thin stock"], ["Ruined", "#b91c1c", "prices +50%, little to buy"],
 ];
 
-export function MapKey({ look, view, fortunes = false, resources = false }: { look: Look; view: "dm" | "party"; fortunes?: boolean; resources?: boolean }) {
+export function MapKey({ look, view, fortunes = false, resources = false, preset }: {
+  look: Look; view: "dm" | "party"; fortunes?: boolean; resources?: boolean;
+  /** the map preset on: [id, name, what it shows] */
+  preset?: [string, string, string];
+}) {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === "1");
   const toggle = (v: boolean) => { setOpen(v); localStorage.setItem(OPEN_KEY, v ? "1" : "0"); };
   const paper = look !== "data";
@@ -94,7 +99,7 @@ export function MapKey({ look, view, fortunes = false, resources = false }: { lo
     return (
       <button type="button" onClick={() => toggle(true)} title="What the map's colours, lines and pictures mean"
         className="absolute bottom-8 left-2 z-10 rounded-lg bg-ink-950/85 px-2.5 py-1 text-xs font-medium text-ink-100 ring-1 ring-ink-700 hover:bg-ink-900">
-        🗝 Key
+        <GameIcon name="compass" /> Key{preset ? ` · ${preset[1]}` : ""}
       </button>
     );
   }
@@ -102,9 +107,10 @@ export function MapKey({ look, view, fortunes = false, resources = false }: { lo
     <div className="absolute bottom-8 left-2 top-14 z-10 flex w-[min(19rem,calc(100%-1rem))] flex-col rounded-xl bg-ink-950/92 text-xs text-ink-200 shadow-xl ring-1 ring-ink-700">
       <div className="flex items-center justify-between border-b border-ink-800 px-3 py-2">
         <span className="font-semibold text-ink-100">Key</span>
-        <span className="text-ink-400">{view === "party" ? "Party view" : "DM view"} · {paper ? (look === "ink" ? "Ink" : "Parchment") : "Data"}</span>
-        <button type="button" onClick={() => toggle(false)} className="rounded px-1.5 text-ink-300 hover:text-ink-100" title="Close the key">✕</button>
+        <span className="text-ink-400">{preset ? preset[1] : view === "party" ? "Party view" : "DM view"} · {paper ? (look === "ink" ? "Ink" : "Parchment") : "Data"}</span>
+        <button type="button" onClick={() => toggle(false)} className="rounded px-1.5 text-ink-300 hover:text-ink-100" title="Close the key"><Icon of={X} /></button>
       </div>
+      {preset && <p className="border-b border-ink-800 px-3 py-1.5 text-ink-300">{preset[2]}.</p>}
       <div className="space-y-3 overflow-y-auto px-3 py-2">
         {fortunes && (
           <Section title="Fortunes (towns and provinces)">
