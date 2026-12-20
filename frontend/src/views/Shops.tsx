@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { api, type SaleResult, type ShopSheet } from "../api";
 import { Button, ErrorBox, Spinner, cx, inputCls } from "../ui";
-import { confirmWrite } from "./cardParts";
+import { confirmWrite, useWritable } from "./cardParts";
 
 const FORTUNE_TONE: Record<string, string> = {
   thriving: "text-emerald-300", steady: "text-ink-200", poor: "text-amber-300", ruined: "text-rose-300",
@@ -15,6 +15,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
   place: string; branch: string; day: number | null; go: (id: string) => void; onChanged: () => void;
 }) {
   const [sheet, setSheet] = useState<ShopSheet | null>(null);
+  const writable = useWritable();
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -115,10 +116,12 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
                             </tbody>
                           </table>
                         ) : <p className="text-xs text-ink-400">The shelves are bare this week.</p>}
-                        <Button className="mt-2" disabled={busy === id} onClick={() => makeReal(s.kind, s.index, s.name)}>
-                          {busy === id ? "Making…" : "Make it real"}
-                        </Button>
-                        <p className="mt-1 text-xs text-ink-400">Adds the shop in {sheet.name}, its keeper, staff and stock.</p>
+                        {writable && <>
+                          <Button className="mt-2" disabled={busy === id} onClick={() => makeReal(s.kind, s.index, s.name)}>
+                            {busy === id ? "Making…" : "Make it real"}
+                          </Button>
+                          <p className="mt-1 text-xs text-ink-400">Adds the shop in {sheet.name}, its keeper, staff and stock.</p>
+                        </>}
                       </div>
                     )}
                   </li>
@@ -129,7 +132,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
           </li>
         ))}
       </ul>
-      <div className="rounded-lg border border-ink-800 p-2">
+      {writable && <div className="rounded-lg border border-ink-800 p-2">
         <p className="mb-1 text-ink-200">The party sells loot here</p>
         <div className="flex flex-wrap gap-2">
           <input className={cx(inputCls, "w-24")} inputMode="numeric" placeholder="gp" value={gp}
@@ -157,7 +160,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
             It can pay about {sold.left} gp more this month.
           </p>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

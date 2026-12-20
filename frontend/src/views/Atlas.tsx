@@ -8,7 +8,7 @@ import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { api, AtlasState, AtlasView, Branch, CatalogueHit, Condition, LocalBrief, Spot, LocalMaps, MapBrief, NamedDoc, PaintStatus, AtlasLook, PartyKnows, PartyMapStyle, PlaceDetail, PlanPins, TownPlan, VttMap, WizardVersion } from "../api";
 import { navigate, WorldRoute } from "../route";
-import { confirmWrite, Follow, RefPicker, setConfirmWrite } from "./cardParts";
+import { CALENDAR_EVENT, confirmWrite, Follow, RefPicker, setConfirmWrite, useWritable, Writable } from "./cardParts";
 import { calendarNow, cap, dayText, useCalendar, useDayText } from "../calendar";
 import MotivesEditor from "./Motives";
 import { askNewFaction, newFaction } from "./NewFaction";
@@ -346,13 +346,17 @@ function addTown(map: MlMap, sid: string, url: string, look: AtlasLook) {
   styleTown(map, sid, look);
 }
 
-export default function Atlas({ branches, route }: {
+export default function Atlas({ branches, route, writable = true }: {
   branches: Branch[];
+  /** false on a world you can only look at: no adding, editing, moving or ending */
+  writable?: boolean;
   /** the link: the place open, the day, the forecast shown (none: canon) and the look */
   route: WorldRoute;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
+  const writableRef = useRef(writable);
+  writableRef.current = writable;
   const calendar = useCalendar();
   const dayTxt = useDayText();
   const loadedSlug = useRef<string | null>(null);
@@ -502,6 +506,7 @@ export default function Atlas({ branches, route }: {
     map.on("moveend", () => { if (map.getLayer("footprint-line")) syncFootprints(map, footprintsRef.current, footprintIds, false); });
     const openMenu = (ll: maplibregl.LngLat, pt: maplibregl.Point) => {
       if (viewRef.current !== "dm") return;  // the party view is the players' map: nothing is added from it
+      if (!writableRef.current) return;  // a world you can only look at
       setMenu({ lon: +ll.lng.toFixed(6), lat: +ll.lat.toFixed(6), x: pt.x, y: pt.y });
     };
     let rightAt: [number, number] | null = null;
@@ -1192,17 +1197,26 @@ export default function Atlas({ branches, route }: {
   );
 
   if (state && !state.atlas) {
-    return <Empty>No atlas on this branch yet. Import an Azgaar “Full JSON” export, or enable ATLAS_SAMPLE_ON_STARTUP.</Empty>;
+    return (
+      <Empty>
+        <p>This world has no map yet.</p>
+        <p className="mt-1 text-xs">The new-world wizard makes one with its world; an Azgaar map (“Full JSON” export) can be
+          imported with <code>scripts/import_azgaar.py</code>.</p>
+        <Button variant="primary" className="mt-3" onClick={() => navigate({ page: "new" })}>✦ Make a new world…</Button>
+      </Empty>
+    );
   }
 
+  const dmWrite = !!detail && detail.view !== "party" && writable;
   return (
+    <Writable.Provider value={writable}>
     <div className="space-y-4">
       <Card>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 gap-y-3 md:grid-cols-[1fr_2fr_auto] md:gap-4">
           <Field label="Showing">
             <select className={inputCls} value={branch} onChange={(e) => { setBranch(e.target.value); setDay(null); closeDetail(); }}>
               {branches.map((b) => <option key={b.id} value={b.name}>
-                {b.name === "main" ? "Canon" : `Forecast: ${b.run ? `session ${b.run.session_number}, days ${b.run.start_day}–${b.run.end_day}` : b.name.replace(/^forecast\//, "")}`}
+                {b.name === "main" ? "Canon" : !b.is_forecast ? `Draft: ${b.name}` : `Forecast: ${b.run ? `session ${b.run.session_number}, days ${b.run.start_day}–${b.run.end_day}` : b.name.replace(/^forecast\//, "")}`}
               </option>)}
             </select>
           </Field>
@@ -1216,7 +1230,12 @@ export default function Atlas({ branches, route }: {
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
                 {playing ? "❚❚" : "▶"}
               </Button>
-              <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? today ?? 0} onChange={(e) => setDay(+e.target.value)} className="w-full accent-amber-500" />
+              <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? today ?? 0} onChange={(e) => setDay(+e.target.value)}
+                aria-label="In-world day" className="w-full accent-amber-500" />
+              {writable && branch === "main" && (
+                <Button variant="ghost" title="The world's calendar: months, festivals, eras and today"
+                  onClick={() => window.dispatchEvent(new Event(CALENDAR_EVENT))}>📅</Button>
+              )}
             </div>
             {branch === "main" && state && today !== null && (
               day !== null && day !== today ? (
@@ -1382,10 +1401,10 @@ export default function Atlas({ branches, route }: {
             <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<>
                 {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
-                {detail.view !== "party" && !!Object.keys(detail.editable ?? {}).length && (
+                {dmWrite && !!Object.keys(detail.editable ?? {}).length && (
                   <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
                 )}
-                {detail.view !== "party" && detail.editable?.lon && !NOT_MOVED.includes(detail.kind ?? "") && (
+                {dmWrite && detail.editable?.lon && !NOT_MOVED.includes(detail.kind ?? "") && (
                   <Button variant="ghost" title="Drag its pin to where it stands on the map"
                     onClick={() => {
                       const c = mapRef.current?.getCenter();
@@ -1396,17 +1415,17 @@ export default function Atlas({ branches, route }: {
                       mapRef.current?.easeTo({ center: [lon, lat], zoom: Math.max(mapRef.current.getZoom(), PLACE_ICONS_FROM) });
                     }}>Move</Button>
                 )}
-                {detail.view !== "party" && MARCHERS.includes(detail.type) && !editing && (
+                {dmWrite && MARCHERS.includes(detail.type) && !editing && (
                   <Button variant="ghost" title="Send it along the roads to a place: it arrives days later, at its pace"
                     onClick={() => setMarching((m) => !m)}>{marching ? "Stay" : "March…"}</Button>
                 )}
-                {detail.view !== "party" && !!detail.endings?.length && !editing && (
+                {dmWrite && !!detail.endings?.length && !editing && (
                   <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
                     onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
                 )}
                 <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
-              {detail.view !== "party" && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
+              {dmWrite && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {marching && (
                 <MarchTo key={detail.id} detail={detail} branch={branch} day={day} onCancel={() => setMarching(false)}
                   onDone={() => { setMarching(false); openDetail(detail.id); load(); }} />
@@ -1428,7 +1447,7 @@ export default function Atlas({ branches, route }: {
                     {detail.party?.state === "visited" ? "The party has been here." : "The party has only heard of this place."}
                   </p>
                 )}
-                {detail.last_edit && detail.view !== "party" && (
+                {detail.last_edit && dmWrite && (
                   <LastEdit edit={detail.last_edit} branch={branch} onUndone={() => { openDetail(detail.id); load(); }} />
                 )}
                 {detail.description && <p className="text-sm text-ink-300">{detail.description}</p>}
@@ -1507,7 +1526,7 @@ export default function Atlas({ branches, route }: {
                 {!!detail.places.length
                   ? <Section title={`Places in ${detail.name}`}>{detail.places.map((p) => <li key={p.id}><Follow id={p.id} name={p.name} go={follow} /> <span className="text-ink-400">{p.kind}</span></li>)}</Section>
                   : <p className="text-sm text-ink-400">No places inside {detail.name} yet.</p>}
-                {detail.view !== "party" && detail.type === "Location" && (
+                {dmWrite && detail.type === "Location" && (
                   <AddPlace key={detail.id} parent={detail} branch={branch} day={day} onAdded={(id) => { load(); follow(id); }} />
                 )}
               </>}
@@ -1531,15 +1550,15 @@ export default function Atlas({ branches, route }: {
               {cardTab === "maps" && <>
                 {detail.town_plan && (
                   <TownPlanView plan={detail.town_plan} name={detail.name} placeId={detail.id} branch={branch} day={day}
-                    dm={detail.view !== "party"} onSaved={() => { openDetail(detail.id); load(); }} />
+                    dm={dmWrite} onSaved={() => { openDetail(detail.id); load(); }} />
                 )}
-                {detail.type === "Location" && detail.view !== "party" && (
+                {detail.type === "Location" && dmWrite && (
                   <TableLink detail={detail} branch={branch} day={day}
                     onChanged={() => { openDetail(detail.id); load(); }} />
                 )}
               </>}
               {cardTab === "tools" && <>
-                {detail.party && (
+                {detail.party && writable && (
                   <PartyMark detail={detail} branch={branch} day={day} onChanged={() => { openDetail(detail.id); load(); }} />
                 )}
                 {["capital", "city", "town", "village"].includes(detail.kind ?? "") && (
@@ -1616,6 +1635,7 @@ export default function Atlas({ branches, route }: {
         </div>
       </div>
     </div>
+    </Writable.Provider>
   );
 }
 
@@ -1939,7 +1959,7 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
             left here? They stay in history; your party, your own additions and past events are kept.</p>
           <ul className="space-y-0.5">
             {group("Places", found.places)}{group("People", found.people)}{group("Factions", found.factions)}
-            {group("Goals", found.goals)}{group("Rumors", found.rumors)}
+            {group("Goals", found.goals)}{group("Rumours", found.rumors)}
           </ul>
           <label className="block pt-1">
             <span className="text-ink-300">Type <b>{name}</b> to confirm:</span>
@@ -2309,7 +2329,7 @@ function SpotMenu({ at, onAdd, onLocalMap, onDungeon, onClose }: {
         style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 12rem))` }}>
         <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
         <button role="menuitem" className={item} onClick={onDungeon}
-          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for the VTT">⛏ Dungeon here…</button>
+          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for your tabletop">⛏ Dungeon here…</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(true)}
           title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)">⚔️ Battle map here</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(false)}
@@ -2879,11 +2899,12 @@ function AtPlace({ kind, title, place, rows, branch, day, go, onChanged }: {
   branch: string; day: number | null; go: (id: string) => void; onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const writable = useWritable();
   return (
     <div className="mt-3">
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">{title}</div>
-        {!open && (
+        {!open && writable && (
           <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800"
             title={`Put a ${AT_NOUN[kind]} in ${place.name}`} onClick={() => setOpen(true)}>＋ Add</button>
         )}
@@ -2891,8 +2912,8 @@ function AtPlace({ kind, title, place, rows, branch, day, go, onChanged }: {
       {!!rows.length && (
         <ul className="space-y-1 text-sm text-ink-200">
           {rows.map((r) => (
-            <li key={r.id} className={cx(r.here === false ? "opacity-70" : "", "cursor-grab")} draggable
-              title="Drag onto a place on the map to move them there"
+            <li key={r.id} className={cx(r.here === false ? "opacity-70" : "", writable && "cursor-grab")} draggable={writable}
+              title={writable ? "Drag onto a place on the map to move them there" : undefined}
               onDragStart={(e) => { e.dataTransfer.setData(DRAG_DOC, JSON.stringify({ id: r.id, name: r.name })); e.dataTransfer.effectAllowed = "move"; }}>
               <Follow id={r.id} name={r.name} go={go} /> <span className="text-ink-400">{r.note}</span>
             </li>
@@ -3025,6 +3046,7 @@ function TiesEditor({ detail, branch, day, go, onChanged }: {
 }) {
   const rel = detail.relationships ?? [];
   const [draft, setDraft] = useState<TieDraft | null>(null);
+  const writable = useWritable();
   const me = { id: detail.id, name: detail.name };
   const row = (r: (typeof rel)[number], i: number) => (
     <li key={`${r.way}-${r.id}-${i}`} className="flex items-center gap-2">
@@ -3032,10 +3054,10 @@ function TiesEditor({ detail, branch, day, go, onChanged }: {
       <span className="w-20 shrink-0"><TrustBar value={r.trust ?? 0} /></span>
       <span className={cx("w-9 shrink-0 text-right font-mono text-xs", (r.trust ?? 0) < 0 ? "text-rose-300" : "text-emerald-300")}>
         {(r.trust ?? 0) > 0 ? "+" : ""}{r.trust ?? 0}</span>
-      <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800" title="Change this feeling"
+      {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800" title="Change this feeling"
         onClick={() => setDraft(r.way === "out"
           ? { a: me.id, aName: me.name, b: r.id, bName: r.name, trust: r.trust ?? 0, label: r.label ?? "", old: true }
-          : { a: r.id, aName: r.name, b: me.id, bName: me.name, trust: r.trust ?? 0, label: r.label ?? "", old: true })}>✎</button>
+          : { a: r.id, aName: r.name, b: me.id, bName: me.name, trust: r.trust ?? 0, label: r.label ?? "", old: true })}>✎</button>}
     </li>
   );
   const out = rel.filter((r) => r.way === "out"), inn = rel.filter((r) => r.way === "in");
@@ -3043,7 +3065,7 @@ function TiesEditor({ detail, branch, day, go, onChanged }: {
     <div>
       <div className="mt-3 flex items-center justify-between">
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">How {detail.name} feels</div>
-        {!draft && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800"
+        {!draft && writable && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800"
           onClick={() => setDraft({ a: me.id, aName: me.name, b: "", bName: "", trust: 0, label: "", old: false })}>＋ A tie</button>}
       </div>
       {draft && <TieForm draft={draft} branch={branch} day={day} onCancel={() => setDraft(null)}
@@ -3118,6 +3140,7 @@ function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
   const rows = (mode === "knows" ? detail.knows : detail.known_by) ?? [];
   const total = (mode === "knows" ? detail.knows_total : detail.known_by_total) ?? rows.length;
   const [adding, setAdding] = useState(false);
+  const writable = useWritable();
   const [pick, setPick] = useState("");
   const [kind, setKind] = useState<"KNOWS" | "BELIEVES">("KNOWS");
   const [choices, setChoices] = useState<NamedDoc[]>([]);
@@ -3146,7 +3169,7 @@ function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">
           {mode === "knows" ? `What ${detail.name} knows of` : `Who knows of ${detail.name}`}
         </div>
-        {!adding && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800" onClick={() => setAdding(true)}>＋ Add</button>}
+        {!adding && writable && <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800" onClick={() => setAdding(true)}>＋ Add</button>}
       </div>
       {adding && (
         <div className="mt-1 space-y-2 rounded-lg border border-ink-700 bg-ink-950/50 p-2.5">
@@ -3172,9 +3195,9 @@ function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
               <span className="min-w-0 flex-1 truncate"><Follow id={r.id} name={r.name} go={go} />
                 <span className="text-ink-400"> · {r.type?.toLowerCase()}</span></span>
               {r.kind === "BELIEVES" && <Badge tone="violet">believes</Badge>}
-              <button type="button" className="shrink-0 rounded px-1 text-xs text-ink-400 hover:text-rose-300" disabled={busy}
+              {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ink-400 hover:text-rose-300" disabled={busy}
                 title={mode === "knows" ? "Forget it from this day" : "They forget it from this day"}
-                onClick={() => send(r.id, null, "Forgetting it")}>✕</button>
+                onClick={() => send(r.id, null, "Forgetting it")}>✕</button>}
             </li>
           ))}
         </ul>
@@ -3430,7 +3453,7 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
             </div>
             <Button variant="primary" disabled={!!busy} onClick={() => run("show", async () => {
               const r = await api.toTable(detail.id, { branch, day, map_doc_id: m.id });
-              return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}).`;
+              return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}).`;
             })}>{busy === "show" ? <Spinner /> : "▶"} Show</Button>
             <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => confirmWrite("Unlinking the map") && run("unlink", async () => {
               await api.unlinkMap(m.id, branch, day); onChanged(); return "Unlinked.";
@@ -3441,8 +3464,8 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
       {!maps.length && (
         <Button className="mt-1" disabled={!!busy} onClick={() => run("scene", async () => {
           const r = await api.toTable(detail.id, { branch, day });
-          return `Scene sent to the tabletop's DM screen (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}). Link a map to show it to the players too.`;
-        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to the DM screen</Button>
+          return `Scene sent to your tabletop (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}). Link a map to show it to the players too.`;
+        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to your tabletop</Button>
       )}
       <div className="mt-2 flex gap-1.5">
         <select className={cx(inputCls, "py-1 text-xs")} value={pick}

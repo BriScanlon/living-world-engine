@@ -256,7 +256,7 @@ export function DungeonWizard({ at, branch, day, onClose, onMade }: {
                 </div>
                 <label className="flex items-center gap-2 text-sm text-ink-200">
                   <input type="checkbox" checked={toVtt} onChange={(e) => setToVtt(e.target.checked)} />
-                  Draw each level for the VTT now (denizens as hidden tokens; secrets only on the DM's screen)
+                  Draw each level for your tabletop now (denizens as hidden tokens; secrets only on the DM's screen)
                 </label>
               </>}
             </div>
@@ -318,8 +318,8 @@ export function DungeonCard({ id, branch }: { id: string; branch: string }) {
     setErr(null); setNote(null);
     try {
       const r = await api.dungeonTable(id, { level: shown, redraw, branch });
-      setNote(r.job ? "Drawing the levels for the VTT (see the job tray); this one goes on the table when done."
-        : r.job === null ? "The VTT isn't set up." : `Level ${shown + 1} is on the table, under fog.`);
+      setNote(r.job ? "Drawing the levels for your tabletop (see the job tray); this one goes on the table when done."
+        : r.job === null ? "No tabletop is set up." : `Level ${shown + 1} is on the table, under fog.`);
     } catch (e) { setErr(String((e as Error)?.message ?? e)); }
   };
   return (

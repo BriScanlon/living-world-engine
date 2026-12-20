@@ -897,6 +897,10 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
 
 ## Conventions
 
+- **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
+  **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
+  "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).
+
 - Python 3.11, type hints, Pydantic for every LLM I/O and API body; routes stay in `api/routes.py` with lazy
   imports of heavier modules. Frontend: React + TypeScript + Tailwind, all API types and calls in `api.ts`.
 - Each feature: tests, README section (+ API table row + layout line), a feature branch, one PR into `main` on

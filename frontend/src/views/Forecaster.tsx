@@ -4,13 +4,13 @@ import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, modelsText, Spinner } from "../ui";
 
 const STEPS = [
-  { id: "fork_canon", label: "Fork canon", desc: "Branch main → forecast/*" },
-  { id: "apply_session_delta", label: "Apply session", desc: "Party actions → events, trust, knowledge" },
-  { id: "select_active_agents", label: "Activation radius", desc: "2-hop neighbours + ticking goal clocks", loop: true },
-  { id: "run_agent_turns", label: "Agent turns (BDI)", desc: "Each agent reasons over only what it KNOWS", loop: true },
-  { id: "world_arbiter", label: "World arbiter", desc: "Resolve clashes → WorldEvents + shifts", loop: true },
-  { id: "propagate_rumors", label: "Rumors", desc: "Public / leaked events → tavern talk", loop: true },
-  { id: "finalize", label: "Finalize", desc: "Write forecast report" },
+  { id: "fork_canon", label: "Copy canon", desc: "A private copy of the world to try the days out on" },
+  { id: "apply_session_delta", label: "What the party did", desc: "The session's events, and who saw them" },
+  { id: "select_active_agents", label: "Who stirs", desc: "Those near what changed, and those with plans under way", loop: true },
+  { id: "run_agent_turns", label: "Their choices", desc: "Each decides what to do, from only what they know", loop: true },
+  { id: "world_arbiter", label: "What happens", desc: "Clashing plans settled into events", loop: true },
+  { id: "propagate_rumors", label: "Rumours", desc: "Word of it spreads town to town", loop: true },
+  { id: "finalize", label: "The briefing", desc: "Written up for you to read" },
 ];
 
 export default function Forecaster({ health, onOpenBriefing, onChanged }: {
@@ -173,9 +173,11 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
           </Field>
           <Field label="Start day">
             <input type="number" className={inputCls} value={startDay} min={0} onChange={(e) => setStartDay(+e.target.value)} />
+            {calendar && <span className="mt-0.5 block text-[11px] text-ink-400">{dayText(calendar, startDay, true)}</span>}
           </Field>
           <Field label="End day">
             <input type="number" className={inputCls} value={endDay} min={startDay} onChange={(e) => setEndDay(+e.target.value)} />
+            {calendar && <span className="mt-0.5 block text-[11px] text-ink-400">{dayText(calendar, endDay, true)}</span>}
           </Field>
           <Field label="Days until next">
             <input type="number" className={inputCls} value={daysText} min={1} max={90} onChange={(e) => setDaysText(e.target.value)}
@@ -183,7 +185,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
           </Field>
         </div>
         <p className="mt-2 text-xs text-ink-400">
-          In-world campaign days. Party actions are dated within {startDay}–{endDay}; the world is then simulated off-screen
+          In-world days (the start is today). Party actions are dated within {startDay}–{endDay}; the world is then simulated off-screen
           through day {endDay + forecastDays}{calendar ? <> ({dayText(calendar, endDay + forecastDays)})</> : null}.
         </p>
 
@@ -203,12 +205,12 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
               </label>
               <button
                 className="text-xs text-ember-300 hover:text-ember-400"
-                title="Pull the VTT's session log (DM notes and places visited) into this summary"
+                title="Pull your tabletop's session log (DM notes and places visited) into this summary"
                 onClick={async () => {
                   setError(null);
                   try {
                     const log = await api.tableLog();
-                    if (!log.summary) { setError("The VTT's session log is empty."); return; }
+                    if (!log.summary) { setError("Your tabletop's session log is empty."); return; }
                     setSummary((s) => (s.trim() ? `${s.trim()}\n\n${log.summary}` : log.summary));
                     if (log.start_day !== null) setStartDay(log.start_day);
                     if (log.end_day !== null) setEndDay(Math.max(log.end_day, log.start_day ?? log.end_day));

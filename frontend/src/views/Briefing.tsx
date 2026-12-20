@@ -103,12 +103,12 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
-    { id: "ripples", label: "1 · Direct Ripple Effects", count: data?.ripples.length },
-    { id: "offscreen", label: "2 · Off-Screen Events", count: data?.offscreen.length },
-    { id: "shifts", label: "3 · Relationship & Motivation Shifts", count: data?.shifts.relationships.length },
-    { id: "rumors", label: "4 · Tavern Rumors & Hooks", count: data?.rumors.length },
-    { id: "intents", label: "Agent intents", count: data?.intents.length },
-    { id: "raw", label: "Raw TerminusDB diff" },
+    { id: "ripples", label: "What the party caused", count: data?.ripples.length },
+    { id: "offscreen", label: "Off-screen", count: data?.offscreen.length },
+    { id: "shifts", label: "What changed", count: data?.shifts.relationships.length },
+    { id: "rumors", label: "Rumours and hooks", count: data?.rumors.length },
+    { id: "intents", label: "Why they did it", count: data?.intents.length },
+    { id: "raw", label: "Technical diff" },
   ];
 
   return (
@@ -121,6 +121,9 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               {current?.run ? `Session ${current.run.session_number}, days ${current.run.start_day}–${current.run.end_day}` : selected}
             </div>
             <div className="font-mono text-xs text-ink-400">{selected}</div>
+            <button type="button" className="mt-1 text-xs text-ink-400 underline-offset-2 hover:text-ember-300 hover:underline"
+              title="Every save to canon, merges included: undo any of them"
+              onClick={() => navigate({ page: "history" })}>↶ A merge can be undone from canon's history</button>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -183,13 +186,13 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
             <Badge tone="ember">session {data.run.session_number}</Badge>
             <Badge>days {data.run.start_day}–{data.run.end_day}</Badge>
             <Badge>{data.rounds.length} rounds</Badge>
-            {data.run.mock_llm && <Badge tone="violet">mock LLM</Badge>}
-            <Badge tone="green">+{data.stats.added} docs</Badge>
+            {data.run.mock_llm && <Badge tone="violet" title="Made without an AI model: the engine's own stand-in rules">AI off (mock)</Badge>}
+            <Badge tone="green">+{data.stats.added} new</Badge>
             <Badge tone="blue">~{data.stats.changed} changed</Badge>
             <Badge>{data.stats.events} events</Badge>
-            <Badge>{data.stats.rumors} rumors</Badge>
-            {data.stats.violations > 0 && <Badge tone="red">{data.stats.violations} epistemic violations blocked</Badge>}
-            <span className="font-mono">base {String(data.run.base_commit ?? "").slice(0, 8)}</span>
+            <Badge>{data.stats.rumors} rumours</Badge>
+            {data.stats.violations > 0 && <Badge tone="red">{data.stats.violations} knowledge slips blocked</Badge>}
+            <span className="font-mono" title="The save of canon this forecast started from">from {String(data.run.base_commit ?? "").slice(0, 8)}</span>
           </div>
         )}
         {(notice || error) && <div className="mt-3 space-y-2">{notice && <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">{notice}</div>}<ErrorBox error={error} /></div>}
@@ -241,14 +244,14 @@ function OpenInVtt({ place, day }: { place: PlaceRef | null | undefined; day: nu
     try {
       const r = await api.toTable(place.id, { branch, day, mark_visited: false });
       setState("done");
-      setMsg(r.map ? `${r.map.name} on the table, scene on the DM screen` : "Scene on the DM screen (no battle map here)");
+      setMsg(r.map ? `${r.map.name} on the table, the scene on your tabletop` : "The scene on your tabletop (no battle map here)");
     } catch (e) {
       setState("error");
       setMsg((e as Error).message);
     }
   };
   const tip = `Show ${place.name} as of day ${day} on this branch: ` +
-    (place.maps ? "its battle map on the table and its scene on the DM screen" : "no battle map is linked, so just its scene on the DM screen");
+    (place.maps ? "its battle map on the table and its scene on your tabletop" : "no battle map is linked, so just its scene on your tabletop");
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <button
@@ -257,7 +260,7 @@ function OpenInVtt({ place, day }: { place: PlaceRef | null | undefined; day: nu
         title={tip}
         className="inline-flex items-center gap-1 rounded-md border border-ink-700 px-1.5 py-0.5 text-ink-300 hover:border-ember-500/60 hover:text-ember-300 disabled:opacity-50"
       >
-        {state === "busy" ? <Spinner /> : place.maps ? "▦" : "▢"} Open in VTT
+        {state === "busy" ? <Spinner /> : place.maps ? "▦" : "▢"} Show on the tabletop
       </button>
       {state === "done" && <span className="text-emerald-300">{msg}</span>}
       {state === "error" && <span className="text-rose-300">{msg}</span>}
@@ -444,7 +447,7 @@ function Shifts({ data }: { data: BriefingT }) {
         )}
       </Card>
 
-      <Card title="Motivations (WANTS / NEEDS / FEARS)">
+      <Card title="Wants, needs and fears">
         {!s.desires.length ? <Empty>No new desires or fears.</Empty> : (
           <ul className="space-y-1.5 text-sm">
             {s.desires.map((d) => (
@@ -557,14 +560,14 @@ function Shifts({ data }: { data: BriefingT }) {
         </Card>
       )}
 
-      <Card title="What each agent learned" subtitle="New KNOWS / BELIEVES edges — this gates what they can act on next session." className="xl:col-span-2">
+      <Card title="What each one learned" subtitle="What they now know or only believe: they can act only on what they know of." className="xl:col-span-2">
         <div className="grid gap-3 md:grid-cols-2">
           {s.knowledge.map((k) => (
             <details key={k.agent.id} className="rounded-lg border border-ink-800 bg-ink-950/40 px-3 py-2">
               <summary className="cursor-pointer text-sm text-ink-100"><L r={k.agent} /> <span className="text-xs text-ink-400">({k.learned.length})</span></summary>
               <ul className="mt-2 space-y-1 text-xs text-ink-300">
                 {k.learned.map((l, i) => (
-                  <li key={i}><Badge tone={l.kind === "KNOWS" ? "green" : "ember"}>{l.kind} {Math.round(l.confidence * 100)}%</Badge> <span className="ml-1">{l.fact}</span> <span className="text-ink-400">(d{l.day})</span></li>
+                  <li key={i}><Badge tone={l.kind === "KNOWS" ? "green" : "ember"}>{l.kind === "KNOWS" ? "knows" : "believes"} {Math.round(l.confidence * 100)}%</Badge> <span className="ml-1">{l.fact}</span> <span className="text-ink-400">(d{l.day})</span></li>
                 ))}
               </ul>
             </details>
@@ -588,7 +591,7 @@ function Rumors({ data }: { data: BriefingT }) {
   };
   return (
     <Card
-      title="Tavern rumors & player hooks"
+      title="Rumours and hooks"
       subtitle="Accuracy is for the DM's eyes only. Dialogue is ready to read aloud."
       actions={
         <>
@@ -604,7 +607,7 @@ function Rumors({ data }: { data: BriefingT }) {
         </>
       }
     >
-      {!list.length ? <Empty>No rumors match.</Empty> : (
+      {!list.length ? <Empty>No rumours match.</Empty> : (
         <div className="grid gap-3 md:grid-cols-2">
           {list.map((r) => (
             <figure key={r.id} className="rounded-lg border border-ink-800 bg-ink-950/50 p-4">
@@ -630,7 +633,7 @@ function Rumors({ data }: { data: BriefingT }) {
 // ---------------------------------------------------------------------------- extras
 function Intents({ data }: { data: BriefingT }) {
   return (
-    <Card title="Agent intents (BDI output)" subtitle="Every awakened agent's declared AgentIntent, per round, before arbitration.">
+    <Card title="Why they did it" subtitle="What each person or faction that stirred meant to do, round by round, before the world decided what happened.">
       {data.violations.length > 0 && (
         <div className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-200">
           {data.violations.map((v, i) => <div key={i}>Round {v.round + 1}: {v.message}</div>)}
@@ -677,11 +680,11 @@ function RawDiff({ compare }: { compare: string }) {
     api.rawDiff("main", compare).then(setOps).catch((e) => setError(e.message));
   }, [compare]);
   return (
-    <Card title="TerminusDB native diff" subtitle="JSON patch produced by TerminusDB's /api/diff between main and this branch.">
+    <Card title="Technical diff" subtitle="Every stored change between canon and this forecast, as the database records it.">
       <ErrorBox error={error} />
       {!ops ? <Spinner /> : (
         <>
-          <div className="mb-2 text-xs text-ink-400">{ops.length} document operations</div>
+          <div className="mb-2 text-xs text-ink-400">{ops.length} stored changes</div>
           <pre className="scroll-thin max-h-[60vh] overflow-auto rounded-lg bg-ink-950 p-3 text-xs text-ink-300">{JSON.stringify(ops, null, 2)}</pre>
         </>
       )}
