@@ -183,6 +183,11 @@ function Drafts({ branches, onChanged }: { branches: Branch[]; onChanged: () => 
 
 const TYPES = ["Character", "Faction", "Location", "Item", "Monster"];
 const TYPE_WORD: Record<string, string> = { Character: "person", Faction: "faction", Location: "place", Item: "thing", Monster: "creature" };
+/** What a row that isn't a thing is, in the DM's words (never the store's class names). */
+const ROW_WORD: Record<string, string> = {
+  EpistemicEdge: "Knows", DesireEdge: "Motive", ControlEdge: "Holds", RelationshipEdge: "Tie", Event: "Event",
+  Alias: "Also called", Goal: "Goal", Rumor: "Rumour", Province: "Province",
+};
 
 /** The preview as a list to check before saving: untick what's wrong (what goes with it goes too), rename a new
  * thing, change what kind of thing it is, or say it's someone already in the world. Saves exactly this. */
@@ -254,7 +259,7 @@ export function Review({ job, onSaved }: { job: IngestJob; onSaved: (r: { writte
           </>
         ) : (
           <>
-            <span className="text-ink-400">{r.name ? TYPE_WORD[r.type] ?? r.type : r.type.replace(/Edge$/, "")}</span>
+            <span className="text-ink-400">{r.name ? TYPE_WORD[r.type] ?? ROW_WORD[r.type] ?? r.type : ROW_WORD[r.type] ?? r.type.replace(/Edge$/, "")}</span>
             <span className="min-w-0 flex-1 text-ink-200">{r.text}</span>
           </>
         )}
