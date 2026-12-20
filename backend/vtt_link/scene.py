@@ -216,8 +216,20 @@ def to_table(store: GraphStore, place_id: str, branch: str = "main", day: int | 
     chosen = next((m for m in linked if m["id"] == map_doc_id), None) if map_doc_id else (linked[0] if linked else None)
     if chosen:
         client.push_map(chosen["vtt_map_id"])
-    scene = build_scene(store, place_id, branch, day, chosen["name"] if chosen else None,
-                        chosen["vtt_map_id"] if chosen else None)
+    scene = send_scene(store, place_id, branch, day, chosen["name"] if chosen else None,
+                       chosen["vtt_map_id"] if chosen else None)
+    visited = False
+    if mark_visited:
+        from atlas.party import visit
+        visited = visit(store, place_id, branch=branch, day=scene["day"])
+    return {"map": chosen, "visited": visited, "scene": {"place": scene["place"]["name"], "people": len(scene["people"]),
+                                     "rumors": len(scene["rumors"]), "creatures": len(scene["creatures"])}}
+
+
+def send_scene(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None,
+               map_title: str | None = None, vtt_map_id: str | None = None) -> dict[str, Any]:
+    """Build the place's scene with everyone's portrait token (where they have one) and send it to the tabletop."""
+    scene = build_scene(store, place_id, branch, day, map_title, vtt_map_id)
     from vtt_link.session import portraits
     try:
         faces = portraits() if scene["people"] else {}
@@ -227,9 +239,15 @@ def to_table(store: GraphStore, place_id: str, branch: str = "main", day: int | 
         face = faces.get(p["id"]) or {}
         p["portrait"], p["portrait_id"] = face.get("url"), face.get("id")  # the id lets the DM place the token
     client.send_scene(scene)
-    visited = False
-    if mark_visited:
-        from atlas.party import visit
-        visited = visit(store, place_id, branch=branch, day=scene["day"])
-    return {"map": chosen, "visited": visited, "scene": {"place": scene["place"]["name"], "people": len(scene["people"]),
-                                     "rumors": len(scene["rumors"]), "creatures": len(scene["creatures"])}}
+    return scene
+
+
+def resend_if_shown(store: GraphStore, place_id: str) -> bool:
+    """Send the place's scene again if it is the one on the tabletop now (same branch, day and map), so portraits
+    painted since show without the DM sending it again (#251). False when another place's scene is showing."""
+    shown = client.scene()
+    if not shown or (shown.get("place") or {}).get("id") != place_id:
+        return False
+    m = shown.get("map") or {}
+    send_scene(store, place_id, shown.get("branch") or "main", shown.get("day"), m.get("title"), m.get("vtt_map_id"))
+    return True

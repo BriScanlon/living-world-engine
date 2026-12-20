@@ -65,6 +65,7 @@ class Door(BaseModel):
 
 class Room(BaseModel):
     pts: list[Point] = Field(min_length=3, max_length=400)
+    name: str | None = Field(default=None, max_length=60)  # for the DM's fog list (a dungeon's "3. Guard post")
     floor: str = "wood_planks"
     wall: str = "stone_wall"
     thickness: float = 0.35

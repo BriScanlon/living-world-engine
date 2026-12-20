@@ -38,7 +38,8 @@ AI_SOURCES = {"generated", "starter"}
 def default_state(default_hex_px: float) -> dict[str, Any]:
     return {
         "map": None,
-        "display": {"playbackRate": 1.0, "blackout": False},  # blackout: the players' screen shows nothing
+        # blackout: the players' screen shows nothing but ``card`` (e.g. "Between scenes"; empty = plain black)
+        "display": {"playbackRate": 1.0, "blackout": False, "card": ""},
         "view": default_view(None),
         "grid": {
             "visible": True,

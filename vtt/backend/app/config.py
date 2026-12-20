@@ -60,6 +60,9 @@ class Settings:
     # the battle-map worker (repo root battlemap/: Blender + ComfyUI), e.g. http://gpu-pc:8095; empty = none
     battlemap_url: str
     battlemap_key: str
+    # the world engine's dashboard as the DM's browser reaches it (e.g. http://192.168.1.10:5173), for plain
+    # "Open in the World atlas" links; empty = the DM screen guesses this host at port 5173 (the compose default)
+    engine_public_url: str
 
     # --- derived folders (all under DATA_DIR) ---
     @property
@@ -126,6 +129,7 @@ def load_settings() -> Settings:
         flux_checkpoint=os.environ.get("FLUX_CHECKPOINT", "flux1-dev-fp8.safetensors"),
         battlemap_url=os.environ.get("BATTLEMAP_URL", "").rstrip("/"),
         battlemap_key=os.environ.get("BATTLEMAP_KEY", ""),
+        engine_public_url=os.environ.get("ENGINE_PUBLIC_URL", "").rstrip("/"),
     )
 
 

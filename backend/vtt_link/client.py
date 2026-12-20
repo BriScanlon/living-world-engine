@@ -167,6 +167,16 @@ def job(job_id: str) -> dict[str, Any]:
     return _call("GET", f"/api/jobs/{job_id}")
 
 
+def jobs(timeout: float = 2.0) -> list[dict[str, Any]]:
+    """The tabletop's recent jobs (newest first), wherever they were started: for the job tray."""
+    return _call("GET", "/api/jobs", timeout=timeout)
+
+
+def scene() -> dict[str, Any] | None:
+    """The scene the tabletop's DM screen shows now (the engine's last one), or None."""
+    return _call("GET", "/api/scene").get("scene")
+
+
 def tokens() -> list[dict[str, Any]]:
     return _call("GET", "/api/maps", params={"type": "token"})
 

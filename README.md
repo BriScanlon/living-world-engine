@@ -811,7 +811,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   or failed (in plain words, **Details** for the server's own). The server keeps the list (`backend/jobs.py`,
   `GET /api/jobs`, per user, in memory) and watches each job in a thread of its own until it ends; for a VTT painting
   or plan that watcher is what links the finished map to its place, so a job started from a card closed before it
-  finished still lands. **Status** (header) holds who is signed in and the database, model and tabletop, with a red
+  finished still lands. Jobs started on the tabletop itself (a map, a portrait, a Map Studio pack) are listed too
+  ("on your tabletop"; #251): one job list for both apps. The engine owns every map tied to a place, so a finished
+  tabletop map tagged with one of this world's places is linked to it here, even if no watcher saw it end.
+  **Status** (header) holds who is signed in and the database, model and tabletop, with a red
   dot when something is down.
 * **Plain errors** — the commonest failures read as what to do (the tabletop needs updating or isn't answering, the
   AI model isn't answering, the world is read-only) instead of the raw server text (`friendly()` in `api.ts`; the
@@ -1097,6 +1100,17 @@ link off). The link is push-only, so the VTT never needs to know about TerminusD
 * **Portrait tokens.** *Portraits* asks the VTT for a round top-down token for each person at the place who hasn't
   got one (tagged with their character id); the World panel shows them next to each name, with **◉ Place** (or
   *Put everyone on the table*) to drop them onto the map, where the DM moves them with the preview's Tokens tool.
+  One step (#251): when they're painted, the place's scene is sent again if it's still the one on the tabletop.
+* **Back to the World atlas.** The tabletop's DM screen has *Open in the World atlas* in its header and World panel:
+  a plain link to the dashboard, on the scene's place, day and forecast (the tabletop never calls the engine). Its
+  address is `VTT_ENGINE_PUBLIC_URL` (multi-user: `https://LWE_WORLD_HOST`); unset, the same host at port 5173.
+  Library maps tied to a place carry a **world** badge: the atlas links, replaces and ends them; the tabletop keeps
+  improvised and imported maps.
+* **The table screen.** **Between scenes** blacks out the players' screen with those words on it (any words: the
+  Display panel; **Blackout** is plain black), from the Session screen's table or the DM screen. A Map Studio map
+  (a dungeon level) lists its **Rooms** (named rooms; secret ones marked): **Reveal** / **Hide** clears or fogs a whole
+  room, walls included, in one click, and **Frame** centres the table on it (`GET /api/maps/{id}/rooms` on the
+  tabletop). The engine's dungeon levels name every room by its key ("3. Guard post").
 * **The session loop.** The VTT keeps a session log: DM notes typed during play, plus every map shown and scene
   opened. *From the table* in the Session Forecaster turns it into the summary and sets the session's days.
 
@@ -1289,7 +1303,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/atlas/search?q=&branch=&day=&view=` | places, provinces, realms, people, creatures and things by name, best first, with `where` and lon/lat (`view=party`: only places the party knows) |
 | POST | `/api/world/undo-edit` | `{commit, branch}`: take back one of the DM's edits (a `[dm] Edited …` save) as a new save |
 | POST | `/api/canon/undo` | `{commit, dry_run}`: what putting canon back as it was after that save would change · do it, as one new commit |
-| GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs and the world's recent forecasts · take one off the tray (`finished`: all finished ones) |
+| GET · DELETE | `/api/jobs` · `/api/jobs/{id}` | the signed-in user's long jobs, the world's recent forecasts and the tabletop's own jobs (`kind: tabletop`) · take one off the tray (`finished`: all finished ones) |
 | POST | `/api/places/{id}/tokens` | portrait tokens for the people at a place |
 | GET · POST · PATCH · DELETE | `/api/machines` · `/machines/join-codes` · `/machines/{id}` | admins: helper machines (no keys) · a one-time join code · switch one on/off · remove it |
 | GET | `/api/agents/install.sh\|ps1` · `/agents/uninstall.sh\|ps1` · `/agents/package.tar.gz` | helper installer and remover for Linux / Windows (the engine's address filled in) · the engine's backend code for helpers (no key needed) |

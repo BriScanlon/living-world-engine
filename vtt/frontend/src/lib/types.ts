@@ -62,6 +62,16 @@ export interface DisplaySettings {
   playbackRate: number
   /** the players' screen shows nothing but black (a scene change, a secret moment) */
   blackout?: boolean
+  /** while blacked out, this line on the black ("Between scenes"); empty = plain black */
+  card?: string
+}
+
+/** A Map Studio map's room as a fog shape: fractions of the picture, walls included (GET /api/maps/{id}/rooms). */
+export interface MapRoom {
+  name: string
+  secret: boolean
+  pts: [number, number][]
+  centre: [number, number]
 }
 
 /** Per-map placement on the table (stored per map on the server). */
@@ -134,6 +144,8 @@ export interface AppConfig {
   animationEnabled: boolean
   watchInbox: boolean
   defaultHexPx: number
+  /** the world engine's dashboard, for plain "Open in the World atlas" links (null: guessed, see lib/engine.ts) */
+  engineUrl?: string | null
 }
 
 /** World context pushed by the Living World Engine for the place on the table (DM-only). */

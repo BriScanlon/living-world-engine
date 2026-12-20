@@ -17,6 +17,7 @@ export type PanelId =
   | 'world'
   | 'sessionLog'
   | 'packs'
+  | 'rooms'
 
 export type Zone = 'main' | 'side'
 export type Layout = Record<Zone, PanelId[]>
@@ -35,13 +36,14 @@ export const PANEL_TITLES: Record<PanelId, string> = {
   world: 'World',
   sessionLog: 'Session Log',
   packs: 'Map Studio Packs',
+  rooms: 'Rooms',
 }
 
 export const ZONE_TITLES: Record<Zone, string> = { main: 'main area', side: 'sidebar' }
 
 export const DEFAULT_LAYOUT: Layout = {
   main: ['preview', 'mapScale', 'grid', 'calibration', 'fx', 'display', 'library'],
-  side: ['world', 'sessionLog', 'generator', 'jobs', 'importer', 'packs'],
+  side: ['world', 'rooms', 'sessionLog', 'generator', 'jobs', 'importer', 'packs'],
 }
 
 /** Panels that take the full width of the main area's grid. */

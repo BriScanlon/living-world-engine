@@ -1043,7 +1043,7 @@ export const api = {
 /** A long job in the job tray: a painting, a town plan, portraits, or a forecast. */
 export interface TrayJob {
   id: string;
-  kind: "paint" | "town-plan" | "own-plan" | "portraits" | "plan-pins" | "forecast" | "world" | "battlemaps";
+  kind: "paint" | "town-plan" | "own-plan" | "portraits" | "plan-pins" | "forecast" | "world" | "battlemaps" | "tabletop";
   title: string;
   place: string | null;
   branch: string;

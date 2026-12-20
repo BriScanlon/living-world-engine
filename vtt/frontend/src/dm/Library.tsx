@@ -160,6 +160,12 @@ function MapCard({
           <Badge tone={isVideo ? 'emerald' : 'slate'}>{isVideo ? <><Icon of={Play} /> loop</> : 'still'}</Badge>
           {a.pack && <Badge tone="sky">{a.pack}</Badge>}
           {a.mock && <Badge tone="fuchsia">mock</Badge>}
+          {a.tags?.some((t) => t.startsWith('lwe:') || t.startsWith('lwe-overland:')) && (
+            // the world engine owns maps tied to its places (#251): it links, replaces and ends them
+            <span title="A map of a place in your world: the World atlas links, replaces and ends it">
+              <Badge tone="amber">world</Badge>
+            </span>
+          )}
         </div>
         {onTable && (
           <div className="absolute top-1.5 right-1.5">

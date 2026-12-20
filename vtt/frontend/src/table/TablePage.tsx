@@ -113,7 +113,15 @@ export function TablePage() {
         opacity={1}
       />
 
-      {state?.display.blackout && <div className="layer bg-black" aria-hidden />}
+      {state?.display.blackout && (
+        <div className="layer flex items-center justify-center bg-black" aria-hidden={!state.display.card}>
+          {state.display.card && (
+            <div className="px-16 text-center font-serif text-[min(6vw,5rem)] tracking-wide text-amber-100/80 italic">
+              {state.display.card}
+            </div>
+          )}
+        </div>
+      )}
 
       {state?.calibration.active && (
         <CalibrationOverlay type={state.grid.type} hexPx={hexPx} width={size.w} height={size.h} dpr={dpr} />

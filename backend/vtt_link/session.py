@@ -65,7 +65,8 @@ def map_brief(store: GraphStore, place_id: str, branch: str = "main", day: int |
         "place": place_id, "branch": branch, "day": w.day,
         "title": f"{place['name']}, day {w.day}"[:80],
         "description": description,
-        "tags": [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}"],
+        # lwe-world: which world's place it is, so the job tray links a tabletop job only into its own world
+        "tags": [f"{TAG}{place_id}", f"lwe-day:{w.day}", f"lwe-branch:{branch}", f"lwe-world:{store.db}"],
         "events": [e["name"] for e in recent],
     }
 

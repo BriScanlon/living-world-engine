@@ -25,7 +25,8 @@ function ago(t: number | null) {
 }
 
 /** The header's job tray: paintings, town plans, portraits and forecasts the DM started, wherever they were started,
- * kept by the server (so they survive closing a card or reloading the page). */
+ * kept by the server (so they survive closing a card or reloading the page). Jobs started on the tabletop itself
+ * (`kind: "tabletop"`) are listed too: one job list for both apps (#251). */
 export function JobTray({ onOpenPlace, onOpenForecast }: {
   onOpenPlace: (place: string, branch: string) => void;
   onOpenForecast: (branch: string, job: TrayJob) => void;
@@ -100,7 +101,7 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
   return (
     <div ref={box} className="relative">
       <button type="button" onClick={toggle} aria-expanded={open} aria-haspopup="dialog"
-        title="Paintings, town plans, portraits and forecasts you started"
+        title="Paintings, town plans, portraits and forecasts you started, here or on your tabletop"
         className={cx("flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ring-1",
           running.length ? "text-ember-300 ring-ember-500/50" : failedUnseen.length ? "text-rose-300 ring-rose-500/50"
             : unseen.length ? "text-emerald-300 ring-emerald-500/50" : "text-ink-300 ring-ink-700 hover:text-ink-100")}>
@@ -131,6 +132,7 @@ export function JobTray({ onOpenPlace, onOpenForecast }: {
                         : j.message ?? (j.status === "done" ? "Done" : "Working…")}
                       {" · "}{ago(j.finished_at ?? j.started_at)}
                       {j.branch !== "main" && j.kind !== "forecast" && <> · on forecast {j.branch.replace(/^forecast\//, "")}</>}
+                      {j.kind === "tabletop" && <> · on your tabletop</>}
                     </div>
                     {j.status === "running" && j.progress != null && (
                       <div className="mt-1 h-1 overflow-hidden rounded-full bg-ink-800">

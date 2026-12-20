@@ -85,6 +85,8 @@ services:
       WATCH_INBOX: ${VTT_WATCH_INBOX:-true}
       INBOX_POLLING: ${VTT_INBOX_POLLING:-true}
       DEFAULT_HEX_PX: ${VTT_DEFAULT_HEX_PX:-91.8}
+      # the dashboard as the DM's browser reaches it, for plain "Open in the World atlas" links (empty: this host :5173)
+      ENGINE_PUBLIC_URL: ${VTT_ENGINE_PUBLIC_URL:-}
     ports:
       - "${VTT_PORT:-8080}:8000"
     volumes:

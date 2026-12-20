@@ -2,15 +2,18 @@ import { useEffect, useRef } from 'react'
 import { useNaturalSize } from '../lib/mapView'
 import { useTableSync } from '../lib/sync'
 import { FogEditor } from './FogEditor'
+import { RoomList, useRooms } from './Rooms'
 
 /**
  * /dm/embed — the table alone, for the engine's Session screen to show in its middle (#245): the live mirror with fog
- * brush, tokens and pan (FogEditor), plus Blackout. Same DM socket as /dm; the players' screen port never serves it.
+ * brush, tokens and pan (FogEditor), plus Blackout / Between scenes and, on a Map Studio map, its rooms to reveal and
+ * frame (#251). Same DM socket as /dm; the players' screen port never serves it.
  */
 export function EmbedPage() {
   const sync = useTableSync('dm')
   const [natural, onNatural] = useNaturalSize(sync.state?.map ?? null)
   const { state, connected, toasts } = sync
+  const rooms = useRooms(state?.map?.id ?? null)
 
   useEffect(() => {
     document.title = 'Table · Living World Engine · Tabletop'
@@ -33,6 +36,7 @@ export function EmbedPage() {
     return <div className="flex h-full min-h-40 items-center justify-center bg-ink-950 text-sm text-ink-400">Connecting to the tabletop…</div>
   }
   const blackout = !!state.display.blackout
+  const between = blackout && !!state.display.card
   const online = state.clients.table
   return (
     <div ref={root} className="bg-ink-950 text-ink-200">
@@ -44,16 +48,33 @@ export function EmbedPage() {
         {state.map && <span className="truncate text-ink-400">{state.map.title}</span>}
         <button
           type="button"
-          aria-pressed={blackout}
-          onClick={() => sync.patch('display', { blackout: !blackout })}
-          title="Turn the players' screen black, or back on"
+          aria-pressed={between}
+          onClick={() => sync.patch('display', between ? { blackout: false } : { blackout: true, card: 'Between scenes' })}
+          title="Black out the players' screen with “Between scenes” on it, or show the table again"
           className={`ml-auto min-h-9 rounded-lg px-3 text-sm font-semibold ring-1 ${
-            blackout ? 'bg-red-600 text-white ring-red-400' : 'bg-red-950/60 text-red-200 ring-red-500/40 hover:bg-red-900/60'
+            between ? 'bg-ember-500 text-ink-950 ring-ember-400' : 'bg-ember-950/60 text-ember-200 ring-ember-500/40 hover:bg-ember-900/60'
           }`}
         >
-          {blackout ? 'Blacked out: show again' : 'Blackout'}
+          {between ? 'Between scenes: show again' : 'Between scenes'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={blackout && !between}
+          onClick={() => sync.patch('display', blackout && !between ? { blackout: false } : { blackout: true, card: '' })}
+          title="Turn the players' screen black, or back on"
+          className={`min-h-9 rounded-lg px-3 text-sm font-semibold ring-1 ${
+            blackout && !between ? 'bg-red-600 text-white ring-red-400' : 'bg-red-950/60 text-red-200 ring-red-500/40 hover:bg-red-900/60'
+          }`}
+        >
+          {blackout && !between ? 'Blacked out: show again' : 'Blackout'}
         </button>
       </div>
+      {rooms.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2 pt-2">
+          <span className="text-xs text-ink-400">Rooms:</span>
+          <RoomList state={state} sync={sync} rooms={rooms} compact />
+        </div>
+      )}
       <div className="p-2">
         <FogEditor
           state={state}
