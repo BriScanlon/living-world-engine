@@ -1,6 +1,7 @@
 // Hash routes: every screen, every opened place (with its day, forecast and look) has a link that can be bookmarked,
 // shared and stepped back through with the browser's Back.
 //
+//   #/session                   the Session screen: run the game night (the party's place, who's here, the table)
 //   #/play                      the Play screen: your forecasts, the newest one's briefing
 //   #/play/new                  a new forecast
 //   #/play/<forecast>           that forecast's briefing (forecast = the branch name, URL-encoded)
@@ -18,6 +19,7 @@ export type CodexTab = "people" | "factions" | "places" | "things" | "companies"
 const CODEX_TABS: CodexTab[] = ["people", "factions", "places", "things", "companies"];
 export type WorldRoute = { page: "world"; place?: string; day?: number; forecast?: string; look?: string };
 export type Route =
+  | { page: "session" }
   | { page: "play"; forecast?: string }
   | WorldRoute
   | { page: "library"; tab: LibraryTab }
@@ -41,6 +43,8 @@ export function parse(hash: string): Route {
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   const q = new URLSearchParams(query);
   switch (parts[0]) {
+    case "session":
+      return { page: "session" };
     case "play":
       return { page: "play", forecast: parts[1] };
     case "world": {

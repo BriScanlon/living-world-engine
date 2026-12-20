@@ -453,7 +453,13 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   as *running elsewhere* with **Watch** instead: each run has an owner and a heartbeat, and only a run whose process
   has gone quiet (no heartbeat for 90 s) can be resumed. Merge, cherry-pick, discard and re-run refuse a branch whose
   forecast is still running.
-* **Navigation** — five pages in the header: **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
+* **Session** (`#/session`, #245) — the page to run a game night from: where the party is today (where the world says,
+  or *Somewhere else…*), **Who's here** with one line only you see (their top goal, a secret they were part of in the
+  last 30 days, or what they most want), creatures and rumours there, **On the table**: the maps of the place and the
+  places holding it, one press puts one on the table, and **What just happened?**: every line goes into tonight's log
+  on the tabletop (what the next forecast reads); tick *Also add it to canon now* to send it through the quick-note
+  review too. Coming up sits beside it.
+* **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
   the top), **World** (the atlas), **Codex** (the world as lists), **Library** (Ingest, Homebrew) and **Assistant**;
   **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
   switch world, New world, Make my own copy, Share, the calendar and **Canon history and undo**; **Machines** is in
@@ -1248,6 +1254,8 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/machines/helper.msi?code=` | the Windows helper installer with this engine and join code inside (admins; 503 without wixl) |
 | POST · GET · PUT | `/api/agents/join` · `/agents/lease` · `/agents/jobs/{id}/renew\|fail` · `/agents/jobs/{id}/frame/{file}` · `/agents/jobs/{id}/result` | helper machines (header `X-LWE-Agent-Key`, outside sign-in): join with a code · next job (204: none) · keep / give up a job · a world's frame · the finished job (a tar) |
 | GET | `/api/vtt/session-log` | the table's session log as a forecast summary |
+| GET | `/api/session` | the Session screen: the party's place today (or `?place=`), who's there with a line for the DM, rumours, maps, the table |
+| POST | `/api/session/note` | a line in tonight's log on the tabletop |
 | POST | `/api/ingest/files` · `/ingest/text` · `/ingest/audio` · `/ingest/transcribe` | ingestion (`dry_run` to preview, `in_world_day` below 0 for the recent past) |
 | POST | `/api/admin/seed?reset=true` | reset to the demo world |
 

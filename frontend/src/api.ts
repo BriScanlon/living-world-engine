@@ -762,6 +762,18 @@ export type PartyMapStyle = "colour" | "ink";
 /** The atlas globe's look: data colours, or the drawn parchment map in colour or ink. */
 export type AtlasLook = "data" | "colour" | "ink";
 
+/** The Session screen (graph.tonight): the party's place today, who's there, rumours, its maps, the table. */
+export interface Tonight {
+  day: number;
+  place: { id: string; name: string; kind: string | null; controller: Ref | null; within: Ref[] } | null;
+  party?: { id: string; name: string; members: Ref[] } | null;
+  here: { id: string; name: string; role: string | null; faction: Ref | null; where: Ref | null; secret: string | null }[];
+  creatures: { id: string; name: string; count: number | null; challenge: number | null; where: Ref | null }[];
+  rumours: { id: string; dialogue: string | null; accuracy: string | null; speaker: Ref | null }[];
+  maps: { id: string; name: string; kind: string | null; vtt_map_id: string; place: Ref | null; thumb: string | null }[];
+  table: { configured: boolean; reachable: boolean; showing: string | null };
+}
+
 export const api = {
   health: () => req<Health>("/health"),
   meta: (branch = "main") => req<Meta>(`/meta?branch=${enc(branch)}`),
@@ -935,6 +947,8 @@ export const api = {
   paintTokens: (placeId: string, body: { branch: string; day: number | null }) =>
     req<{ queued: { name: string; job: string }[]; already: string[] }>(`/places/${placeId}/tokens`, json(body)),
   tableLog: () => req<TableLog>("/vtt/session-log"),
+  session: (place?: string) => req<Tonight>(`/session${place ? `?place=${encodeURIComponent(place)}` : ""}`),
+  sessionNote: (text: string) => req<unknown>("/session/note", json({ text })),
   homebrew: () => req<HomebrewState>("/homebrew"),
   saveHomebrew: (entry: HomebrewEntry, replace_uid?: string) =>
     req<HomebrewEntry>("/homebrew", json({ entry, replace_uid })),

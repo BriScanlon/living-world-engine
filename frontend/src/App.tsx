@@ -12,6 +12,7 @@ import Homebrew from "./views/Homebrew";
 import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
 import Play from "./views/Play";
+import Session from "./views/Session";
 import CalendarDialog from "./views/CalendarDialog";
 import { CALENDAR_EVENT } from "./views/cardParts";
 
@@ -20,13 +21,15 @@ const Atlas = lazy(() => import("./views/Atlas"));
 
 /** Line icons for the phone's tab bar (24 x 24, drawn with the current colour). */
 const ICONS: Record<string, string> = {
+  session: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 3v18M4 7.5l16 9M20 7.5l-16 9",
   play: "M4 5h16v11H4zM9 20h6M12 16v4",
   world: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
   codex: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
   library: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 2.5 15-3.5 1z",
   assistant: "M4 5h16v11H9l-5 4z",
 };
-const NAV: { page: "play" | "world" | "codex" | "library" | "assistant"; label: string; title: string; to: Route }[] = [
+const NAV: { page: "session" | "play" | "world" | "codex" | "library" | "assistant"; label: string; title: string; to: Route }[] = [
+  { page: "session", label: "Session", title: "Run the game night: who's here, the table, what just happened", to: { page: "session" } },
   { page: "play", label: "Play", title: "Forecast a session, read the briefing, merge it into canon", to: { page: "play" } },
   { page: "world", label: "World", title: "The atlas: places, realms and people, on any day", to: { page: "world" } },
   { page: "codex", label: "Codex", title: "Everyone and everything as lists: people, factions, places, creatures and things", to: { page: "codex", tab: "people" } },
@@ -170,6 +173,7 @@ export default function App() {
       {dating && <CalendarDialog onClose={() => setDating(false)} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
       <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 pb-[calc(1rem+var(--tabbar))] pt-4 sm:px-5 sm:pt-6 md:pb-6">
+        {route.page === "session" && <Session health={health} writable={canWrite} onChanged={refresh} />}
         {route.page === "play" && (
           <Play branches={branches} health={health} forecast={route.forecast} onChanged={refresh} writable={canWrite} />
         )}
