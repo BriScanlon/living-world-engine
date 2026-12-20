@@ -168,7 +168,9 @@ storage and export; the browser editor comes in phase 2). A map is JSON: its siz
   in squares / 0-1). Water gets depth and a foam line.
 * `paths`: `road`, `trail`, `path`, `river`, `stream` along points, `width` squares wide.
 * `structures`: rooms: a floor polygon, walls `thickness` thick, `doors` (`door`, `double`, `secret`, `arch`,
-  `window`) on the nearest wall. A secret door is wall on the table's copy.
+  `window`) on the nearest wall. A secret door is wall on the table's copy. An optional `name` ("3. Guard post") lists
+  the room in the DM's **Rooms** panel: reveal, hide or frame a whole room in one click (`GET /api/maps/{id}/rooms`:
+  named rooms if any are named, else every room of the visible layers; rooms on DM-only layers are marked secret).
 * `objects`: stamps (`tree.oak`, `tree.pine`, `tree.birch`, `bush`, `rock`, `crate`, `barrel` for now) at a point,
   turned, scaled, flipped, tinted, with a soft shadow; `seed` varies each one.
 * `lighting`: ambient `day` / `dusk` / `night` / `#rrggbb` and point lights.
@@ -264,12 +266,17 @@ code-drawn art in seconds.
 
 ## World link
 
+The DM screen links back with *Open in the World atlas* (header and World panel): a plain link to `ENGINE_PUBLIC_URL`
+(`VTT_ENGINE_PUBLIC_URL` in the repo's `.env`; unset, the same host at port 5173), on the scene's place. The players'
+screen's **Blackout** may carry words (`display.card`, "Between scenes" from the Session screen's table).
+
 The world engine drives the VTT over its REST API (server to server; the VTT never calls back):
 
 | Method | Path | |
 |---|---|---|
 | GET | `/api/maps/{id}/view` | how a map sits on the table, with `metresPerPx`, so the atlas can place it at true scale |
-| GET · POST · DELETE | `/api/scene` | the DM-only *World* panel: who is at the place on the table, tensions, rumors, SRD stats |
+| GET · POST · DELETE | `/api/scene` | the DM-only *World* panel: who is at the place on the table, tensions, rumors, SRD stats (the engine sends it again when portraits it asked for are painted) |
+| GET | `/api/jobs` | recent jobs: the engine lists them in its job tray, and links finished maps tagged with its places |
 | POST | `/api/generate` | also takes `title` and `tags` (e.g. `lwe:Location/the-docks`), so the engine can find its paint jobs |
 | POST | `/api/tokens` | `{name, description, tags}`: paint a round portrait token |
 | GET | `/api/jobs/{id}` | one job's progress and result |

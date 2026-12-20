@@ -1633,8 +1633,18 @@ def list_jobs() -> dict[str, Any]:
                     "progress": None, "error": r.error, "resumable": r.resumable,
                     "started_at": r.created_at, "finished_at": r.updated_at if status != "running" else None})
     out += _world_block_jobs(now)
+    out += jobs.tabletop(_store() if _can_write_world() else None, now)  # the tabletop's own jobs (#251)
     out.sort(key=lambda j: -(j.get("started_at") or 0))
     return {"jobs": out}
+
+
+def _can_write_world() -> bool:
+    """Whether the signed-in user may write the open world (the tray links finished place maps only then)."""
+    import auth
+    from graph import access
+    if not auth.multi_user():
+        return True
+    return access.can_write(auth.current(), _store().db)
 
 
 def _world_block_jobs(now: float) -> list[dict[str, Any]]:
@@ -1678,6 +1688,8 @@ def dismiss_job(job_id: str) -> dict[str, Any]:
     if job_id == "finished":
         jobs.clear_finished()
         return {"ok": True}
+    if job_id.startswith(jobs.TABLETOP_PREFIX):
+        return {"ok": jobs.hide_tabletop(job_id)}
     return {"ok": jobs.dismiss(job_id)}
 
 
@@ -1705,10 +1717,17 @@ def place_tokens(place_id: str, body: TokensBody) -> dict[str, Any]:
     from vtt_link.session import paint_tokens
     try:
         import jobs
-        r = paint_tokens(_store(), place_id, body.branch, body.day, body.redo)
+        store = _store()
+        r = paint_tokens(store, place_id, body.branch, body.day, body.redo)
         if r["queued"]:
+            from vtt_link.scene import resend_if_shown
+
+            def again() -> str | None:  # one step (#251): the scene on the tabletop gets its new portraits
+                return "the scene on your tabletop has them now" if resend_if_shown(store, place_id) else None
+
+            ids = [q["job"] for q in r["queued"]]
             jobs.track("portraits", f"Portraits at {r['name']} ({len(r['queued'])})", place=place_id,
-                       branch=body.branch, poll=jobs.vtt_jobs([q["job"] for q in r["queued"]]))
+                       branch=body.branch, poll=jobs.vtt_jobs(ids, on_done=again), refs=ids)
         return r
     except client.VTTError as e:
         raise HTTPException(502, str(e)) from e

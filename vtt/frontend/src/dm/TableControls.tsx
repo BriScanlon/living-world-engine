@@ -110,6 +110,15 @@ export function DisplayControls({ state, patch }: { state: TableState; patch: Sy
           checked={!!state.display.blackout}
           onChange={(v) => patch('display', { blackout: v })}
         />
+        <label className="block text-xs text-slate-400">
+          Words on the black (e.g. “Between scenes”; empty = plain black)
+          <input
+            className="mt-1 w-full rounded-md bg-slate-950 px-2 py-1 text-sm text-slate-200 ring-1 ring-white/10"
+            maxLength={60}
+            value={state.display.card ?? ''}
+            onChange={(e) => patch('display', { card: e.target.value })}
+          />
+        </label>
         <Slider
           label="Loop playback speed"
           value={state.display.playbackRate}

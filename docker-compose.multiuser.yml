@@ -48,6 +48,7 @@ services:
       AUTH_PROXY_SECRET: ${LWE_PROXY_SECRET}
       VTT_ENGINE_KEY: ${VTT_ENGINE_KEY}
       SCREEN_URL: https://${LWE_SCREEN_HOST}
+      ENGINE_PUBLIC_URL: https://${LWE_WORLD_HOST}  # "Open in the World atlas" links on the DM screen
       GATEWAY_IDLE_MINUTES: ${VTT_IDLE_MINUTES:-120}
     networks: [default, proxy]
     labels:

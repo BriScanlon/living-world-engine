@@ -92,7 +92,8 @@ backend/
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
 frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library, ＋ New quick capture), route.ts (hash routes), api.ts (all types + calls),
             ui.tsx, JobTray.tsx, views/{Session (#245: graph/tonight.py; the table in its middle is an iframe of the VTT's `/dm/embed` =
-            `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table; Ask = `assistant/ask.py`, regex shapes then name search then the rules, no LLM), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
+            `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table, with `display.card`
+            words on it ("Between scenes"); Map Studio maps list their rooms there and in the DM panel `rooms` (`dm/Rooms.tsx`); Ask = `assistant/ask.py`, regex shapes then name search then the rules, no LLM), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
             NewWorld}.tsx, MapKey.tsx (the atlas key: colours copied from the atlas's layers, change them together)  (Atlas.tsx = the page: state, controls, side lists;
             views/atlas/: useAtlasMap.ts (globe + layer effects), mapLayers.ts (layer helpers, constants, town plans' layers), PlaceCard.tsx
             (the open card) + CardParts, Spot (right-click menu, add/move pins), FoundWizard, AtPlace, Ties, EditDoc, TownPlans, LocalMaps, Search)
@@ -195,11 +196,17 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   plan redraw calls `jobs.track(..., poll=...)` (`_track_vtt` in `routes.py`); the watcher thread polls until the job
   ends. For VTT jobs the poll is `session.collect`, which links the finished map, so maps land even if no page polls;
   `collect` takes a lock per VTT job because the page and the watcher may both call it. `GET /api/jobs` adds the
-  campaign's forecast runs (`simulation.runs`). `/api/jobs` is in `main.OWN_CHECKS` (allowed on read-only worlds).
+  campaign's forecast runs (`simulation.runs`) and `jobs.tabletop` (#251): the VTT's own `GET /api/jobs` as
+  `kind: "tabletop"` entries, less those an engine job tracks (`ref`, or `refs`: portraits, a battle-map batch), hidden
+  per user on dismiss; a finished one tagged `lwe:<place>` (and `lwe-world:<db>` matching, or none) is `collect`ed
+  (linked) once per process, only when the user can write the world. Portraits: `jobs.vtt_jobs(on_done=)` calls
+  `scene.resend_if_shown` (the VTT's `GET /api/scene` names the same place: sent again with the same branch, day, map).
+  `/api/jobs` is in `main.OWN_CHECKS` (allowed on read-only worlds).
   Frontend: `JobTray.tsx` (polls 3 s while running, else 30 s, and on `WROTE_EVENT`, which `req` fires after every
   successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `confirmWrite` (module-level in
   `Atlas.tsx`, set by the Atlas each render): it asks first when the day slider is before the branch's last day.
-- **Engine -> VTT is push-only.** The VTT never calls the engine. Scenes (`POST /api/scene`) and the session log
+- **Engine -> VTT is push-only.** The VTT never calls the engine (its *Open in the World atlas* links are plain
+  links: `ENGINE_PUBLIC_URL` -> `/api/config` `engineUrl`, `vtt/frontend/src/lib/engine.ts`). Scenes (`POST /api/scene`) and the session log
   are **DM-socket only**; hidden tokens never reach `role=table` sockets (per-role `tokens` message). Token pictures
   are looked up from the VTT asset library, never trusted from clients.
 - **Homebrew** entries are `CatalogueEntry` docs (meta type; `home:<uid>`, SRD-shaped JSON in `data`). The library
@@ -694,7 +701,8 @@ what `POST /api/dungeons` saves). `layout.make(seed, kind, levels, rooms)`: room
 a secret way; the next level's stairs up are placed at the stairs down. `stock.stock` (inside `catalogue.homebrew`):
 `group` fills a room's XP budget with the `GROUP` multiplier. `service.save` uses `graph.found.found` (which gained
 `things`, `known_inside`, `known_from`); room Locations are `location_type: room`, children of the dungeon.
-`maps.level_document`: layer order matters (DM-only `secret` first, then corridors, then rooms: a room's floor covers
+`maps.level_document` names each room `room_name` ("3. Guard post"; corridors unnamed): the VTT's
+`studio/rooms.py` lists named rooms for one-click fog (walls grown by `thickness`, fractions of the picture). Layer order matters (DM-only `secret` first, then corridors, then rooms: a room's floor covers
 the corridor ends that reach `REACH` into it, and its door cut opens onto them). `to_vtt` reuses `studio_id`s on a
 redraw and lays out tokens from the world's Monsters in each room (`tokens_for`), so the map follows what happened
 there. VTT: `PUT /api/maps/{id}/tokens` (`TableService.set_map_tokens`), dungeon stamps in `studio/stamps.py`.

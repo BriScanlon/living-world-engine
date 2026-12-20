@@ -8,6 +8,8 @@ import { Importer } from './Importer'
 import { Jobs } from './Jobs'
 import { Library } from './Library'
 import { WorldPanel } from './WorldPanel'
+import { RoomsPanel } from './Rooms'
+import { atlasLink, engineBase } from '../lib/engine'
 import { SessionLog } from './SessionLog'
 import { StudioPacks } from './StudioPacks'
 import { useNaturalSize } from '../lib/mapView'
@@ -90,11 +92,13 @@ export function DmPage() {
       case 'importer':
         return <Importer toast={toast} watchInbox={config?.watchInbox ?? true} />
       case 'world':
-        return <WorldPanel scene={sync.scene} send={sync.send} tokens={sync.tokens} hasMap={!!state.map} />
+        return <WorldPanel scene={sync.scene} send={sync.send} tokens={sync.tokens} hasMap={!!state.map} engine={engineBase(config)} />
       case 'sessionLog':
         return <SessionLog entries={sync.log} toast={toast} />
       case 'packs':
         return <StudioPacks version={sync.packsVersion} jobs={sync.jobs} toast={toast} />
+      case 'rooms':
+        return <RoomsPanel state={state} sync={sync} />
     }
   }
 
@@ -124,6 +128,7 @@ export function DmPage() {
               ⊞ Edit layout
             </Button>
           )}
+          <EngineLink base={engineBase(config)} scene={sync.scene} />
           <ScreenLink toast={toast} />
           <a href="/table" target="_blank" rel="noreferrer" className="text-sm text-amber-300 hover:text-amber-200">
             Open /table ↗
@@ -183,6 +188,17 @@ export function DmPage() {
         ))}
       </div>
     </div>
+  )
+}
+
+/** A plain link to the world engine's atlas (on the scene's place when there is one): the tabletop never calls it. */
+function EngineLink({ base, scene }: { base: string | null; scene: ReturnType<typeof useTableSync>['scene'] }) {
+  if (!base) return null
+  return (
+    <a href={atlasLink(base, scene?.place, scene?.day, scene?.branch)} target="lwe-world" rel="noreferrer"
+      className="text-sm text-amber-300 hover:text-amber-200" title="Open the world engine's atlas (on the scene's place)">
+      Open in the World atlas ↗
+    </a>
   )
 }
 

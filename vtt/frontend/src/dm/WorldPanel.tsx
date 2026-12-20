@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Scene, Token } from '../lib/types'
 import { Button, Panel } from './ui'
+import { atlasLink } from '../lib/engine'
 
 const ACCURACY: Record<string, string> = {
   True: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40',
@@ -9,20 +10,23 @@ const ACCURACY: Record<string, string> = {
 }
 
 /** World context for the place on the table, sent from the Living World Engine's atlas. DM eyes only. */
-export function WorldPanel({ scene, send, tokens, hasMap }: {
+export function WorldPanel({ scene, send, tokens, hasMap, engine = null }: {
   scene: Scene | null
   send: (msg: unknown) => void
   tokens: Token[]
   hasMap: boolean
+  /** the world engine's dashboard, for a plain link back to the place (lib/engine.ts) */
+  engine?: string | null
 }) {
   const [open, setOpen] = useState<Record<string, boolean>>({ people: true, rumors: true })
   if (!scene) {
     return (
       <Panel title="World">
         <p className="text-sm text-slate-400">
-          No place selected. In the Living World Engine's <b>World Atlas</b>, open a town or building and press
-          <b> Send scene to the VTT</b>: its battle map appears here and on the table, with who is there, who holds it and
+          No place selected. In the world engine's <b>World atlas</b> or <b>Session</b> screen, open a town or building
+          and show it on the table: its battle map appears here and on the table, with who is there, who holds it and
           what the taverns are saying.
+          {engine && <> <a className="text-amber-300 hover:text-amber-200" href={atlasLink(engine)} target="lwe-world" rel="noreferrer">Open the World atlas ↗</a></>}
         </p>
       </Panel>
     )
@@ -53,6 +57,12 @@ export function WorldPanel({ scene, send, tokens, hasMap }: {
           {scene.holder && <div className="mt-1 text-xs text-slate-300">Held by <b>{scene.holder}</b></div>}
           {scene.place.description && <p className="mt-1 text-slate-300">{scene.place.description}</p>}
           {scene.map?.title && <p className="mt-1 text-xs text-slate-500">On the table: {scene.map.title}</p>}
+          {engine && scene.place.id && (
+            <a className="mt-1 inline-block text-xs text-amber-300 hover:text-amber-200" target="lwe-world" rel="noreferrer"
+              href={atlasLink(engine, scene.place, scene.day, scene.branch)} title="Its card in the world engine: maps, people, portraits">
+              Open in the World atlas ↗
+            </a>
+          )}
         </div>
 
         {section('people', 'Who is here', scene.people?.length ?? 0, (

@@ -154,6 +154,8 @@ class Batch:
             r = render_here(self.store, lon, lat, branch=self.branch, day=self.day, condition=self.condition,
                             description=self.description)
             self.running[r["job"]] = t
+            if self.job is not None:  # the tray then doesn't list the tabletop's own copy of it
+                self.job.setdefault("refs", []).append(r["job"])
         except ValueError:  # nothing to build here
             self.skipped.append(t)
         except client.VTTError as e:

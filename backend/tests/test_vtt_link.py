@@ -142,7 +142,7 @@ def test_map_brief_reflects_the_world_on_that_day(world, vtt):
     assert "A fire gutted the Drowned Lantern's cellar" in after["description"]
     assert "Smugglers" not in after["description"]  # secrets never reach the players' table
     assert after["title"] == "The Drowned Lantern, day 22" and len(after["description"]) <= 600
-    assert after["tags"] == [f"lwe:{place}", "lwe-day:22", "lwe-branch:main"]
+    assert after["tags"] == [f"lwe:{place}", "lwe-day:22", "lwe-branch:main", f"lwe-world:{world.db}"]
 
 
 def test_painted_map_links_from_its_day_once(world, vtt):
@@ -258,3 +258,66 @@ def test_a_town_plan_links_beside_the_battle_map(world, vtt, monkeypatch):
         raise AssertionError("a tavern has no town plan")
     except ValueError:
         pass
+
+
+def test_portraits_resend_the_scene_on_the_table(world, vtt, monkeypatch):
+    """#251: when portraits are painted, the scene on the tabletop is sent again (if it's still that place's)."""
+    from vtt_link import client
+    from vtt_link.scene import resend_if_shown, to_table
+
+    monkeypatch.setattr(client, "scene", lambda: vtt.scenes[-1] if vtt.scenes else None)
+    place = "Location/the-drowned-lantern"
+    to_table(world, place, day=22, mark_visited=False)
+    sent = len(vtt.scenes)
+    assert resend_if_shown(world, place)
+    assert len(vtt.scenes) == sent + 1 and vtt.scenes[-1]["day"] == 22
+    assert vtt.scenes[-1]["map"] == vtt.scenes[-2]["map"]  # the same map
+    assert not resend_if_shown(world, "Location/vane-manor")  # another place is showing: left alone
+    assert len(vtt.scenes) == sent + 1
+
+
+def test_the_job_tray_lists_the_tabletops_jobs_and_links_place_maps(world, vtt, monkeypatch):
+    """#251: one job list. Jobs started on the tabletop show in the tray; a finished map of one of this world's places
+    is linked to it (the engine owns maps tied to places); jobs the engine tracks itself aren't listed twice."""
+    import time
+
+    import jobs
+    from vtt_link import client
+    from vtt_link.scene import maps_for
+
+    place = "Location/greywater-docks"
+    now = time.time()
+    rows = [
+        {"id": "t-map", "kind": "generate", "status": "done", "result_asset_id": "map-from-table", "progress": 1,
+         "input": {"title": "Docks at dusk", "tags": [f"lwe:{place}", "lwe-day:23", "lwe-branch:main",
+                                                      f"lwe-world:{world.db}"]},
+         "created_at": now - 60, "updated_at": now - 5},
+        {"id": "t-other", "kind": "generate", "status": "done", "result_asset_id": "map-elsewhere",
+         "input": {"title": "Another world's", "tags": [f"lwe:{place}", "lwe-world:some_other_world"]},
+         "created_at": now - 50, "updated_at": now - 5},
+        {"id": "t-tok", "kind": "token", "status": "running", "progress": 0.5, "message": "Painting",
+         "input": {"name": "Wenna Tull", "tags": ["lwe:Character/wenna-tull"]}, "created_at": now - 30,
+         "updated_at": now},
+        {"id": "t-ours", "kind": "generate", "status": "running", "input": {"title": "Tracked"},
+         "created_at": now - 20, "updated_at": now},
+        {"id": "t-old", "kind": "generate", "status": "done", "input": {"title": "Last week"},
+         "created_at": now - 9 * 86400, "updated_at": now - 9 * 86400},
+    ]
+    vtt.jobs.update({r["id"]: r for r in rows})
+    monkeypatch.setattr(client, "configured", lambda: True)
+    monkeypatch.setattr(client, "jobs", lambda timeout=2.0: rows)
+    monkeypatch.setattr(jobs, "_campaign", lambda: world.db)
+    jobs.track("paint", "Tracked", ref="t-ours")
+
+    tray = {j["ref"]: j for j in jobs.tabletop(world, now)}
+    assert set(tray) == {"t-map", "t-other", "t-tok"}
+    assert tray["t-map"]["kind"] == "tabletop" and tray["t-map"]["title"] == "Map: Docks at dusk"
+    assert tray["t-map"]["place"] == place and tray["t-map"]["message"] == "Linked to its place"
+    assert tray["t-tok"]["status"] == "running" and tray["t-tok"]["place"] is None
+    assert [m["vtt_map_id"] for m in maps_for(world, place, day=23)][0] == "map-from-table"
+    assert "map-elsewhere" not in [m["vtt_map_id"] for m in maps_for(world, place, day=23)]
+
+    assert jobs.hide_tabletop("tabletop-t-tok")
+    assert {j["ref"] for j in jobs.tabletop(world, now)} == {"t-map", "t-other"}
+    jobs.clear_finished()  # "Clear finished" takes the finished tabletop ones off too
+    assert jobs.tabletop(world, now) == []

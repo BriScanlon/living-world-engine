@@ -1,4 +1,4 @@
-import type { AppConfig, Asset, Job, LogEntry, Token } from './types'
+import type { AppConfig, Asset, Job, LogEntry, MapRoom, Token } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -68,6 +68,7 @@ export const packsApi = {
 
 export const api = {
   config: () => fetch('/api/config').then((r) => json<AppConfig>(r)),
+  rooms: (mapId: string) => fetch(`/api/maps/${mapId}/rooms`).then((r) => json<{ rooms: MapRoom[] }>(r)),
   assets: (type: 'map' | 'token' = 'map') => fetch(`/api/maps?type=${type}`).then((r) => json<Asset[]>(r)),
   push: (id: string) => fetch(`/api/maps/${id}/push`, { method: 'POST' }).then((r) => json(r)),
   clearTable: () => fetch('/api/table/clear', { method: 'POST' }).then((r) => json(r)),

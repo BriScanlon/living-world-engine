@@ -81,8 +81,17 @@ def _corridor(way: dict[str, Any], rooms: dict[str, dict[str, Any]]) -> list[lis
     return [[round(x, 2), round(y, 2)] for x, y in list(body.exterior.coords)[:-1]][:400]
 
 
-def _room(pts, floor: str, wall: str, doors: list[dict], thickness: float) -> dict[str, Any]:
-    return {"pts": pts, "floor": floor, "wall": wall, "thickness": thickness, "doors": doors}
+def _room(pts, floor: str, wall: str, doors: list[dict], thickness: float, name: str | None = None) -> dict[str, Any]:
+    out = {"pts": pts, "floor": floor, "wall": wall, "thickness": thickness, "doors": doors}
+    if name:  # rooms are named, corridors aren't: the tabletop lists named rooms to reveal in one click (#251)
+        out["name"] = name
+    return out
+
+
+def room_name(r: dict[str, Any]) -> str:
+    """The key's number and the room's role: "3. Guard post"."""
+    role = (r.get("role") or "").strip()
+    return f"{r['n']}. {role[:1].upper()}{role[1:]}" if role else str(r["n"])
 
 
 def _spots(rng: random.Random, room: dict[str, Any], n: int, used: list[tuple[float, float]],
@@ -135,7 +144,8 @@ def level_document(plan: dict[str, Any], lv: dict[str, Any]) -> dict[str, Any]:
             doors[ent["id"]].append({"at": [ent["cx"], bottom], "width": w, "kind": "arch" if cave else "double"})
     rooms_pub, rooms_dm = [], []
     for r in lv["rooms"]:
-        (rooms_dm if r["id"] in hidden else rooms_pub).append(_room(r["pts"], floor, wall, doors[r["id"]], thick))
+        (rooms_dm if r["id"] in hidden else rooms_pub).append(
+            _room(r["pts"], floor, wall, doors[r["id"]], thick, room_name(r)))
 
     rng = random.Random(f"{plan['seed']}|dress|{lv['index']}")
     dressing, dm_marks, lights, notes = [], [], [], []

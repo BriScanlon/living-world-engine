@@ -136,6 +136,7 @@ async def config() -> dict:
         "animationEnabled": settings.mock or bool(settings.comfy_video_url),
         "watchInbox": settings.watch_inbox,
         "defaultHexPx": settings.default_hex_px,
+        "engineUrl": settings.engine_public_url or None,
     }
 
 
@@ -248,6 +249,21 @@ async def map_view(asset_id: str) -> dict:
     view = svc.table.view_for(asset)
     return {**view, "width": asset.get("width"), "height": asset.get("height"),
             "metresPerPx": round(1.524 / view["pxPerSquare"], 6) if view.get("pxPerSquare") else None}
+
+
+@app.get("/api/maps/{asset_id}/rooms")
+async def map_rooms(asset_id: str) -> dict:
+    """A Map Studio map's rooms as fog shapes (fractions of the picture), for revealing a room in one click. Maps
+    not drawn in the Studio have none."""
+    from .studio.document import Document
+    from .studio.rooms import rooms_of
+
+    asset = _asset_or_404(asset_id)
+    doc_id = next((t.removeprefix("studio:") for t in asset.get("tags") or [] if str(t).startswith("studio:")), None)
+    row = svc.db.get_studio(doc_id) if doc_id else None
+    if not row:
+        return {"rooms": []}
+    return {"rooms": rooms_of(Document.model_validate(row["doc"]))}
 
 
 # ------------------------------------------------------------------ world scene
