@@ -173,9 +173,11 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
           </Field>
           <Field label="Start day">
             <input type="number" className={inputCls} value={startDay} min={0} onChange={(e) => setStartDay(+e.target.value)} />
+            {calendar && <span className="mt-0.5 block text-[11px] text-ink-400">{dayText(calendar, startDay, true)}</span>}
           </Field>
           <Field label="End day">
             <input type="number" className={inputCls} value={endDay} min={startDay} onChange={(e) => setEndDay(+e.target.value)} />
+            {calendar && <span className="mt-0.5 block text-[11px] text-ink-400">{dayText(calendar, endDay, true)}</span>}
           </Field>
           <Field label="Days until next">
             <input type="number" className={inputCls} value={daysText} min={1} max={90} onChange={(e) => setDaysText(e.target.value)}
@@ -183,7 +185,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
           </Field>
         </div>
         <p className="mt-2 text-xs text-ink-400">
-          In-world campaign days. Party actions are dated within {startDay}–{endDay}; the world is then simulated off-screen
+          In-world days (the start is today). Party actions are dated within {startDay}–{endDay}; the world is then simulated off-screen
           through day {endDay + forecastDays}{calendar ? <> ({dayText(calendar, endDay + forecastDays)})</> : null}.
         </p>
 

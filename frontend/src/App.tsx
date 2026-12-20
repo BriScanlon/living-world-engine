@@ -13,6 +13,7 @@ import Ingest from "./views/Ingest";
 import NewWorld from "./views/NewWorld";
 import Play from "./views/Play";
 import CalendarDialog from "./views/CalendarDialog";
+import { CALENDAR_EVENT } from "./views/cardParts";
 
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
@@ -37,6 +38,11 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [sharing, setSharing] = useState(false);
   const [dating, setDating] = useState(false);
+  useEffect(() => {
+    const open = () => setDating(true);
+    window.addEventListener(CALENDAR_EVENT, open);
+    return () => window.removeEventListener(CALENDAR_EVENT, open);
+  }, []);
   const [copying, setCopying] = useState(false);
   const active = campaigns.find((c) => c.id === health?.campaign) ?? null;
 
@@ -161,7 +167,7 @@ export default function App() {
         )}
         {route.page === "world" && (
           <Suspense fallback={<div className="text-sm text-ink-400">Loading the atlas…</div>}>
-            <Atlas branches={branches} route={route} />
+            <Atlas branches={branches} route={route} writable={canWrite} />
           </Suspense>
         )}
         {route.page === "library" && (

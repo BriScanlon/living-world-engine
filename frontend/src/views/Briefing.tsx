@@ -121,6 +121,9 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               {current?.run ? `Session ${current.run.session_number}, days ${current.run.start_day}–${current.run.end_day}` : selected}
             </div>
             <div className="font-mono text-xs text-ink-400">{selected}</div>
+            <button type="button" className="mt-1 text-xs text-ink-400 underline-offset-2 hover:text-ember-300 hover:underline"
+              title="Every save to canon, merges included: undo any of them"
+              onClick={() => navigate({ page: "history" })}>↶ A merge can be undone from canon's history</button>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button

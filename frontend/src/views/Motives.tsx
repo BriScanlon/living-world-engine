@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, DesireKind, NamedDoc, PlaceDetail } from "../api";
 import { Badge, Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
-import { confirmWrite, Follow, RefPicker } from "./cardParts";
+import { confirmWrite, Follow, RefPicker, useWritable } from "./cardParts";
 
 type Desire = NonNullable<PlaceDetail["desires"]>[number];
 type Goal = NonNullable<PlaceDetail["goals"]>[number];
@@ -42,6 +42,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
   detail: PlaceDetail; branch: string; day: number | null; go: (id: string) => void; onChanged: () => void;
 }) {
   const desires = detail.desires ?? [], goals = detail.goals ?? [];
+  const writable = useWritable();
   const [desire, setDesire] = useState<Desire | "new" | null>(null);
   const [goal, setGoal] = useState<Goal | "new" | null>(null);
   const [choices, setChoices] = useState<NamedDoc[]>([]);
@@ -59,7 +60,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
       </p>
       <div className="mt-3 flex items-center justify-between">
         <div className={head}>Wants, needs and fears</div>
-        {!desire && <button type="button" className={add} onClick={() => setDesire("new")}>＋ Add</button>}
+        {!desire && writable && <button type="button" className={add} onClick={() => setDesire("new")}>＋ Add</button>}
       </div>
       {desire === "new" && <DesireForm agent={detail} choices={choices} branch={branch} day={day}
         onCancel={() => setDesire(null)} onDone={done} />}
@@ -76,7 +77,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
                   {d.target && d.text && <span className="text-ink-400"> · {d.text}</span>}
                   {strength(d.priority) && <span className="text-ink-500"> · {strength(d.priority)}</span>}
                 </span>
-                {d.id && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
+                {d.id && writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
                   title="Change it" onClick={() => setDesire(d)}>✎</button>}
               </li>
             ))}
@@ -85,7 +86,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
 
       <div className="mt-4 flex items-center justify-between">
         <div className={head}>Goals</div>
-        {!goal && <button type="button" className={add} onClick={() => setGoal("new")}>＋ A goal</button>}
+        {!goal && writable && <button type="button" className={add} onClick={() => setGoal("new")}>＋ A goal</button>}
       </div>
       {goal === "new" && <GoalForm owner={detail} choices={choices} branch={branch} day={day}
         onCancel={() => setGoal(null)} onDone={done} />}
@@ -105,8 +106,8 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
                     {g.description ? ` · ${g.description}` : ""}
                   </span>
                 </span>
-                <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
-                  title="Change it, or end it" onClick={() => setGoal(g)}>✎</button>
+                {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
+                  title="Change it, or end it" onClick={() => setGoal(g)}>✎</button>}
               </li>
             ))}
         </ul>

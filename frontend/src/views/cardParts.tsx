@@ -1,6 +1,6 @@
 // Pieces the World's cards share with views outside Atlas.tsx (the motives editor, the codex): asking before a
 // write to the past, a searchable picker of the world's things, and a name that opens its own card.
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { NamedDoc } from "../api";
 import { inputCls } from "../ui";
 import { format } from "../route";
@@ -11,6 +11,13 @@ import { format } from "../route";
 let ask: (what: string) => boolean = () => true;
 export const confirmWrite = (what: string) => ask(what);
 export function setConfirmWrite(fn: (what: string) => boolean) { ask = fn; }
+
+/** Whether the open world can be changed by you (false: a demo or a world shared read-only). Cards hide their
+ * add, edit, move and end controls when it can't, instead of letting the server refuse the write afterwards. */
+export const Writable = createContext(true);
+export const useWritable = () => useContext(Writable);
+/** Fired on window to open the world's calendar dialog (App owns it): from the atlas's day slider. */
+export const CALENDAR_EVENT = "lwe:calendar";
 
 /** A searchable choice among the world's things (``choices`` from ``api.names``); "" is none. ``create``: offer
  * "＋ New <label> “typed name”", which makes one (``make`` resolves to it, or null if cancelled) and picks it. */
