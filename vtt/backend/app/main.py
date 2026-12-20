@@ -84,7 +84,7 @@ async def lifespan(app: FastAPI):
     svc.db.close()
 
 
-app = FastAPI(title="Local-AI Tabletop VTT", version=__version__, lifespan=lifespan)
+app = FastAPI(title="Living World Engine · Tabletop", version=__version__, lifespan=lifespan)
 
 
 # --------------------------------------------------------------------------- REST

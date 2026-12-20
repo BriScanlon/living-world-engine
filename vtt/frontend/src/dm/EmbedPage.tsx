@@ -13,7 +13,7 @@ export function EmbedPage() {
   const { state, connected, toasts } = sync
 
   useEffect(() => {
-    document.title = 'Table · Local-AI VTT'
+    document.title = 'Table · Living World Engine · Tabletop'
   }, [])
 
   // tell the page showing this how tall it is, so it needn't scroll inside a fixed box (only a height is sent)
@@ -30,18 +30,18 @@ export function EmbedPage() {
   }, [hasState])
 
   if (!state) {
-    return <div className="flex h-full min-h-40 items-center justify-center bg-[#0b0d12] text-sm text-slate-500">Connecting to the tabletop…</div>
+    return <div className="flex h-full min-h-40 items-center justify-center bg-ink-950 text-sm text-ink-400">Connecting to the tabletop…</div>
   }
   const blackout = !!state.display.blackout
   const online = state.clients.table
   return (
-    <div ref={root} className="bg-[#0b0d12] text-slate-200">
+    <div ref={root} className="bg-ink-950 text-ink-200">
       <div className="flex flex-wrap items-center gap-2 px-2 pt-2 text-xs">
-        <span className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-slate-300 ring-1 ring-white/10">
-          <span className={`h-2 w-2 rounded-full ${connected && online ? 'bg-emerald-400' : 'bg-red-500'}`} />
+        <span className="flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2.5 py-1 text-ink-300 ring-1 ring-ink-700">
+          <span className={`h-2 w-2 rounded-full ${connected && online ? 'bg-emerald-400' : 'bg-rose-500'}`} />
           {!connected ? 'Reconnecting…' : online ? `Players' screen on (${online})` : "Players' screen not open"}
         </span>
-        {state.map && <span className="truncate text-slate-400">{state.map.title}</span>}
+        {state.map && <span className="truncate text-ink-400">{state.map.title}</span>}
         <button
           type="button"
           aria-pressed={blackout}
@@ -69,7 +69,7 @@ export function EmbedPage() {
       </div>
       <div className="fixed right-2 bottom-2 z-50 flex w-72 flex-col gap-2">
         {toasts.map((t) => (
-          <div key={t.id} className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-slate-200 shadow-xl ring-1 ring-white/10">
+          <div key={t.id} className="rounded-lg bg-ink-800 px-3 py-2 text-sm text-ink-200 shadow-xl ring-1 ring-ink-700">
             {t.message}
           </div>
         ))}

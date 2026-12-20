@@ -8,6 +8,7 @@ import { CardLink, RefPicker } from "./cardParts";
 import ComingUp from "./ComingUp";
 import { QuickCapture } from "./QuickCapture";
 import { Icon, X } from "../icons";
+import { withLook } from "../looks";
 
 /** The Session screen (#245): one page to run a game night from. Where the party is today, who's there with a line
  * for the DM, what's said, the maps of the place to put on the table, and one box for what just happened. The table
@@ -34,7 +35,7 @@ export default function Session({ health, writable, onChanged }: { health: Healt
     return () => window.removeEventListener(WROTE_EVENT, load);
   }, [load]);
   if (!data) return error ? <ErrorBox error={error} /> : <div className="text-sm text-ink-400">Opening tonight's session…</div>;
-  const tabletop = health?.vtt_public_url ? `${health.vtt_public_url.replace(/\/$/, "")}/dm` : null;
+  const tabletop = health?.vtt_public_url ? withLook(`${health.vtt_public_url.replace(/\/$/, "")}/dm`) : null;
 
   const table = tabletop && data.table.configured ? <TableView base={health!.vtt_public_url!} /> : null;
   if (!data.place) {
@@ -298,7 +299,7 @@ function quoted(t: string) {
 /** The table itself, from the tabletop (its /dm/embed page): what the players see, with fog to paint, tokens to move
  * and Blackout. The tabletop talks to its own server; the engine still only pushes to it. */
 function TableView({ base }: { base: string }) {
-  const src = `${base.replace(/\/$/, "")}/dm/embed`;
+  const src = withLook(`${base.replace(/\/$/, "")}/dm/embed`);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState<number | null>(null);
   useEffect(() => { // the tabletop says how tall its page is

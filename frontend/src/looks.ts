@@ -25,3 +25,8 @@ export function setLook(id: LookId) {
   try { localStorage.setItem(KEY, id); } catch { /* private mode: this visit only */ }
   applyLook(id);
 }
+
+/** A link into the tabletop that carries this look (`?look=`; its own pages keep it), so both apps look the same. */
+export function withLook(url: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}look=${currentLook()}`;
+}

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, WizardAnswers, WizardField, WizardJob, WizardSpec } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { Check, GameIcon, Icon, Sparkles } from "../icons";
+import { Steps, SummaryRow } from "../wizard";
 
 const STEP_GUIDE_ORDER = ["world", "continents", "kingdoms", "local", "history"];
 
@@ -12,6 +13,9 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
   const [job, setJob] = useState<WizardJob | null>(null);
   const [upload, setUpload] = useState<{ name: string; states: number } | null>(null);
   const [switching, setSwitching] = useState(false);
+  // what the DM set (typed, picked or rolled), as "step.key": a new focus keeps these and changes only the rest
+  const touched = useRef(new Set<string>());
+  const [, bump] = useState(0);
 
   useEffect(() => {
     api.wizardSpec()
@@ -36,18 +40,29 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
 
   if (!spec || !answers) return error ? <ErrorBox error={error} /> : <Spinner />;
 
-  const set = (step: string, key: string, value: any) =>
+  const set = (step: string, key: string, value: any) => {
+    touched.current.add(`${step}.${key}`);
+    bump((n) => n + 1);
     setAnswers((a) => (a ? { ...a, [step]: { ...a[step], [key]: value } } : a));
+  };
+  // every step is on the page at once: the step bar and the summary scroll to one
+  const go = (step: string) => document.getElementById(`step-${step}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const setIn = (step: string) => [...touched.current].some((k) => k.startsWith(`${step}.`));
 
   const chooseFocus = (focus: string) => {
     const d = structuredClone(spec.focuses[focus].defaults);
-    // keep what the DM already typed
+    // keep what the DM already typed, and everything they set themselves
     d.approach = answers.approach;
     d.world.name = answers.world.name;
     d.world.seed = answers.world.seed;
     d.world.lore = answers.world.lore;
+    d.world.upload_id = answers.world.upload_id;
     d.local.town_name = answers.local.town_name;
     d.local.party_name = answers.local.party_name;
+    for (const k of touched.current) {
+      const [step, key] = k.split(".");
+      if (d[step] && answers[step]) d[step][key] = answers[step][key];
+    }
     setAnswers(d);
   };
 
@@ -119,7 +134,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
             ))}
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr]">
-            <Field label="Campaign focus" hint="Sets sensible defaults for every step">
+            <Field label="Campaign focus" hint="Sets sensible defaults for every step; what you've set yourself stays">
               <select className={inputCls} value={answers.focus} onChange={(e) => chooseFocus(e.target.value)}>
                 {Object.entries(spec.focuses).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}
               </select>
@@ -135,8 +150,8 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
           const step = spec.steps[stepId];
           const vals = answers[stepId] ?? {};
           return (
+            <div key={stepId} id={`step-${stepId}`} className="scroll-mt-24">
             <Card
-              key={stepId}
               title={<><span className="mr-2 text-ember-300">{i + 1}.</span>{step.title}</>}
               subtitle={`Guidebook: ${step.guide}`}
               actions={<Button variant="ghost" onClick={() => rollStep(stepId)} title="Roll random choices for this step"><GameIcon name="rolling-dices" /> Surprise me</Button>}
@@ -201,23 +216,26 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
                 </div>
               )}
             </Card>
+            </div>
           );
         })}
       </div>
 
       <div className="space-y-5 xl:sticky xl:top-20 xl:self-start">
         <Card title="Your world">
+          <Steps steps={order.map((s) => spec.steps[s].title)} at={-1} reached={order.length - 1}
+            onGo={(i) => go(order[i])} done={(i) => setIn(order[i])} className="mb-3" />
           <dl className="space-y-1.5 text-sm">
-            <Row k="Name" v={answers.world.name || "rolled at build time"} />
+            <Row k="Name" v={answers.world.name || "rolled at build time"} onEdit={() => go("world")} />
             <Row k="Approach" v={spec.approaches[answers.approach].label} />
             <Row k="Focus" v={spec.focuses[answers.focus].label} />
-            <Row k="Land" v={answers.world.source === "azgaar" ? (upload ? `Azgaar: ${upload.name}` : "Azgaar export (not uploaded)") : `${answers.continents.land}, ${answers.world.climate}`} />
-            <Row k="Realms" v={`${answers.kingdoms.n_states} · ${answers.kingdoms.hostility}`} />
-            <Row k="Peoples" v={`${answers.kingdoms.n_cultures} cultures · ${answers.kingdoms.species_mix}`} />
-            <Row k="Faiths" v={String(answers.kingdoms.n_religions)} />
-            <Row k="Start" v={`${answers.local.town_name || "a port town"} · ${answers.local.local_factions}`} />
-            <Row k="History" v={`${answers.history.years_back} years · ${answers.history.cataclysm}`} />
-            <Row k="Monsters" v={`${answers.history.monster_density} · levels ${answers.history.level_band}`} />
+            <Row k="Land" v={answers.world.source === "azgaar" ? (upload ? `Azgaar: ${upload.name}` : "Azgaar export (not uploaded)") : `${answers.continents.land}, ${answers.world.climate}`} onEdit={() => go("continents")} />
+            <Row k="Realms" v={`${answers.kingdoms.n_states} · ${answers.kingdoms.hostility}`} onEdit={() => go("kingdoms")} />
+            <Row k="Peoples" v={`${answers.kingdoms.n_cultures} cultures · ${answers.kingdoms.species_mix}`} onEdit={() => go("kingdoms")} />
+            <Row k="Faiths" v={String(answers.kingdoms.n_religions)} onEdit={() => go("kingdoms")} />
+            <Row k="Start" v={`${answers.local.town_name || "a port town"} · ${answers.local.local_factions}`} onEdit={() => go("local")} />
+            <Row k="History" v={`${answers.history.years_back} years · ${answers.history.cataclysm}`} onEdit={() => go("history")} />
+            <Row k="Monsters" v={`${answers.history.monster_density} · levels ${answers.history.level_band}`} onEdit={() => go("history")} />
           </dl>
           <div className="mt-4">
             <Button variant="primary" className="w-full" onClick={build} disabled={!!building || (answers.world.source === "azgaar" && !answers.world.upload_id)}>
@@ -265,11 +283,6 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
   );
 }
 
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex gap-3">
-      <dt className="w-20 shrink-0 text-ink-400">{k}</dt>
-      <dd className="text-ink-100">{v}</dd>
-    </div>
-  );
+function Row({ k, v, onEdit }: { k: string; v: string; onEdit?: () => void }) {
+  return <SummaryRow k={k} onEdit={onEdit} className="gap-3 text-sm">{v}</SummaryRow>;
 }
