@@ -897,6 +897,11 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
 
 ## Conventions
 
+- **Phones** (#261): below `md` the header is one row and `App.tsx` draws a fixed bottom tab bar (`ICONS`); `--tabbar`
+  (index.css: its height + `safe-area-inset-bottom`, 0 from `md`) is what fixed sheets sit above (`bottom-[var(--tabbar)]`)
+  and `main` pads by. `.tap` (on `Button`), `[role=tab]` and selects are >= 40px on `pointer: coarse`; fields are 16px
+  below `md` (iOS zooms otherwise). `viewport-fit=cover` + `env(safe-area-inset-*)`. Check a page at 390 px wide for
+  sideways scroll (nothing wider than the screen outside an `overflow-x-auto` box).
 - **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).

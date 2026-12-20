@@ -18,6 +18,14 @@ import { CALENDAR_EVENT } from "./views/cardParts";
 // MapLibre is large: load the atlas only when World opens
 const Atlas = lazy(() => import("./views/Atlas"));
 
+/** Line icons for the phone's tab bar (24 x 24, drawn with the current colour). */
+const ICONS: Record<string, string> = {
+  play: "M4 5h16v11H4zM9 20h6M12 16v4",
+  world: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+  codex: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
+  library: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 2.5 15-3.5 1z",
+  assistant: "M4 5h16v11H9l-5 4z",
+};
 const NAV: { page: "play" | "world" | "codex" | "library" | "assistant"; label: string; title: string; to: Route }[] = [
   { page: "play", label: "Play", title: "Forecast a session, read the briefing, merge it into canon", to: { page: "play" } },
   { page: "world", label: "World", title: "The atlas: places, realms and people, on any day", to: { page: "world" } },
@@ -105,16 +113,16 @@ export default function App() {
   return (
     <div className="min-h-full">
       {/* Phones: a compact header that scrolls away (the atlas needs the height); wide screens: sticky */}
-      <header className="z-10 border-b border-ink-800 bg-ink-950/90 backdrop-blur lg:sticky lg:top-0">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-2 px-3 py-2 sm:px-5 sm:py-3">
+      <header className="z-10 border-b border-ink-800 bg-ink-950/90 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:top-0">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-[max(0.75rem,env(safe-area-inset-left))] py-2 sm:gap-x-6 sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="text-xl" aria-hidden>🕯️</span>
             <div className="min-w-0">
-              <div className="truncate font-display text-base leading-tight text-ink-100 sm:text-lg">Living World Engine</div>
+              <div className="hidden truncate font-display text-base leading-tight text-ink-100 sm:block sm:text-lg">Living World Engine</div>
               <div className="hidden text-[11px] uppercase tracking-[0.18em] text-ink-400 sm:block">DM Dashboard</div>
             </div>
           </div>
-          <nav aria-label="Main" className="order-last flex w-full gap-1 lg:order-none lg:w-auto lg:flex-1">
+          <nav aria-label="Main" className="order-last hidden w-full gap-1 md:flex lg:order-none lg:w-auto lg:flex-1">
             {NAV.map((n) => (
               <button key={n.page} type="button" onClick={() => navigate(n.to)} title={n.title}
                 aria-current={route.page === n.page ? "page" : undefined}
@@ -135,8 +143,8 @@ export default function App() {
             )}
             {health?.vtt_public_url && (
               <a href={`${health.vtt_public_url.replace(/\/$/, "")}/dm`} target="_blank" rel="noreferrer"
-                className="rounded-md px-2 py-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100" title="Your virtual tabletop">
-                🎲 Tabletop ↗
+                className="rounded-md px-2 py-1 text-ink-300 hover:bg-ink-800 hover:text-ink-100" title="Your virtual tabletop" aria-label="Open your tabletop">
+                🎲<span className="hidden sm:inline"> Tabletop ↗</span>
               </a>
             )}
             <JobTray
@@ -161,7 +169,7 @@ export default function App() {
       {sharing && active && <ShareDialog campaign={active} me={me} onClose={() => { setSharing(false); refreshAll(); }} />}
       {dating && <CalendarDialog onClose={() => setDating(false)} />}
       {/* remount every view when the campaign changes so nothing shows the previous world */}
-      <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 py-4 sm:px-5 sm:py-6">
+      <main key={health?.campaign ?? "none"} className="mx-auto max-w-[1500px] px-3 pb-[calc(1rem+var(--tabbar))] pt-4 sm:px-5 sm:pt-6 md:pb-6">
         {route.page === "play" && (
           <Play branches={branches} health={health} forecast={route.forecast} onChanged={refresh} writable={canWrite} />
         )}
@@ -191,6 +199,20 @@ export default function App() {
         {route.page === "assistant" && active && <Assistant world={active.id} writable={canWrite} onChanged={refresh} />}
         {route.page === "new" && <NewWorld onSwitched={() => { refreshAll(); navigate({ page: "world" }); }} />}
       </main>
+      {/* Phones: the pages along the bottom, in reach of a thumb, above the home bar */}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-ink-700 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {NAV.map((n) => (
+          <button key={n.page} type="button" onClick={() => navigate(n.to)}
+            aria-current={route.page === n.page ? "page" : undefined}
+            className={cx("flex min-h-[3.75rem] flex-1 flex-col items-center justify-center gap-0.5 text-[11px]",
+              route.page === n.page ? "text-ember-300" : "text-ink-400")}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d={ICONS[n.page]} />
+            </svg>
+            {n.label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

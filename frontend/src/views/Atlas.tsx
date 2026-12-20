@@ -1187,6 +1187,15 @@ export default function Atlas({ branches, route, writable = true }: {
   const stateRef = useRef<AtlasState | null>(null);
   stateRef.current = state;
 
+  // Phones: the card is a sheet over the map's foot, half height until its handle is tapped; opening one brings the
+  // map into view above it.
+  const [sheetTall, setSheetTall] = useState(false);
+  const detailId = detail?.id;
+  useEffect(() => {
+    setSheetTall(false);
+    if (!detailId || !matchMedia("(max-width: 1279px)").matches) return;
+    mapEl.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [detailId]);
   const changed = useMemo(() => Object.values(state?.provinces ?? {}).filter((p) => p.changed), [state]);
   const recent = useMemo(
     () => [...(state?.events.features ?? [])]
@@ -1394,10 +1403,13 @@ export default function Atlas({ branches, route, writable = true }: {
             </div>
           )}
           {detail ? (
-            <div className="fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none">
-            <div className="sticky top-0 z-10 flex justify-center rounded-t-2xl bg-ink-900 pt-2 xl:hidden" aria-hidden>
-              <div className="h-1 w-10 rounded-full bg-ink-600" />
-            </div>
+            <div className={cx("fixed inset-x-0 bottom-[var(--tabbar)] z-30 overflow-y-auto overscroll-contain rounded-t-2xl bg-ink-900 shadow-2xl shadow-black/60 xl:static xl:bg-transparent xl:z-auto xl:max-h-none xl:overflow-visible xl:rounded-none xl:shadow-none",
+              sheetTall ? "max-h-[calc(100dvh-var(--tabbar)-env(safe-area-inset-top)-0.5rem)]" : "max-h-[45dvh]")}>
+            <button type="button" onClick={() => setSheetTall((t) => !t)}
+              aria-label={sheetTall ? "Show less of the card" : "Show more of the card"} aria-expanded={sheetTall}
+              className="sticky top-0 z-10 flex h-7 w-full items-center justify-center rounded-t-2xl bg-ink-900 xl:hidden">
+              <span className="h-1 w-10 rounded-full bg-ink-600" />
+            </button>
             <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<>
                 {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}

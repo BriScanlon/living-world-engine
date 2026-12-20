@@ -1,6 +1,6 @@
 // The codex: the world's people, factions, places and creatures/things as lists, without the map. Sort, filter, see
 // who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Day } from "../calendar";
 import { createPortal } from "react-dom";
 import { api, Branch, CodexKind, CodexRow, COMPANY_KINDS, NamedDoc, WROTE_EVENT } from "../api";
@@ -150,7 +150,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
             {t.label}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-2 pb-1.5">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2 pb-1.5">
           {branches.some((b) => b.is_forecast) && (
             <select aria-label="Canon or a forecast" className={cx(inputCls, "!w-auto py-1 text-xs")} value={branch} onChange={(e) => setBranch(e.target.value)}
               title="Canon, or a forecast's version of the world">
@@ -166,7 +166,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
       {dungeons && <WorldDungeons onClose={() => setDungeons(false)} onMade={load} />}
       <Card>
         <div className="flex flex-wrap items-center gap-2">
-          <input type="search" aria-label="Search names and columns" className={cx(inputCls, "!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
+          <input type="search" aria-label="Search names and columns" className={cx(inputCls, "w-full sm:!w-56")} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and columns…" />
           {FILTERS[tab].map((k) => (
             <select key={k} aria-label={`Filter by ${cols.find((c) => c.key === k)?.label || "kind"}`} className={cx(inputCls, "!w-auto")} value={filters[k] ?? ""}
               onChange={(e) => setFilters((f) => ({ ...f, [k]: e.target.value }))}>
@@ -186,7 +186,35 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
         {!rows && !err && <div className="mt-4 flex items-center gap-2 text-sm text-ink-400"><Spinner /> Reading the world…</div>}
         {rows && (
           <div className="scroll-thin mt-3 overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            {/* Phones: each row a small card (name, then its first columns), tapped to open */}
+            <ul className="divide-y divide-ink-800 md:hidden">
+              {shown.map((r) => {
+                const flag = needs(tab, r);
+                const facts = cols.slice(0, 4).map((c) => {
+                  const v = c.get(r);
+                  return v === null || v === undefined || v === "" ? null : { key: c.key, label: c.label, v: c.show ? c.show(r) : v };
+                }).filter(Boolean) as { key: string; label: string; v: ReactNode }[];
+                return (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => open(r.id)} className="tap block w-full py-2.5 text-left">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {tab === "factions" && <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: r.color ?? "#555" }} />}
+                        <span className="text-ember-300">{r.name}</span>
+                        {r.major && <Badge tone="slate">major</Badge>}
+                        {r.party && <Badge tone="ember">party</Badge>}
+                        {flag && <Badge tone="violet" title={flag}>{flag === "Nobody knows of them" ? "unknown" : "idle"}</Badge>}
+                      </span>
+                      {!!facts.length && (
+                        <span className="mt-0.5 block text-xs text-ink-400">
+                          {facts.map((f, i) => <span key={f.key}>{i ? " · " : ""}{f.label ? <>{f.label}: </> : null}<span className="text-ink-300">{f.v}</span></span>)}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <table className="hidden w-full min-w-[640px] text-sm md:table">
               <thead className="border-b border-ink-800">
                 <tr>
                   <th className={th} aria-sort={sort.key === "name" ? (sort.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => sortBy("name")}>Name{sort.key === "name" ? (sort.down ? " ▾" : " ▴") : ""}</button></th>

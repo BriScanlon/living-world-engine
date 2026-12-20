@@ -1,0 +1,15 @@
+{
+  "name": "Living World Engine",
+  "short_name": "Living World",
+  "description": "Your living world: forecasts, briefings and the atlas",
+  "start_url": "./#/play",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14161c",
+  "theme_color": "#14161c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
