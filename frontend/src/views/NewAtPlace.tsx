@@ -31,7 +31,7 @@ export function NewAtPlace({ kind, place, name: start, srd, branch, day, onBack,
   }, [person, branch, day]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
   const save = async () => {
-    if (!confirmWrite(`Adding ${v.name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${v.name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       const fields: Record<string, unknown> = { name: v.name.trim(), location: place.id };

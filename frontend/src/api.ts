@@ -406,6 +406,8 @@ export interface LinkedMap {
   vtt_map_id: string;
   from_day: number | null;
   thumb: string | null;
+  /** an AI model painted the picture (a generated painting or a battle map): shown with the AI badge */
+  painted?: boolean;
 }
 
 export type AtlasView = "dm" | "party";

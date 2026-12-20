@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, PlanPins, TownPlan, WizardVersion } from "../../api";
 import { confirmWrite } from "../cardParts";
+import { Modal } from "../../dialogs";
 import { Button, cx, inputCls, Spinner } from "../../ui";
+import { ExternalLink, Icon, LayoutGrid, MapPin, Pencil, Play } from "../../icons";
 
 /** A settlement's plan from Watabou's Medieval Fantasy City Generator (villages too, so their plans go on the globe
  * like a town's), linked the way Azgaar's map generator links it. Drawn on Watabou's site; nothing is stored. */
@@ -19,7 +21,7 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
   // Render it into the tabletop's library (Chromium on the VTT draws Watabou's page), link it to this place, and
   // with `push` put it on the table: polled like a painting.
   const save = async (push: boolean) => {
-    if (!confirmWrite("Saving the town plan")) return;
+    if (!(await confirmWrite("Saving the town plan"))) return;
     setBusy(true); setErr(null); setStatus("Asking the tabletop to draw it…");
     try {
       const { job } = await api.saveTownPlan(placeId, { branch, day, push });
@@ -47,7 +49,7 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
         {what}
         <a className="ml-auto normal-case tracking-normal text-ember-300 hover:underline" href={plan.link} target="_blank"
           rel="noreferrer" title={`Open ${name} full size on Watabou's ${plan.generator === "village" ? "Village" : "Medieval Fantasy City"} Generator`}>
-          Open full size ↗
+          Open full size <Icon of={ExternalLink} />
         </a>
       </div>
       {open ? (
@@ -56,7 +58,7 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
       ) : (
         <button type="button" onClick={() => setOpen(true)}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-ink-600 text-sm text-ink-300 hover:border-ember-500 hover:text-ember-300">
-          ▦ Show the {what.toLowerCase()} of {name}
+          <Icon of={LayoutGrid} /> Show the {what.toLowerCase()} of {name}
         </button>
       )}
       {plan.from_lore && Object.keys(plan.from_lore).length > 0 && (
@@ -69,7 +71,7 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Button variant="primary" disabled={busy} onClick={() => save(true)}
             title="Save this plan to your tabletop's library, link it to this place, and show it on the tabletop">
-            {busy ? <Spinner /> : "▶"} Show on the tabletop
+            {busy ? <Spinner /> : <Icon of={Play} />} Show on the tabletop
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => save(false)}
             title="Save it to your tabletop's library and link it to this place, without changing the table">
@@ -78,7 +80,7 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
           {plan.generator !== "custom" && (
             <Button variant="secondary" disabled={busy} onClick={() => setPinning(true)}
               title="Show where this place's districts, buildings and hideouts are on its saved plan">
-              📍 Pin places
+              <Icon of={MapPin} /> Pin places
             </Button>
           )}
         </div>
@@ -117,7 +119,7 @@ function OwnPlan({ placeId, name, branch, day, onSaved }: {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const draw = async (push: boolean) => {
-    if (!confirmWrite("Drawing the plan")) return;
+    if (!(await confirmWrite("Drawing the plan"))) return;
     setBusy(true); setErr(null); setStatus("Laying out the streets…");
     try {
       const { job } = await api.ownPlan(placeId, { branch, day, layout, push });
@@ -154,7 +156,7 @@ function OwnPlan({ placeId, name, branch, day, onSaved }: {
         </select>
         <Button variant="primary" disabled={busy} onClick={() => draw(false)}
           title="Draw it, save it to your tabletop's library as this town's plan, and lay it on the globe">
-          {busy ? <Spinner /> : "✎"} Draw
+          {busy ? <Spinner /> : <Icon of={Pencil} />} Draw
         </Button>
         <Button variant="secondary" disabled={busy} onClick={() => draw(true)} title="The same, and show it on the tabletop">
           Draw and show on the tabletop
@@ -218,8 +220,8 @@ function PlanPinEditor({ placeId, branch, day, onClose, onResave, onSaved }: {
     finally { setBusy(false); }
   };
   return (
-    <div className="fixed inset-0 z-50 flex flex-col gap-2 overflow-auto bg-ink-950/95 p-3" role="dialog"
-      aria-label={`Pin places on the plan of ${info?.name ?? "this town"}`}>
+    <Modal open onClose={onClose} label={`Pin places on the plan of ${info?.name ?? "this town"}`} className="h-[92dvh] max-w-none">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold text-ink-100">Pin places on the plan of {info?.name ?? "…"}</h2>
         <span className="text-xs text-ink-400">Pick a place, then click where it is on the plan.</span>
@@ -276,6 +278,7 @@ function PlanPinEditor({ placeId, branch, day, onClose, onResave, onSaved }: {
         </div>
       )}
     </div>
+    </Modal>
   );
 }
 
@@ -290,7 +293,7 @@ export function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const run = async (dry_run: boolean) => {
-    if (!dry_run && !confirmWrite("Replacing the wizard's version")) return;
+    if (!dry_run && !(await confirmWrite("Replacing the wizard's version"))) return;
     setBusy(true); setErr(null);
     try {
       const r = await api.replaceGenerated(placeId, { branch, day, dry_run });

@@ -159,6 +159,7 @@ def test_painted_map_links_from_its_day_once(world, vtt):
     assert again["linked"]["map"] == first["linked"]["map"]  # polling twice doesn't link twice
     assert [m["vtt_map_id"] for m in maps_for(world, place, day=21)] == ["map-b"]  # the old map still holds before
     assert [m["vtt_map_id"] for m in maps_for(world, place, day=22)] == ["map-burned"]
+    assert maps_for(world, place, day=22)[0]["painted"]  # the tabletop says a model made it: the card marks it AI
 
 
 def test_tokens_once_per_person_and_portraits_in_the_scene(world, vtt):

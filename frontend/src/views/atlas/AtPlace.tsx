@@ -3,6 +3,7 @@ import { api, CatalogueHit, NamedDoc } from "../../api";
 import { confirmWrite, Follow, useWritable } from "../cardParts";
 import { AT_NOUN, AtKind, NewAtPlace } from "../NewAtPlace";
 import { Badge, Button, cx, ErrorBox, inputCls, Spinner } from "../../ui";
+import { Icon, Plus } from "../../icons";
 
 export const DRAG_DOC = "application/x-lwe-doc";  // a person, creature or thing dragged from a card onto the map
 const CATALOGUE_KIND: Record<AtKind, "monster" | "item"> = { Character: "monster", Monster: "monster", Item: "item" };
@@ -22,7 +23,7 @@ export function AtPlace({ kind, title, place, rows, branch, day, go, onChanged }
         <div className="text-xs font-medium uppercase tracking-wide text-ink-400">{title}</div>
         {!open && writable && (
           <button type="button" className="rounded px-1.5 text-sm text-ember-300 hover:bg-ink-800"
-            title={`Put a ${AT_NOUN[kind]} in ${place.name}`} onClick={() => setOpen(true)}>＋ Add</button>
+            title={`Put a ${AT_NOUN[kind]} in ${place.name}`} onClick={() => setOpen(true)}><Icon of={Plus} /> Add</button>
         )}
       </div>
       {!!rows.length && (
@@ -69,7 +70,7 @@ function LinkOrCreate({ kind, place, here, branch, day, onClose, onDone }: {
   const needle = q.trim().toLowerCase();
   const found = (names ?? []).filter((n) => !here.has(n.id) && (!needle || n.name.toLowerCase().includes(needle))).slice(0, 8);
   const moveHere = async (n: NamedDoc) => {
-    if (!confirmWrite(`Moving ${n.name}`)) return;
+    if (!(await confirmWrite(`Moving ${n.name}`))) return;
     setBusy(true); setErr(null);
     try {
       await api.editDoc(n.id, { changes: { location: place.id }, branch, day });
@@ -104,7 +105,7 @@ function LinkOrCreate({ kind, place, here, branch, day, onClose, onDone }: {
           </button>
         ))}
         <button type="button" className={cx(row, "text-ember-300")} disabled={busy} onClick={() => setMaking({ srd: null })}>
-          ＋ {q.trim() ? `New ${AT_NOUN[kind]} “${q.trim()}”` : `A new ${AT_NOUN[kind]}`}
+          <Icon of={Plus} /> {q.trim() ? `New ${AT_NOUN[kind]} “${q.trim()}”` : `A new ${AT_NOUN[kind]}`}
         </button>
       </div>
       <ErrorBox error={err} />

@@ -189,7 +189,7 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   km off their town only so markers don't overlap: **travel treats places in one settlement as no journey**.
   `atlas.travel.coords()` resolves anything to a position (parent, location, headquarters, province, faction land).
 - **Maps.** A VTT battle map linked to a place is a bi-temporal `Map` doc (`vtt_map_id`, `metres_per_px`,
-  anchor lon/lat); a new link ends the previous one that day. AI maps are 140 ft = 28 five-foot squares across, so
+  anchor lon/lat; `source` = the tabletop asset's, `generated`/`battlemap` = `painted`: the card shows the AI badge); a new link ends the previous one that day. AI maps are 140 ft = 28 five-foot squares across, so
   footprints are ~43 m and only visible at globe zoom 11+ (raster layers `fp-<id>`).
 - **Long jobs and the job tray** (`jobs.py`): a route that starts a VTT painting, town plan, own plan, portraits or
   plan redraw calls `jobs.track(..., poll=...)` (`_track_vtt` in `routes.py`); the watcher thread polls until the job
@@ -197,8 +197,8 @@ docs/       azgaar-field-guide.md (how to make/export an Azgaar world), worldgen
   `collect` takes a lock per VTT job because the page and the watcher may both call it. `GET /api/jobs` adds the
   campaign's forecast runs (`simulation.runs`). `/api/jobs` is in `main.OWN_CHECKS` (allowed on read-only worlds).
   Frontend: `JobTray.tsx` (polls 3 s while running, else 30 s, and on `WROTE_EVENT`, which `req` fires after every
-  successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `confirmWrite` (module-level in
-  `Atlas.tsx`, set by the Atlas each render): it asks first when the day slider is before the branch's last day.
+  successful non-GET), `friendly()`/`ApiError` in `api.ts`. Atlas writes go through `await confirmWrite(what)` (async, in
+  `views/cardParts.tsx`, set by the Atlas each render): it `ask()`s first when the day slider is before today.
 - **Engine -> VTT is push-only.** The VTT never calls the engine. Scenes (`POST /api/scene`) and the session log
   are **DM-socket only**; hidden tokens never reach `role=table` sockets (per-role `tokens` message). Token pictures
   are looked up from the VTT asset library, never trusted from clients.
@@ -914,6 +914,8 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   or Unicode symbols as icons (arrows in running text are fine). Overlays use `src/dialogs.tsx`: `Dialog` (Radix: focus
   trap, Escape, one `z-50` layer), `await ask({title, body, yes, danger})` instead of `window.confirm`, `toast(text,
   {undo})` instead of `alert` (`<Toaster />` is in App). `AiBadge` (ui.tsx) marks what a model made.
+  `Modal` (centred, the caller's own header/footer: wizards) and `Sheet` (right edge: the edit form) share `Dialog`'s
+  focus trap; `useStay` keeps a lower dialog open under `ask()`/`askNewFaction`, which render in their own React roots.
 - **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).
