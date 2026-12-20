@@ -7,6 +7,7 @@
 //   #/play/<forecast>           that forecast's briefing (forecast = the branch name, URL-encoded)
 //   #/world/place/<id>?day=&forecast=&look=
 //   #/world?day=&forecast=&look=
+//   #/card/<id>?day=&forecast=&view=party   a thing's card on its own page, without the globe
 //   #/codex/<people|factions|places|things>   the world as lists
 //   #/library/ingest · #/library/homebrew
 //   #/history                   canon's history (undo)
@@ -18,10 +19,13 @@ export type LibraryTab = "ingest" | "homebrew";
 export type CodexTab = "people" | "factions" | "places" | "things" | "companies";
 const CODEX_TABS: CodexTab[] = ["people", "factions", "places", "things", "companies"];
 export type WorldRoute = { page: "world"; place?: string; day?: number; forecast?: string; look?: string };
+/** A card on its own page (no globe): ``view`` "party" shows it as the players know it. */
+export type CardRoute = { page: "card"; id: string; day?: number; forecast?: string; view?: "dm" | "party" };
 export type Route =
   | { page: "session" }
   | { page: "play"; forecast?: string }
   | WorldRoute
+  | CardRoute
   | { page: "library"; tab: LibraryTab }
   | { page: "codex"; tab: CodexTab }
   | { page: "history" }
@@ -47,6 +51,12 @@ export function parse(hash: string): Route {
       return { page: "session" };
     case "play":
       return { page: "play", forecast: parts[1] };
+    case "card": {
+      const id = parts.slice(1).join("/");
+      if (!id) return { page: "codex", tab: "people" };
+      return { page: "card", id, day: dayOf(q.get("day")), forecast: q.get("forecast") ?? undefined,
+               view: q.get("view") === "party" ? "party" : undefined };
+    }
     case "world": {
       const day = q.get("day");
       return {
@@ -72,8 +82,19 @@ export function parse(hash: string): Route {
   }
 }
 
+const dayOf = (day: string | null) => (day !== null && day !== "" && !Number.isNaN(+day) ? +day : undefined);
+const idPath = (id: string) => id.split("/").map(encodeURIComponent).join("/");
+
 export function format(r: Route): string {
   switch (r.page) {
+    case "card": {
+      const q = new URLSearchParams();
+      if (r.day !== undefined) q.set("day", String(r.day));
+      if (r.forecast) q.set("forecast", r.forecast);
+      if (r.view === "party") q.set("view", "party");
+      const qs = q.toString();
+      return `#/card/${idPath(r.id)}${qs ? `?${qs}` : ""}`;
+    }
     case "play":
       return r.forecast ? `#/play/${encodeURIComponent(r.forecast)}` : "#/play";
     case "world": {

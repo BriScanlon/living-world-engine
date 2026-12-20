@@ -477,9 +477,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
   switch world, New world, Make my own copy, Share, the calendar and **Canon history and undo**; **Machines** is in
   the status menu (admins). Every screen and every opened card has its own link (`frontend/src/route.ts`:
-  `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/codex/<tab>`, `#/library/…`, `#/history`,
+  `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/card/<id>?day=&forecast=&view=party` (a card on
+  its own page, without the globe: quick on a phone, with **Show on the map**), `#/codex/<tab>`, `#/library/…`, `#/history`,
   `#/assistant`, `#/machines`; the old one-word hashes still work), and every name in the Briefing, Coming up, the
-  Assistant's proposals and the undo preview opens its card, so a place can be bookmarked or shared and the browser's Back
+  Assistant's proposals, the Session screen and the undo preview opens its card (on the card's own page), so a place can be bookmarked or shared and the browser's Back
   steps back through opened cards. Today isn't written into a link, so a bookmark follows the world as it moves on.
   Labels say **canon** (main) and **forecast** (a forecast branch). Words used everywhere: **tabletop** (the VTT
   app), **the table** (the players' screen), **canon**, **forecast**, **rumours**, **factions**; no database or
@@ -697,7 +698,8 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   them, goals, how many know of them), **Factions** (seat, members, holdings), **Places** (kind, inside, held by,
   population) and **Creatures & things**. Search, filter (faction, where, kind), sort by any column, tick *Needs
   attention* for people and factions nobody knows of (forecasts can't use them) or that nothing drives; click a row to
-  open it on the map. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
+  open its card in a side panel (wide screens; *Open on its own page* there) or on its own page (phones), and
+  **Show on the map** from the card. **＋ New** makes a person, creature or thing at a place, a place inside another, or a faction
   (`GET /api/world/codex?kind=people|factions|places|things&branch=&day=`).
 * **Calendar** — the world menu's **📅 Calendar…** names the engine's days. Start from a year of 365 days (twelve
   months of 30 and five festival days: the Midwinter Solstice opens the year, then the equinoxes, Midsummer and Harvest

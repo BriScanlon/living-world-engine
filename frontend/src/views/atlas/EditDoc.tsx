@@ -5,7 +5,7 @@ import { confirmWrite, RefPicker } from "../cardParts";
 import { Sheet } from "../../dialogs";
 import { newFaction } from "../NewFaction";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../../ui";
-import { PLACE_ICONS, KIND_CHIPS } from "./mapLayers";
+import { PLACE_ICONS, KIND_CHIPS } from "./kinds";
 import { CataloguePicker } from "./AtPlace";
 import { Icon, Plus, X } from "../../icons";
 
