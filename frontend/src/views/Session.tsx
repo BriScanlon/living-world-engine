@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, Health, NamedDoc, Tonight, WROTE_EVENT } from "../api";
 import { Day } from "../calendar";
 import { Badge, Button, Card, cx, ErrorBox } from "../ui";
@@ -27,13 +27,17 @@ export default function Session({ health, writable, onChanged }: { health: Healt
   if (!data) return error ? <ErrorBox error={error} /> : <div className="text-sm text-ink-400">Opening tonight's session…</div>;
   const tabletop = health?.vtt_public_url ? `${health.vtt_public_url.replace(/\/$/, "")}/dm` : null;
 
+  const table = tabletop && data.table.configured ? <TableView base={health!.vtt_public_url!} /> : null;
   if (!data.place) {
     return (
-      <Card title="Where is the party?">
-        <p className="text-sm text-ink-300">The world doesn't say where the party is today. Pick the place to play in
-          (putting a place on the table marks the party there, too).</p>
-        <div className="mt-3 max-w-sm"><PlacePicker value={place} onChange={choose} /></div>
-      </Card>
+      <div className="space-y-4">
+        <Card title="Where is the party?">
+          <p className="text-sm text-ink-300">The world doesn't say where the party is today. Pick the place to play in
+            (putting a place on the table marks the party there, too).</p>
+          <div className="mt-3 max-w-sm"><PlacePicker value={place} onChange={choose} /></div>
+        </Card>
+        {table}
+      </div>
     );
   }
   const p = data.place;
@@ -57,8 +61,9 @@ export default function Session({ health, writable, onChanged }: { health: Healt
         <div className="space-y-4 lg:order-none">
           <Here data={data} />
         </div>
-        <div className="min-w-0 space-y-4">
-          <TableMaps data={data} tabletop={tabletop} onShown={load} />
+        <div className="min-w-0 space-y-4 lg:order-none order-first">
+          {table}
+          <TableMaps data={data} onShown={load} />
         </div>
         <div className="space-y-4">
           <WhatHappened table={data.table} writable={writable} onChanged={onChanged} />
@@ -134,7 +139,7 @@ function Here({ data }: { data: Tonight }) {
 }
 
 /** The maps made of this place (and of the places holding it): one press puts one on the table. */
-function TableMaps({ data, tabletop, onShown }: { data: Tonight; tabletop: string | null; onShown: () => void }) {
+function TableMaps({ data, onShown }: { data: Tonight; onShown: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const show = async (m: Tonight["maps"][number]) => {
@@ -150,7 +155,7 @@ function TableMaps({ data, tabletop, onShown }: { data: Tonight; tabletop: strin
   };
   const ready = data.table.configured && data.table.reachable;
   return (
-    <Card title="On the table" subtitle={tabletop ? "Paint fog and move tokens on the tabletop." : undefined}>
+    <Card title="Maps of here">
       <ErrorBox error={error} />
       {!data.maps.length && (
         <p className="text-sm text-ink-400">No maps are made of {data.place?.name} yet. Open it on the map to make one.</p>
@@ -249,4 +254,27 @@ function PlacePicker({ value, onChange, placeholder = "Choose a place…" }: { v
 function quoted(t: string) {
   const s = t.trim();
   return /^["“'‘]/.test(s) ? s : `“${s}”`;
+}
+
+/** The table itself, from the tabletop (its /dm/embed page): what the players see, with fog to paint, tokens to move
+ * and Blackout. The tabletop talks to its own server; the engine still only pushes to it. */
+function TableView({ base }: { base: string }) {
+  const src = `${base.replace(/\/$/, "")}/dm/embed`;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => { // the tabletop says how tall its page is
+    const on = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      const h = (e.data as { lweTableHeight?: unknown })?.lweTableHeight;
+      if (typeof h === "number" && Number.isFinite(h)) setHeight(Math.min(3000, Math.max(160, h)));
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, []);
+  return (
+    <section aria-label="The table" className="overflow-hidden rounded-xl border border-ink-700/70 bg-ink-950">
+      <iframe ref={frame} src={src} title="The table: fog, tokens and blackout" className="block w-full border-0"
+        style={{ height: height ?? "min(72vh, 52rem)" }} allow="fullscreen" />
+    </section>
+  );
 }

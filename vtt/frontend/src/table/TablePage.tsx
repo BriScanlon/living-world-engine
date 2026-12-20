@@ -112,6 +112,8 @@ export function TablePage() {
         opacity={1}
       />
 
+      {state?.display.blackout && <div className="layer bg-black" aria-hidden />}
+
       {state?.calibration.active && (
         <CalibrationOverlay type={state.grid.type} hexPx={hexPx} width={size.w} height={size.h} dpr={dpr} />
       )}

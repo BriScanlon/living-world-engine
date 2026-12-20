@@ -88,7 +88,8 @@ backend/
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)
   tests/    pytest; integration tests need a reachable TerminusDB (skip otherwise)
 frontend/src/ App.tsx (header, world menu, Play/World/Codex/Library, ＋ New quick capture), route.ts (hash routes), api.ts (all types + calls),
-            ui.tsx, JobTray.tsx, views/{Session (#245: graph/tonight.py), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
+            ui.tsx, JobTray.tsx, views/{Session (#245: graph/tonight.py; the table in its middle is an iframe of the VTT's `/dm/embed` =
+            `dm/EmbedPage.tsx`, which posts its height to the parent; `display.blackout` blacks out the table), Play (Forecaster + Briefing), Atlas, History (canon undo), Ingest, Homebrew,
             NewWorld}.tsx, MapKey.tsx (the atlas key: colours copied from Atlas.tsx's layers, change them together)  (Atlas.tsx is the big one: globe, layers, place panel, party view, paint flows)
 vtt/        backend/app/{main.py (routes + /ws), state.py (TableService: table state, fog, view, tokens, scene,
             session log), tokens.py, db.py (SQLite), hub.py (WS fan-out by role), pipeline/ (jobs, flows, comfy, llm)}
