@@ -906,6 +906,11 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).
 
+- **Phones** (#261): below `md` the header is one row and `App.tsx` draws a fixed bottom tab bar (`ICONS`); `--tabbar`
+  (index.css: its height + `safe-area-inset-bottom`, 0 from `md`) is what fixed sheets sit above (`bottom-[var(--tabbar)]`)
+  and `main` pads by. `.tap` (on `Button`), `[role=tab]` and selects are >= 40px on `pointer: coarse`; fields are 16px
+  below `md` (iOS zooms otherwise). `viewport-fit=cover` + `env(safe-area-inset-*)`. Check a page at 390 px wide for
+  sideways scroll (nothing wider than the screen outside an `overflow-x-auto` box).
 - Python 3.11, type hints, Pydantic for every LLM I/O and API body; routes stay in `api/routes.py` with lazy
   imports of heavier modules. Frontend: React + TypeScript + Tailwind, all API types and calls in `api.ts`.
 - Each feature: tests, README section (+ API table row + layout line), a feature branch, one PR into `main` on

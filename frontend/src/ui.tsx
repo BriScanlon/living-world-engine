@@ -84,7 +84,7 @@ export function Button({ children, onClick, variant = "secondary", disabled, cla
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
-      className={cx("inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition disabled:cursor-not-allowed disabled:opacity-40", v, className)}
+      className={cx("tap inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition disabled:cursor-not-allowed disabled:opacity-40", v, className)}
     >
       {children}
     </button>

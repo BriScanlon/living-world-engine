@@ -475,6 +475,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   it was after that save with ONE new commit (`GraphStore.restore`: TerminusDB's patch from the head to that commit,
   applied on top; `POST /api/canon/undo`). Nothing is rewound: the later saves stay in the history, so an undo is
   undone the same way. Refused while a forecast is running.
+* **On a phone** — the pages sit in a tab bar along the bottom, and the header is one row. A card on the map opens as a
+  sheet over the map's foot: tap its handle to fill the screen. The Codex shows cards in place of the table. Fields don't
+  zoom, and the notch and home bar are kept clear. Safari's *Share → Add to Home Screen* adds it as a full-screen app
+  (`public/manifest.webmanifest`, `apple-touch-icon.png`).
 * **Drafts** — notes ingested into a draft of their own (Library → Ingest → *a new draft to review first*) are listed
   under the form with **Show on the map**, **Merge into canon** and **Discard**.
 * **Detail cards and edits** (atlas side panel) — every name in a card opens its own card (the realm holding a
