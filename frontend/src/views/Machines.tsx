@@ -88,7 +88,7 @@ function OllamaLine({ o, wanted, mock, off }: { o: NonNullable<Machine["capabili
 
 function ComfyLine({ c, off }: { c: NonNullable<Machine["capabilities"]["comfyui"]>; off: boolean }) {
   const why = off ? "switched off for this machine" : !c.reachable ? "the server can't reach it: start ComfyUI with --listen on that machine"
-    : !c.shared ? "not sent to the table (no VTT linked, or COMFY_POOL=false)"
+    : !c.shared ? "not sent to the table (no tabletop linked, or COMFY_POOL=false)"
     : "paints maps, portraits and studio packs when it's the least busy with the models a job needs";
   const ckpts = c.models?.checkpoints;
   return (
@@ -136,7 +136,7 @@ function BattlemapLine({ b, off }: { b: NonNullable<Machine["capabilities"]["bat
     : !b.ok ? `it can't render yet: ${!b.blender ? "no Blender" : !b.assets ? "no textures and models" : "see its log"}`
     : b.gpu === null ? "checking which graphics card Blender can use…"
     : b.farm === false ? "no graphics card Blender can use, so a map would take most of an hour: kept out (set \"battlemap_cpu\": true in its helper.json to use it anyway)"
-    : !b.shared ? "not sent to the table (no VTT linked, or BATTLEMAP_FARM=false)"
+    : !b.shared ? "not sent to the table (no tabletop linked, or BATTLEMAP_FARM=false)"
     : "renders battle maps when it's the least busy worker";
   return (
     <div className="text-xs text-ink-400">

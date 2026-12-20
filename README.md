@@ -453,13 +453,19 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   as *running elsewhere* with **Watch** instead: each run has an owner and a heartbeat, and only a run whose process
   has gone quiet (no heartbeat for 90 s) can be resumed. Merge, cherry-pick, discard and re-run refuse a branch whose
   forecast is still running.
-* **Navigation** — three screens, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at the top),
-  **World** (the atlas) and **Library** (Ingest, Homebrew), and a world menu in the header (switch world, New world,
-  Make my own copy, Share, **Canon history and undo**). Every screen and every opened card has its own link
-  (`frontend/src/route.ts`: `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/library/…`,
-  `#/history`; the old one-word hashes still work), so a place can be bookmarked or shared and the browser's Back
+* **Navigation** — five pages in the header: **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
+  the top), **World** (the atlas), **Codex** (the world as lists), **Library** (Ingest, Homebrew) and **Assistant**;
+  **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
+  switch world, New world, Make my own copy, Share, the calendar and **Canon history and undo**; **Machines** is in
+  the status menu (admins). Every screen and every opened card has its own link (`frontend/src/route.ts`:
+  `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/codex/<tab>`, `#/library/…`, `#/history`,
+  `#/assistant`, `#/machines`; the old one-word hashes still work), and every name in the Briefing, Coming up, the
+  Assistant's proposals and the undo preview opens its card, so a place can be bookmarked or shared and the browser's Back
   steps back through opened cards. Today isn't written into a link, so a bookmark follows the world as it moves on.
-  Labels say **canon** (main) and **forecast** (a forecast branch).
+  Labels say **canon** (main) and **forecast** (a forecast branch). Words used everywhere: **tabletop** (the VTT
+  app), **the table** (the players' screen), **canon**, **forecast**, **rumours**, **factions**; no database or
+  agent-model terms on DM screens (the Briefing's tabs: *What the party caused*, *Off-screen*, *What changed*,
+  *Rumours and hooks*, *Why they did it*, *Technical diff*).
 * **Canon history and undo** — every save to canon, newest first (the engine's own schema saves hidden unless asked
   for). **Undo to here…** first lists what would change back and which saves it takes back, then puts canon back as
   it was after that save with ONE new commit (`GraphStore.restore`: TerminusDB's patch from the head to that commit,

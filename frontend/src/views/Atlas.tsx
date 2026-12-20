@@ -1939,7 +1939,7 @@ function ReplaceWizardVersion({ placeId, name, branch, day, onDone }: {
             left here? They stay in history; your party, your own additions and past events are kept.</p>
           <ul className="space-y-0.5">
             {group("Places", found.places)}{group("People", found.people)}{group("Factions", found.factions)}
-            {group("Goals", found.goals)}{group("Rumors", found.rumors)}
+            {group("Goals", found.goals)}{group("Rumours", found.rumors)}
           </ul>
           <label className="block pt-1">
             <span className="text-ink-300">Type <b>{name}</b> to confirm:</span>
@@ -2309,7 +2309,7 @@ function SpotMenu({ at, onAdd, onLocalMap, onDungeon, onClose }: {
         style={{ left: `min(${at.x}px, calc(100% - 12.5rem))`, top: `min(${at.y}px, calc(100% - 12rem))` }}>
         <button role="menuitem" className={item} onClick={onAdd}>＋ Add a place here</button>
         <button role="menuitem" className={item} onClick={onDungeon}
-          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for the VTT">⛏ Dungeon here…</button>
+          title="A lair, warren, crypt, hideout... planned level by level, stocked for the party, drawn for your tabletop">⛏ Dungeon here…</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(true)}
           title="Built from the town's plan, or from the atlas out in the country, then painted (a few minutes)">⚔️ Battle map here</button>
         <button role="menuitem" className={item} onClick={() => onLocalMap(false)}
@@ -3430,7 +3430,7 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
             </div>
             <Button variant="primary" disabled={!!busy} onClick={() => run("show", async () => {
               const r = await api.toTable(detail.id, { branch, day, map_doc_id: m.id });
-              return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}).`;
+              return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}).`;
             })}>{busy === "show" ? <Spinner /> : "▶"} Show</Button>
             <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => confirmWrite("Unlinking the map") && run("unlink", async () => {
               await api.unlinkMap(m.id, branch, day); onChanged(); return "Unlinked.";
@@ -3441,8 +3441,8 @@ function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDetail; br
       {!maps.length && (
         <Button className="mt-1" disabled={!!busy} onClick={() => run("scene", async () => {
           const r = await api.toTable(detail.id, { branch, day });
-          return `Scene sent to the tabletop's DM screen (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumor")}). Link a map to show it to the players too.`;
-        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to the DM screen</Button>
+          return `Scene sent to your tabletop (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}). Link a map to show it to the players too.`;
+        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to your tabletop</Button>
       )}
       <div className="mt-2 flex gap-1.5">
         <select className={cx(inputCls, "py-1 text-xs")} value={pick}

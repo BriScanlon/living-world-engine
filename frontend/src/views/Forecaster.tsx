@@ -4,13 +4,13 @@ import { api, friendly, Health, ProgressEvent, RunSummary } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, modelsText, Spinner } from "../ui";
 
 const STEPS = [
-  { id: "fork_canon", label: "Fork canon", desc: "Branch main → forecast/*" },
-  { id: "apply_session_delta", label: "Apply session", desc: "Party actions → events, trust, knowledge" },
-  { id: "select_active_agents", label: "Activation radius", desc: "2-hop neighbours + ticking goal clocks", loop: true },
-  { id: "run_agent_turns", label: "Agent turns (BDI)", desc: "Each agent reasons over only what it KNOWS", loop: true },
-  { id: "world_arbiter", label: "World arbiter", desc: "Resolve clashes → WorldEvents + shifts", loop: true },
-  { id: "propagate_rumors", label: "Rumors", desc: "Public / leaked events → tavern talk", loop: true },
-  { id: "finalize", label: "Finalize", desc: "Write forecast report" },
+  { id: "fork_canon", label: "Copy canon", desc: "A private copy of the world to try the days out on" },
+  { id: "apply_session_delta", label: "What the party did", desc: "The session's events, and who saw them" },
+  { id: "select_active_agents", label: "Who stirs", desc: "Those near what changed, and those with plans under way", loop: true },
+  { id: "run_agent_turns", label: "Their choices", desc: "Each decides what to do, from only what they know", loop: true },
+  { id: "world_arbiter", label: "What happens", desc: "Clashing plans settled into events", loop: true },
+  { id: "propagate_rumors", label: "Rumours", desc: "Word of it spreads town to town", loop: true },
+  { id: "finalize", label: "The briefing", desc: "Written up for you to read" },
 ];
 
 export default function Forecaster({ health, onOpenBriefing, onChanged }: {
@@ -203,12 +203,12 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
               </label>
               <button
                 className="text-xs text-ember-300 hover:text-ember-400"
-                title="Pull the VTT's session log (DM notes and places visited) into this summary"
+                title="Pull your tabletop's session log (DM notes and places visited) into this summary"
                 onClick={async () => {
                   setError(null);
                   try {
                     const log = await api.tableLog();
-                    if (!log.summary) { setError("The VTT's session log is empty."); return; }
+                    if (!log.summary) { setError("Your tabletop's session log is empty."); return; }
                     setSummary((s) => (s.trim() ? `${s.trim()}\n\n${log.summary}` : log.summary));
                     if (log.start_day !== null) setStartDay(log.start_day);
                     if (log.end_day !== null) setEndDay(Math.max(log.end_day, log.start_day ?? log.end_day));
