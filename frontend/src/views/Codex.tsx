@@ -2,7 +2,6 @@
 // who needs attention (nobody knows of them, nothing drives them), open one on the map, or make a new one.
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Day } from "../calendar";
-import { createPortal } from "react-dom";
 import { api, Branch, CodexKind, CodexRow, COMPANY_KINDS, NamedDoc, WROTE_EVENT } from "../api";
 import { CodexTab, navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
@@ -10,6 +9,8 @@ import { confirmWrite, RefPicker, setConfirmWrite } from "./cardParts";
 import { AtKind, NewAtPlace } from "./NewAtPlace";
 import { askNewFaction } from "./NewFaction";
 import { WorldDungeons } from "./WorldDungeons";
+import { Dialog } from "../dialogs";
+import { ChevronDown, ChevronUp, GameIcon, Icon, Plus } from "../icons";
 
 const TABS: { tab: CodexTab; label: string }[] = [
   { tab: "people", label: "People" }, { tab: "factions", label: "Factions" },
@@ -158,9 +159,9 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
             </select>
           )}
           {tab === "places" && branch === "main" && (
-            <Button className="py-1" onClick={() => setDungeons(true)} title="Tombs, ruins, lairs and more across the world, each suited to its land">⛏ Dungeons across the world…</Button>
+            <Button className="py-1" onClick={() => setDungeons(true)} title="Tombs, ruins, lairs and more across the world, each suited to its land"><GameIcon name="mining" /> Dungeons across the world…</Button>
           )}
-          <Button variant="primary" className="py-1" onClick={make}>＋ New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : tab === "companies" ? "company" : "creature or thing"}</Button>
+          <Button variant="primary" className="py-1" onClick={make}><Icon of={Plus} /> New {tab === "people" ? "person" : tab === "factions" ? "faction" : tab === "places" ? "place" : tab === "companies" ? "company" : "creature or thing"}</Button>
         </div>
       </nav>
       {dungeons && <WorldDungeons onClose={() => setDungeons(false)} onMade={load} />}
@@ -220,7 +221,7 @@ export default function Codex({ tab, branches }: { tab: CodexTab; branches: Bran
                   <th className={th} aria-sort={sort.key === "name" ? (sort.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => sortBy("name")}>Name{sort.key === "name" ? (sort.down ? " ▾" : " ▴") : ""}</button></th>
                   {cols.map((c) => (
                     <th key={c.key} className={cx(th, c.num && "text-right")} aria-sort={sort.key === c.key ? (sort.down ? "descending" : "ascending") : undefined}>
-                      <button type="button" onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.down ? " ▾" : " ▴") : ""}</button>
+                      <button type="button" onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? <Icon of={sort.down ? ChevronDown : ChevronUp} className="ml-0.5" /> : null}</button>
                     </th>
                   ))}
                 </tr>
@@ -265,19 +266,10 @@ function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: strin
   const [at, setAt] = useState("");
   const [kind, setKind] = useState<AtKind>(tab === "things" ? "Monster" : "Character");
   useEffect(() => { api.names(["Location"], branch, null).then(setPlaces).catch(() => undefined); }, [branch]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const place = places.find((p) => p.id === at);
-  return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={onClose}>
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 p-4 shadow-2xl"
-        onMouseDown={(e) => e.stopPropagation()} role="dialog">
-        <h2 className="mb-2 font-display text-lg text-ink-100">
-          {tab === "people" ? "A new person" : tab === "places" ? "A new place" : tab === "companies" ? "A new company" : "A new creature or thing"}
-        </h2>
+  return (
+    <Dialog open onClose={onClose}
+      title={tab === "people" ? "A new person" : tab === "places" ? "A new place" : tab === "companies" ? "A new company" : "A new creature or thing"}>
         {tab === "things" && (
           <div className="mb-2 inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700">
             {(["Monster", "Item"] as const).map((k) => (
@@ -299,9 +291,7 @@ function MakeAt({ tab, branch, onClose, onDone }: { tab: CodexTab; branch: strin
         )}
         {place && tab === "places" && <NewInside parent={place} branch={branch} onDone={onDone} onCancel={onClose} />}
         {!place && <div className="mt-3"><Button variant="ghost" onClick={onClose}>Cancel</Button></div>}
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 

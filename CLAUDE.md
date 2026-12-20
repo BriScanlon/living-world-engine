@@ -906,6 +906,12 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   the ink scale (950 = page ... 100 = text; light looks run it the other way), ember, fonts, and in light looks the
   status colours (emerald/rose/amber/sky/violet -300 are dark there). So draw with `ink-*`/`ember-*`/those shades, never
   raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits).
+- **Icons and dialogs** (#238, #244): icons are `src/icons.tsx`: `<Icon of={Plus} />` (Lucide, for actions) and
+  `<GameIcon name="castle" />` (game-icons.net, CC BY 3.0, for world things; only the names in
+  `frontend/scripts/build_game_icons.mjs` ship, in the generated `src/gameIcons.ts`: add one there and rerun it). No emoji
+  or Unicode symbols as icons (arrows in running text are fine). Overlays use `src/dialogs.tsx`: `Dialog` (Radix: focus
+  trap, Escape, one `z-50` layer), `await ask({title, body, yes, danger})` instead of `window.confirm`, `toast(text,
+  {undo})` instead of `alert` (`<Toaster />` is in App). `AiBadge` (ui.tsx) marks what a model made.
 - **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).

@@ -5,6 +5,7 @@ import { Badge, Button, Card, cx, Spinner } from "../ui";
 import Briefing from "./Briefing";
 import ComingUp from "./ComingUp";
 import Forecaster from "./Forecaster";
+import { Icon, MapIcon, Plus } from "../icons";
 
 /** The session loop on one screen: your forecasts, then Forecast → Briefing → Merge for the one open. */
 export default function Play({ branches, health, forecast, onChanged, writable = false }: {
@@ -53,7 +54,7 @@ export default function Play({ branches, health, forecast, onChanged, writable =
               </li>
             ))}
           </ol>
-          {!making && <Button variant="primary" onClick={() => go("new")}>＋ New forecast</Button>}
+          {!making && <Button variant="primary" onClick={() => go("new")}><Icon of={Plus} /> New forecast</Button>}
         </div>
         {forecasts.length > 0 && (
           <div className="mt-4">
@@ -92,8 +93,8 @@ export default function Play({ branches, health, forecast, onChanged, writable =
           <h2 className="mt-1 font-serif text-xl text-ink-100">{finished.label}</h2>
           <p className="mt-2 text-sm text-ink-300">{finished.text}</p>
           <div className="mt-4 flex gap-2">
-            <Button variant="primary" onClick={() => go("new")}>＋ Forecast the next session</Button>
-            <Button onClick={() => navigate({ page: "world" })}>🗺 See it on the map</Button>
+            <Button variant="primary" onClick={() => go("new")}><Icon of={Plus} /> Forecast the next session</Button>
+            <Button onClick={() => navigate({ page: "world" })}><Icon of={MapIcon} /> See it on the map</Button>
           </div>
         </Card>
       ) : making ? (

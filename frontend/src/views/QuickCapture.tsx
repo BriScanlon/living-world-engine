@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { api, IngestJob } from "../api";
 import { navigate } from "../route";
 import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
 import { Review } from "./Ingest";
+import { Dialog } from "../dialogs";
 
 /** Jot something down from anywhere (＋ New, or Ctrl/⌘+K): a sentence or two is read like a note, and what it would
  * add is shown as the ingest review's checklist to correct before saving to canon. Nothing is written until Save. */
@@ -17,11 +17,6 @@ export function QuickCapture({ onClose, onChanged, initial = "", isSession = fal
   const [saved, setSaved] = useState<{ written: number } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
   useEffect(() => { // follow the preview until it's read
     if (!job || job.status === "complete" || job.status === "failed") return;
     const t = setTimeout(() => api.job(job.id).then(setJob).catch((e) => setErr((e as Error).message)), 500);
@@ -35,14 +30,10 @@ export function QuickCapture({ onClose, onChanged, initial = "", isSession = fal
   };
   const reading = !!job && job.status !== "complete" && job.status !== "failed";
   const rows = job?.results.flatMap((r) => r.preview ?? []) ?? [];
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-3 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Quick note" className="w-full max-w-2xl space-y-3 rounded-xl border border-ink-700 bg-ink-950 p-4 shadow-2xl">
-        <div className="flex items-center gap-2">
-          <h2 className="font-display text-lg text-ink-100">Jot it down</h2>
-          <span className="text-xs text-ink-500">Ctrl+K</span>
-          <button type="button" className="ml-auto text-ink-400 hover:text-ink-100" onClick={onClose} aria-label="Close">✕</button>
-        </div>
+  return (
+    <Dialog open onClose={onClose} top className="max-w-2xl"
+      title={<>Jot it down <span className="ml-1 font-sans text-xs text-ink-500">Ctrl+K</span></>}>
+      <div className="space-y-3">
         <textarea ref={box} rows={3} className={cx(inputCls, "font-sans")} value={text}
           placeholder="Who or what, in a sentence or two: “Mother Hesk runs a soup kitchen on the Greywater docks and owes the Ashen Guild money.”"
           onChange={(e) => { setText(e.target.value); setJob(null); }}
@@ -70,7 +61,6 @@ export function QuickCapture({ onClose, onChanged, initial = "", isSession = fal
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

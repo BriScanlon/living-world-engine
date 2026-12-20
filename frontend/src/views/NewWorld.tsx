@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, WizardAnswers, WizardField, WizardJob, WizardSpec } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { Check, GameIcon, Icon, Sparkles } from "../icons";
 
 const STEP_GUIDE_ORDER = ["world", "continents", "kingdoms", "local", "history"];
 
@@ -138,7 +139,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
               key={stepId}
               title={<><span className="mr-2 text-ember-300">{i + 1}.</span>{step.title}</>}
               subtitle={`Guidebook: ${step.guide}`}
-              actions={<Button variant="ghost" onClick={() => rollStep(stepId)} title="Roll random choices for this step">🎲 Surprise me</Button>}
+              actions={<Button variant="ghost" onClick={() => rollStep(stepId)} title="Roll random choices for this step"><GameIcon name="rolling-dices" /> Surprise me</Button>}
             >
               <div className="grid gap-3 md:grid-cols-3">
                 {step.fields.map((f) => {
@@ -167,7 +168,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
                           />
                         )}
                         {(f.roll || f.type === "number" || f.type === "select") && (
-                          <button className="rounded-md px-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100" title="Roll" onClick={() => rollField(stepId, f)}>🎲</button>
+                          <button className="rounded-md px-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100" title="Roll" onClick={() => rollField(stepId, f)}><GameIcon name="rolling-dices" /></button>
                         )}
                       </div>
                     </Field>
@@ -220,7 +221,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
           </dl>
           <div className="mt-4">
             <Button variant="primary" className="w-full" onClick={build} disabled={!!building || (answers.world.source === "azgaar" && !answers.world.upload_id)}>
-              {building ? <Spinner className="border-t-ink-950" /> : "✦"} Build this world
+              {building ? <Spinner className="border-t-ink-950" /> : <Icon of={Sparkles} />} Build this world
             </Button>
           </div>
           <div className="mt-2"><ErrorBox error={error} /></div>
@@ -241,7 +242,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
                   <li key={s} className="flex gap-2">
                     <span className={cx("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ring-1",
                       done ? "bg-emerald-500/20 text-emerald-300 ring-emerald-500/50" : started ? "animate-pulse bg-ember-500/20 text-ember-300 ring-ember-400" : "bg-ink-800 text-ink-400 ring-ink-600")}>
-                      {done ? "✓" : i + 1}
+                      {done ? <Icon of={Check} label="Done" /> : i + 1}
                     </span>
                     <span className={done ? "text-ink-200" : "text-ink-400"}>{done ? done.message : started ? started.message + "…" : spec.steps[s]?.title ?? "Descriptions"}</span>
                   </li>

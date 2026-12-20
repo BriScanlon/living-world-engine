@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, HomebrewEntry, HomebrewKind, HomebrewState } from "../api";
 import { Badge, Button, Card, cx, Empty, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { ask } from "../dialogs";
+import { Icon, X } from "../icons";
 
 const KIND_LABEL: Record<HomebrewKind, string> = { monster: "Creatures", species: "Peoples", item: "Treasures" };
 const ONE: Record<HomebrewKind, string> = { monster: "creature", species: "people", item: "treasure" };
@@ -125,7 +127,7 @@ export default function Homebrew() {
 
       <Card title={draft ? (editingUid ? `Edit ${draft.name || ONE[draft.kind]}` : `New ${ONE[draft.kind]}`) : "Editor"}
         subtitle={draft ? (draft.derived_from ? `Started from ${draft.derived_from} (keeps its CC-BY attribution)` : "Your own content") : undefined}
-        actions={draft && <Button variant="ghost" aria-label="Close" onClick={() => setDraft(null)}>✕</Button>}>
+        actions={draft && <Button variant="ghost" aria-label="Close" onClick={() => setDraft(null)}><Icon of={X} /></Button>}>
         {!draft ? <Empty>Pick an entry to edit, or add a new creature, people or treasure.</Empty> : (
           <div className="space-y-3">
             {!editingUid && (
@@ -191,7 +193,7 @@ export default function Homebrew() {
             <div className="flex items-center gap-2">
               <Button variant="primary" disabled={busy || !draft.name.trim()} onClick={save}>{busy ? <Spinner /> : "Save"}</Button>
               {editingUid && <Button variant="ghost" disabled={busy} onClick={() => run(async () => {
-                if (!confirm(`Delete ${draft.name} from the library? Worlds that already have a copy keep it.`)) return;
+                if (!await ask({ title: `Delete ${draft.name} from the library?`, body: "Worlds that already have a copy keep it.", yes: "Delete", danger: true })) return;
                 await api.deleteHomebrew(editingUid); setDraft(null); setEditingUid(null); await load();
                 return "Deleted from the library.";
               })}>Delete</Button>}

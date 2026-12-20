@@ -2,8 +2,9 @@
 // clocks. These are what the forecast's agents plan from, so this is how the DM sets someone's agenda.
 import { useEffect, useState } from "react";
 import { api, DesireKind, NamedDoc, PlaceDetail } from "../api";
-import { Badge, Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { Badge, Button, Clock as UiClock, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { confirmWrite, Follow, RefPicker, useWritable } from "./cardParts";
+import { Icon, Pencil, Plus } from "../icons";
 
 type Desire = NonNullable<PlaceDetail["desires"]>[number];
 type Goal = NonNullable<PlaceDetail["goals"]>[number];
@@ -21,21 +22,9 @@ export function strength(p: number | null | undefined): string {
   return v >= 0.9 ? "above all" : v >= 0.7 ? "strongly" : v >= 0.45 ? "" : "a little";
 }
 
-/** A Blades-style progress clock: filled segments of a ring of ``segments``. */
+/** A Blades-style progress clock (the one in `ui.tsx`, under the name the cards use). */
 export function Clock({ progress, segments, size = 18 }: { progress: number; segments: number; size?: number }) {
-  const r = size / 2 - 1.5, c = size / 2;
-  const slice = (i: number) => {
-    const a0 = (i / segments) * 2 * Math.PI - Math.PI / 2, a1 = ((i + 1) / segments) * 2 * Math.PI - Math.PI / 2;
-    const large = a1 - a0 > Math.PI ? 1 : 0;
-    return `M${c},${c} L${c + r * Math.cos(a0)},${c + r * Math.sin(a0)} A${r},${r} 0 ${large} 1 ${c + r * Math.cos(a1)},${c + r * Math.sin(a1)} Z`;
-  };
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={`${progress} of ${segments}`} className="shrink-0">
-      {Array.from({ length: segments }, (_, i) => (
-        <path key={i} d={slice(i)} className={i < progress ? "fill-amber-400" : "fill-ink-800"} stroke="#0d0f14" strokeWidth={1} />
-      ))}
-    </svg>
-  );
+  return <UiClock filled={progress} segments={segments} size={size} />;
 }
 
 export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
@@ -60,7 +49,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
       </p>
       <div className="mt-3 flex items-center justify-between">
         <div className={head}>Wants, needs and fears</div>
-        {!desire && writable && <button type="button" className={add} onClick={() => setDesire("new")}>＋ Add</button>}
+        {!desire && writable && <button type="button" className={add} onClick={() => setDesire("new")}><Icon of={Plus} /> Add</button>}
       </div>
       {desire === "new" && <DesireForm agent={detail} choices={choices} branch={branch} day={day}
         onCancel={() => setDesire(null)} onDone={done} />}
@@ -78,7 +67,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
                   {strength(d.priority) && <span className="text-ink-500"> · {strength(d.priority)}</span>}
                 </span>
                 {d.id && writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
-                  title="Change it" onClick={() => setDesire(d)}>✎</button>}
+                  title="Change it" onClick={() => setDesire(d)}><Icon of={Pencil} /></button>}
               </li>
             ))}
         </ul>
@@ -86,7 +75,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
 
       <div className="mt-4 flex items-center justify-between">
         <div className={head}>Goals</div>
-        {!goal && writable && <button type="button" className={add} onClick={() => setGoal("new")}>＋ A goal</button>}
+        {!goal && writable && <button type="button" className={add} onClick={() => setGoal("new")}><Icon of={Plus} /> A goal</button>}
       </div>
       {goal === "new" && <GoalForm owner={detail} choices={choices} branch={branch} day={day}
         onCancel={() => setGoal(null)} onDone={done} />}
@@ -107,7 +96,7 @@ export default function MotivesEditor({ detail, branch, day, go, onChanged }: {
                   </span>
                 </span>
                 {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ember-300 hover:bg-ink-800"
-                  title="Change it, or end it" onClick={() => setGoal(g)}>✎</button>}
+                  title="Change it, or end it" onClick={() => setGoal(g)}><Icon of={Pencil} /></button>}
               </li>
             ))}
         </ul>

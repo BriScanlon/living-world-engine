@@ -4,6 +4,7 @@ import { api, ApiError, Branch, Health, IngestJob, IngestReview, IngestRow, Name
 import { RefPicker } from "./cardParts";
 import { navigate } from "../route";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { ask } from "../dialogs";
 
 export default function Ingest({ branches, health, onChanged }: { branches: Branch[]; health: Health | null; onChanged: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
@@ -163,10 +164,10 @@ function Drafts({ branches, onChanged }: { branches: Branch[]; onChanged: () => 
             <span className="font-mono text-sm text-ink-100">{b.name}</span>
             <div className="ml-auto flex flex-wrap gap-2">
               <Button variant="ghost" onClick={() => navigate({ page: "world", forecast: b.name })}>Show on the map</Button>
-              <Button variant="primary" disabled={!!busy} onClick={() => confirm(`Merge the draft ${b.name} into canon?`) && act(`m${b.id}`, () => api.merge(b.name))}>
+              <Button variant="primary" disabled={!!busy} onClick={async () => await ask({ title: `Merge the draft ${b.name} into canon?`, body: "What the notes added becomes canon. It can be undone from canon's history.", yes: "Merge" }) && act(`m${b.id}`, () => api.merge(b.name))}>
                 {busy === `m${b.id}` ? <Spinner /> : "Merge into canon"}
               </Button>
-              <Button variant="danger" disabled={!!busy} onClick={() => confirm(`Discard the draft ${b.name}?`) && act(`d${b.id}`, () => api.discard(b.name))}>Discard</Button>
+              <Button variant="danger" disabled={!!busy} onClick={async () => await ask({ title: `Discard the draft ${b.name}?`, body: "Nothing in it reaches canon.", yes: "Discard", danger: true }) && act(`d${b.id}`, () => api.discard(b.name))}>Discard</Button>
             </div>
           </li>
         ))}

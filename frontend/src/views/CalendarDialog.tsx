@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Calendar, CalendarRealm, CalendarState, NamedDoc } from "../api";
 import { dateOf, parts, yearLength } from "../calendar";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
+import { Dialog } from "../dialogs";
+import { CalendarDays, Icon, Plus, X } from "../icons";
 
 const small = cx(inputCls, "!px-2 !py-1");
 
@@ -136,11 +138,11 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
                 ...cal, months: cal.months.filter((_, j) => j !== i),
                 realms: (cal.realms ?? []).map((r) => ({ ...r, months: r.months.filter((_, j) => j !== i) })),
                 festivals: cal.festivals.map((f) => ({ ...f, after: f.after > i ? f.after - 1 : f.after === i ? i - 1 : f.after })),
-              })}>✕</Button>
+              })}><Icon of={X} /></Button>
           </div>
         ))}
         <Button variant="ghost" className="!py-0.5 text-xs" onClick={() => setCal({ ...cal, months: [...cal.months, { name: `Month ${cal.months.length + 1}`, days: 30 }] })}>
-          ＋ Month
+          <Icon of={Plus} /> Month
         </Button>
       </div>
 
@@ -157,11 +159,11 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
             <input type="number" min={1} max={30} className={cx(small, "!w-16")} value={f.days} aria-label="Days"
               onChange={(e) => setFest(i, { days: Math.max(1, Math.round(+e.target.value)) })} />
             <Button variant="ghost" className="!px-1.5 !py-0.5" title="Remove this festival"
-              onClick={() => setCal({ ...cal, festivals: cal.festivals.filter((_, j) => j !== i) })}>✕</Button>
+              onClick={() => setCal({ ...cal, festivals: cal.festivals.filter((_, j) => j !== i) })}><Icon of={X} /></Button>
           </div>
         ))}
         <Button variant="ghost" className="!py-0.5 text-xs" onClick={() => setCal({ ...cal, festivals: [...cal.festivals, { name: "New festival", after: -1, days: 1 }] })}>
-          ＋ Festival
+          <Icon of={Plus} /> Festival
         </Button>
       </div>
 
@@ -182,7 +184,7 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
                   onChange={(e) => setRealm(i, { era: e.target.value })} />
               </Field>
               <Button variant="ghost" className="ml-auto !px-1.5 !py-0.5" title="Remove this realm's names"
-                onClick={() => setCal({ ...cal, realms: realms.filter((_, j) => j !== i) })}>✕</Button>
+                onClick={() => setCal({ ...cal, realms: realms.filter((_, j) => j !== i) })}><Icon of={X} /></Button>
             </div>
             <div className="mt-1 grid grid-cols-2 gap-1 sm:grid-cols-3">
               {cal.months.map((m, j) => (
@@ -227,11 +229,8 @@ export default function CalendarDialog({ onClose }: { onClose: () => void }) {
 
 function Shell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center overflow-y-auto bg-black/60 p-4" onClick={onClose}>
-      <div className="w-full max-w-2xl rounded-xl border border-ink-700 bg-ink-900 p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-display text-lg text-ink-100">📅 Calendar</h2>
-        {children}
-      </div>
-    </div>
+    <Dialog open onClose={onClose} className="max-w-2xl" title={<><Icon of={CalendarDays} className="mr-1.5 text-ember-300" />Calendar</>}>
+      {children}
+    </Dialog>
   );
 }
