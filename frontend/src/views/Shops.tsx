@@ -32,7 +32,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
   useEffect(load, [place, branch, day]);
 
   const makeReal = async (kind: string, index: number, name: string) => {
-    if (!confirmWrite(`Making ${name} real`)) return;
+    if (!(await confirmWrite(`Making ${name} real`))) return;
     setBusy(`${kind}:${index}`);
     try {
       const made = await api.shopReal({ place, kind, index, branch, day });
@@ -47,7 +47,7 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
 
   const sell = async () => {
     const n = Math.round(Number(gp));
-    if (!n || n <= 0 || !confirmWrite("Recording the sale")) return;
+    if (!n || n <= 0 || !(await confirmWrite("Recording the sale"))) return;
     setBusy("sell");
     setErr(null);
     try {

@@ -8,9 +8,9 @@ import { format } from "../route";
 /** Whether a change may go ahead: asks first when the day slider isn't on today, since the change then rewrites
  * the world from that past day on. Set by the (one) Atlas on every render (``setConfirmWrite``); a view without the
  * slider (the codex) always writes on the latest day, so the default lets it through. */
-let ask: (what: string) => boolean = () => true;
-export const confirmWrite = (what: string) => ask(what);
-export function setConfirmWrite(fn: (what: string) => boolean) { ask = fn; }
+let check: (what: string) => boolean | Promise<boolean> = () => true;
+export const confirmWrite = async (what: string): Promise<boolean> => check(what);
+export function setConfirmWrite(fn: (what: string) => boolean | Promise<boolean>) { check = fn; }
 
 /** Whether the open world can be changed by you (false: a demo or a world shared read-only). Cards hide their
  * add, edit, move and end controls when it can't, instead of letting the server refuse the write afterwards. */

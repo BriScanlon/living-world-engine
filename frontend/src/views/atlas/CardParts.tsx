@@ -2,7 +2,8 @@ import { MATERIALS } from "../MapKey";
 import { useEffect, useRef, useState } from "react";
 import { api, MapBrief, NamedDoc, PaintStatus, PartyKnows, PlaceDetail, VttMap } from "../../api";
 import { confirmWrite, Follow, RefPicker } from "../cardParts";
-import { Button, cx, ErrorBox, Field, inputCls, Spinner, TrustBar } from "../../ui";
+import { Button, cx, ErrorBox, Field, inputCls, Spinner, TrustBar, AiBadge } from "../../ui";
+import { Icon, Play, Send, Sparkles, Users, X } from "../../icons";
 
 const ICON_OF: Record<string, string> = Object.fromEntries(MATERIALS.map(([m, i]) => [m, i]));
 const madeText = (made: Record<string, number>, top = 6) => Object.entries(made).sort((a, b) => b[1] - a[1]).slice(0, top)
@@ -83,7 +84,7 @@ export function PartyMark({ detail, branch, day, onChanged }: { detail: PlaceDet
   const [err, setErr] = useState<string | null>(null);
   const p = detail.party!;
   const set = async (state: "visited" | "heard" | "unknown") => {
-    if (!confirmWrite("Marking what the party knows")) return;
+    if (!(await confirmWrite("Marking what the party knows"))) return;
     setBusy(true); setErr(null);
     try { await api.markParty({ place: detail.id, state, branch, day }); onChanged(); }
     catch (e) { setErr((e as Error).message); }
@@ -161,16 +162,16 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
           <li key={m.id} className="flex items-center gap-2 rounded-lg border border-ink-800 p-1.5">
             {m.thumb ? <img src={m.thumb} alt="" className="h-10 w-16 rounded object-cover" /> : <div className="h-10 w-16 rounded bg-ink-800" />}
             <div className="min-w-0 flex-1 text-sm">
-              <div className="truncate text-ink-100">{m.name}</div>
+              <div className="flex items-center gap-1.5 text-ink-100"><span className="truncate">{m.name}</span>{m.painted && <AiBadge />}</div>
               <div className="text-xs text-ink-400">{m.kind} map · from day {m.from_day}</div>
             </div>
             <Button variant="primary" disabled={!!busy} onClick={() => run("show", async () => {
               const r = await api.toTable(detail.id, { branch, day, map_doc_id: m.id });
               return `On the table: ${r.map?.name ?? detail.name}. Scene sent (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}).`;
-            })}>{busy === "show" ? <Spinner /> : "▶"} Show</Button>
-            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={() => confirmWrite("Unlinking the map") && run("unlink", async () => {
+            })}>{busy === "show" ? <Spinner /> : <Icon of={Play} />} Show</Button>
+            <Button variant="ghost" disabled={!!busy} title="Unlink from this day on" onClick={async () => (await confirmWrite("Unlinking the map")) && run("unlink", async () => {
               await api.unlinkMap(m.id, branch, day); onChanged(); return "Unlinked.";
-            })}>✕</Button>
+            })}><Icon of={X} /></Button>
           </li>
         ))}
       </ul>
@@ -178,7 +179,7 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
         <Button className="mt-1" disabled={!!busy} onClick={() => run("scene", async () => {
           const r = await api.toTable(detail.id, { branch, day });
           return `Scene sent to your tabletop (${plural(r.scene.people, "person", "people")}, ${plural(r.scene.rumors, "rumour")}). Link a map to show it to the players too.`;
-        })}>{busy === "scene" ? <Spinner /> : "↗"} Send the scene to your tabletop</Button>
+        })}>{busy === "scene" ? <Spinner /> : <Icon of={Send} />} Send the scene to your tabletop</Button>
       )}
       <div className="mt-2 flex gap-1.5">
         <select className={cx(inputCls, "py-1 text-xs")} value={pick}
@@ -187,7 +188,7 @@ export function TableLink({ detail, branch, day, onChanged }: { detail: PlaceDet
           <option value="">{library ? "Link a map from the tabletop library…" : "Loading the tabletop library…"}</option>
           {library?.map((m) => <option key={m.id} value={m.id}>{m.title}{m.source ? ` (${m.source})` : ""}</option>)}
         </select>
-        <Button disabled={!pick || !!busy} onClick={() => confirmWrite("Linking the map") && run("link", async () => {
+        <Button disabled={!pick || !!busy} onClick={async () => (await confirmWrite("Linking the map")) && run("link", async () => {
           await api.linkMap(detail.id, { vtt_map_id: pick, branch, day });
           setPick(""); onChanged();
           return `Linked from day ${day ?? "now"}.`;
@@ -227,7 +228,7 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
   };
 
   const paint = async () => {
-    if (!brief || !confirmWrite("Painting the map")) return;
+    if (!brief || !(await confirmWrite("Painting the map"))) return;
     setErr(null);
     try {
       const r = await api.paintMap(detail.id, { branch, day: brief.day, description: text !== brief.description ? text : undefined });
@@ -251,10 +252,10 @@ function PaintPlace({ detail, branch, day, onChanged, busy, onTokens, tokensBusy
       {!brief && (
         <div className="flex flex-wrap gap-1.5">
           <Button disabled={busy || !!running} onClick={open} title="Paint a battle map of this place as it is now, from world state">
-            ✦ Paint it as it is{day !== null ? ` on day ${day}` : ""}
+            <Icon of={Sparkles} /> Paint it as it is{day !== null ? ` on day ${day}` : ""}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onTokens} title="Portrait tokens for the people here">
-            {tokensBusy ? <Spinner /> : "◉"} Portraits
+            {tokensBusy ? <Spinner /> : <Icon of={Users} />} Portraits
           </Button>
         </div>
       )}
@@ -377,7 +378,7 @@ export function MarchTo({ detail, branch, day, onDone, onCancel }: {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.names(["Location"], branch, day).then(setPlaces).catch(() => undefined); }, [branch, day]);
   const go = async () => {
-    if (!to || !(confirmWrite(`Sending ${detail.name} on the march`))) return;
+    if (!to || !(await confirmWrite(`Sending ${detail.name} on the march`))) return;
     setBusy(true); setErr(null);
     try {
       await api.march({ id: detail.id, to, branch, day, pace: pace || null });

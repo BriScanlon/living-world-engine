@@ -46,6 +46,14 @@ def _stats(ref: str | None) -> dict[str, Any] | None:
 
 
 # --------------------------------------------------------------------------- maps
+# tabletop asset sources whose picture an AI model painted (the card marks them AI)
+PAINTED_SOURCES = {"generated", "battlemap"}
+
+
+def painted(m: dict[str, Any]) -> bool:
+    return m.get("source") in PAINTED_SOURCES
+
+
 def maps_for(store: GraphStore, place_id: str, branch: str = "main", day: int | None = None) -> list[dict[str, Any]]:
     w = _world(store, branch, day)
     out = []
@@ -53,7 +61,8 @@ def maps_for(store: GraphStore, place_id: str, branch: str = "main", day: int | 
         if m.get("place") == place_id:
             out.append({"id": m["@id"], "name": m["name"], "kind": m.get("kind"), "vtt_map_id": m["vtt_map_id"],
                         "from_day": m.get("in_world_start"), "thumb_path": m.get("thumb_path"),
-                        "metres_per_px": m.get("metres_per_px"), "width_px": m.get("width_px")})
+                        "metres_per_px": m.get("metres_per_px"), "width_px": m.get("width_px"),
+                        "painted": painted(m)})
     return sorted(out, key=lambda m: -(m["from_day"] or 0))
 
 
@@ -89,7 +98,7 @@ def link_map(store: GraphStore, place_id: str, vtt_map_id: str, *, branch: str =
                    height_px=asset.get("height"), metres_per_px=round(mpp, 6) if mpp else None,
                    rotation_deg=rotation_deg, anchor_lon=xy[0], anchor_lat=xy[1],
                    thumb_path=(asset.get("thumb_url") or "").removeprefix("/media/") or None,
-                   media_type=asset.get("media_type"),
+                   media_type=asset.get("media_type"), source=asset.get("source"),
                    margin_px=round(margin_squares * 1.524 / mpp) if margin_squares and mpp else None,
                    description=asset.get("description"))
     docs.append(doc)

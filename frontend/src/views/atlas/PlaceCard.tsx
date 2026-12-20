@@ -12,6 +12,7 @@ import { TownPlanView, ReplaceWizardVersion } from "./TownPlans";
 import { AtPlace } from "./AtPlace";
 import { TiesEditor, KnowsEditor } from "./Ties";
 import { AddPlace, EditDoc } from "./EditDoc";
+import { ArrowLeft, Icon, X } from "../../icons";
 
 /** The open card (a place, person, faction, thing...): its buttons, its tabs, and on phones a sheet over the map. */
 export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, setEditing, mapRef, setAdding, setMoving,
@@ -57,7 +58,7 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
             </button>
             <Card className="rounded-t-none border-t-0 xl:rounded-t-xl xl:border-t" title={detail.name} subtitle={[detail.type, typeof detail.fields?.role === "string" ? detail.fields.role : null, detail.kind, detail.population ? `pop. ${detail.population.toLocaleString()}` : null].filter(Boolean).join(" · ")}
               actions={<>
-                {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before">← Back</Button>}
+                {!!trail.length && <Button variant="ghost" onClick={back} title="Back to what was open before"><Icon of={ArrowLeft} /> Back</Button>}
                 {dmWrite && !!Object.keys(detail.editable ?? {}).length && (
                   <Button variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Cancel" : "Edit"}</Button>
                 )}
@@ -80,7 +81,7 @@ export function PlaceCard({ detail, trail, setTrail, back, dmWrite, editing, set
                   <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
                     onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
                 )}
-                <Button variant="ghost" aria-label="Close the card" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
+                <Button variant="ghost" aria-label="Close the card" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}><Icon of={X} /></Button>
               </>}>
               {dmWrite && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {marching && (

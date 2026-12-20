@@ -351,6 +351,7 @@ SCHEMA: list[dict[str, Any]] = [
         "thumb_path": _opt("xsd:string"),
         "media_type": _opt("xsd:string"),
         "margin_px": _opt("xsd:integer"),  # a tile's painted margin round its picture (the VTT keeps it padded)
+        "source": _opt("xsd:string"),  # what made the picture, as the tabletop says: generated, battlemap, plan, studio...
     },
     {
         "@type": "Class",

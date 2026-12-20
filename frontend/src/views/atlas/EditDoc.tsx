@@ -2,10 +2,12 @@ import { MATERIALS } from "../MapKey";
 import { useEffect, useMemo, useState } from "react";
 import { api, NamedDoc, PlaceDetail } from "../../api";
 import { confirmWrite, RefPicker } from "../cardParts";
+import { Sheet } from "../../dialogs";
 import { newFaction } from "../NewFaction";
 import { Button, cx, ErrorBox, Field, inputCls, Spinner } from "../../ui";
 import { PLACE_ICONS, KIND_CHIPS } from "./mapLayers";
 import { CataloguePicker } from "./AtPlace";
+import { Icon, Plus, X } from "../../icons";
 
 const FIELD_LABELS: Record<string, string> = {
   char_class: "Class", location_type: "Kind", is_major: "Major figure", controller: "Held by", kind: "Kind (npc, pc)",
@@ -28,12 +30,12 @@ export function AddPlace({ parent, branch, day, onAdded }: {
     return (
       <button type="button" onClick={() => setOpen(true)}
         className="mt-2 text-sm text-ember-300 hover:underline" title="A district, a street, a tavern, a hideout…">
-        ＋ Add a place in {parent.name}
+        <Icon of={Plus} /> Add a place in {parent.name}
       </button>
     );
   }
   const save = async () => {
-    if (!confirmWrite("Adding the place")) return;
+    if (!(await confirmWrite("Adding the place"))) return;
     setBusy(true); setErr(null);
     try {
       const fields: Record<string, unknown> = { name: name.trim(), location_type: kind.trim(), parent: parent.id };
@@ -97,11 +99,6 @@ export const shown = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v == nul
 export function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
   detail: PlaceDetail; branch: string; day: number | null; bar: React.ReactNode; onSaved: () => void; onCancel: () => void;
 }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onCancel]);
   // a place's spot is set by dragging its pin (Move), not typed
   const kinds = useMemo(() => Object.fromEntries(Object.entries(detail.editable ?? {}).filter(([f]) => f !== "lon" && f !== "lat")), [detail]);
   const start = useMemo(() => Object.fromEntries(Object.keys(kinds).map((f) => [f, shown(detail.fields?.[f])])), [kinds, detail]);
@@ -129,7 +126,7 @@ export function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
       changes[f] = k === "bool" ? vals[f] === "true" : k === "list" ? vals[f].split(",").map((x) => x.trim()).filter(Boolean) : vals[f];
     }
     if (!Object.keys(changes).length) { onSaved(); return; }
-    if (!confirmWrite("Saving the changes")) return;
+    if (!(await confirmWrite("Saving the changes"))) return;
     setBusy(true); setErr(null);
     try {
       await api.editDoc(detail.id, { changes, branch, day });
@@ -142,13 +139,11 @@ export function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
   };
   const set = (f: string, v: string) => setVals((o) => ({ ...o, [f]: v }));
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onMouseDown={onCancel}>
-    <div role="dialog" aria-modal="true" aria-label={`Edit ${detail.name}`} onMouseDown={(e) => e.stopPropagation()}
-      className="flex h-full w-full max-w-lg flex-col border-l border-ink-700 bg-ink-900 shadow-2xl shadow-black/60">
+    <Sheet open onClose={onCancel} label={`Edit ${detail.name}`}>
       <div className="border-b border-ink-800 px-4 pb-2 pt-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-lg text-ink-100">Edit {detail.name}</h2>
-          <button type="button" aria-label="Close without saving" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onCancel}>✕</button>
+          <button type="button" aria-label="Close without saving" className="rounded px-2 text-ink-400 hover:text-ink-100" onClick={onCancel}><Icon of={X} /></button>
         </div>
         {bar}
       </div>
@@ -189,7 +184,6 @@ export function EditDoc({ detail, branch, day, bar, onSaved, onCancel }: {
           {busy && <Spinner />}
         </div>
       </div>
-    </div>
-    </div>
+    </Sheet>
   );
 }

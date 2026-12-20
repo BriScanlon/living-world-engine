@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { cx } from "../../ui";
 import { TOWN_FROM } from "./mapLayers";
 import { LOCAL_ZOOM } from "./LocalMaps";
+import { Icon, Plus } from "../../icons";
 
 type SearchHit = { id: string; name: string; type: string; kind: string | null; where: string | null; lon: number | null; lat: number | null };
 const HIT_KIND: Record<string, string> = { Location: "place", Province: "province", Faction: "realm", Character: "person", Monster: "creature", Item: "thing" };
@@ -109,7 +110,7 @@ export function ZoomHint({ mapRef, zoom, towns, dm }: {
   if (!hint) return null;
   return (
     <div role="status" className="pointer-events-none absolute left-1/2 top-12 z-[5] -translate-x-1/2 rounded-full bg-ink-950/80 px-3 py-1 text-xs text-ink-200 shadow sm:top-14">
-      {hint} <span aria-hidden>＋</span>
+      {hint} <Icon of={Plus} />
     </div>
   );
 }

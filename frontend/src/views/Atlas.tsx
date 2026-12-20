@@ -1,5 +1,5 @@
-import { createPortal } from "react-dom";
 import { DungeonWizard } from "./DungeonWizard";
+import { ask } from "../dialogs";
 import { MapKey } from "./MapKey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { GeoJSONSource, Map as MlMap } from "maplibre-gl";
@@ -19,6 +19,7 @@ import { LocalPaint } from "./atlas/LocalMaps";
 import { SpotMenu, AddHere, MovePin } from "./atlas/Spot";
 import { DRAG_DOC } from "./atlas/AtPlace";
 import { zoomFor, travelTo, MapSearch, ZoomHint } from "./atlas/Search";
+import { CalendarDays, ChevronDown, ChevronUp, Icon, Pause, Play, Plus, Settings, X } from "../icons";
 
 // what other modules imported from here before Atlas.tsx was split (#246)
 export { FORTUNE_COLORS, RESOURCE_COLORS } from "./atlas/mapLayers";
@@ -100,7 +101,7 @@ export default function Atlas({ branches, route, writable = true }: {
     const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers })[0];
     const place = f?.properties?.id as string | undefined;
     if (!place) { setDropNote(`Drop ${who.name} on a place's marker`); return; }
-    if (!confirmWrite(`Moving ${who.name}`)) return;
+    if (!(await confirmWrite(`Moving ${who.name}`))) return;
     try {
       await api.editDoc(who.id, { changes: { location: place }, branch, day });
       setDropNote(`${who.name} is now at ${f.properties?.name ?? "that place"}`);
@@ -117,8 +118,12 @@ export default function Atlas({ branches, route, writable = true }: {
   const toToday = () => setDay(null);
   setConfirmWrite((what) => {
     if (day === null || today === null || day >= today) return true;
-    return window.confirm(`${what} changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} `
-      + `before today (day ${today}). Go ahead?`);
+    return ask({
+      title: `${what} in the past?`,
+      body: `This changes ${branchLabel(branch)} from day ${day} on, ${plural(today - day, "day")} before today `
+        + `(day ${today}). Everything after it is rewritten to follow.`,
+      yes: "Go ahead",
+    });
   });
 
   // ------------------------------------------------------------------ data
@@ -305,7 +310,7 @@ export default function Atlas({ branches, route, writable = true }: {
         <p>This world has no map yet.</p>
         <p className="mt-1 text-xs">The new-world wizard makes one with its world; an Azgaar map (“Full JSON” export) can be
           imported with <code>scripts/import_azgaar.py</code>.</p>
-        <Button variant="primary" className="mt-3" onClick={() => navigate({ page: "new" })}>✦ Make a new world…</Button>
+        <Button variant="primary" className="mt-3" onClick={() => navigate({ page: "new" })}><Icon of={Plus} /> Make a new world…</Button>
       </Empty>
     );
   }
@@ -325,19 +330,19 @@ export default function Atlas({ branches, route, writable = true }: {
           </Field>
           <Button variant="secondary" className="md:hidden" onClick={() => setOptsOpen(!optsOpen)}
             title="DM or party view, the map's look, and more">
-            ⚙ Options {optsOpen ? "▴" : "▾"}
+            <Icon of={Settings} /> Options <Icon of={optsOpen ? ChevronUp : ChevronDown} />
           </Button>
           <div className="col-span-2 md:col-span-1">
           <Field label={day === null || !calendar ? `In-world day: ${day ?? "…"}${state ? ` of ${state.max_day}` : ""}` : `${dayTxt(day)} (day ${day}${state ? ` of ${state.max_day}` : ""})`}>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => { if (!playing && state && (day ?? 0) >= state.max_day) setDay(0); setPlaying(!playing); }} title="Play through the days">
-                {playing ? "❚❚" : "▶"}
+                <Icon of={playing ? Pause : Play} />
               </Button>
               <input type="range" min={0} max={state?.max_day ?? 30} value={day ?? today ?? 0} onChange={(e) => setDay(+e.target.value)}
                 aria-label="In-world day" className="w-full accent-amber-500" />
               {writable && branch === "main" && (
                 <Button variant="ghost" title="The world's calendar: months, festivals, eras and today"
-                  onClick={() => window.dispatchEvent(new Event(CALENDAR_EVENT))}>📅</Button>
+                  onClick={() => window.dispatchEvent(new Event(CALENDAR_EVENT))}><Icon of={CalendarDays} /></Button>
               )}
             </div>
             {branch === "main" && state && today !== null && (
@@ -347,7 +352,7 @@ export default function Atlas({ branches, route, writable = true }: {
                   <button type="button" className="text-ink-400 underline-offset-2 hover:text-ink-200 hover:underline"
                     title="Move the world's today here: where the map opens and new things are dated"
                     onClick={async () => {
-                      if (!window.confirm(`Make ${dayTxt(day)} (day ${day}) today? The map opens there and new things are dated from it.`)) return;
+                      if (!(await ask({ title: `Make ${dayTxt(day)} today?`, body: "The map opens there and new things are dated from it.", yes: "Make it today" }))) return;
                       await api.setToday(day); setDay(null); load();
                     }}>Make this today</button>
                 </div>
@@ -380,7 +385,7 @@ export default function Atlas({ branches, route, writable = true }: {
               <>
                 <Button variant="primary" disabled={tableBusy || !state?.party?.name} onClick={partyToTable}
                   title="Draw this view as an overland map and show it on the players' table">
-                  {tableBusy ? <Spinner /> : "▶"} Party map on the tabletop
+                  {tableBusy ? <Spinner /> : <Icon of={Play} />} Party map on the tabletop
                 </Button>
     <div className="inline-flex rounded-lg bg-ink-800 p-0.5 ring-1 ring-ink-700" title="The party map's look: colour washes, or paper and ink only like Tolkien's maps">
                   {([["colour", "Colour"], ["ink", "Ink"]] as const).map(([v, label]) => (
@@ -438,10 +443,9 @@ export default function Atlas({ branches, route, writable = true }: {
                 mapRef.current?.easeTo({ center: [menu.lon, menu.lat], zoom: Math.max(mapRef.current.getZoom(), 15) });
               }} />
           )}
-          {dungeonAt && createPortal(
+          {dungeonAt && (
             <DungeonWizard at={dungeonAt} branch={branch} day={day} onClose={() => setDungeonAt(null)}
-              onMade={(id) => { setDungeonAt(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />,
-            document.body)}
+              onMade={(id) => { setDungeonAt(null); load(); setTrail([]); setEditing(false); openDetail(id); }} />)}
           {adding && (
             <AddHere key={`${adding.lon},${adding.lat}`} at={adding} mapRef={mapRef} branch={branch} day={day}
               onClose={() => setAdding(null)}
@@ -492,7 +496,7 @@ export default function Atlas({ branches, route, writable = true }: {
                   catch (e) { setEnded({ ...ended, undoing: false, error: (e as Error).message }); }
                 }}>Undo</Button>
               )}
-              <button type="button" aria-label="Dismiss" className="text-ink-400 hover:text-ink-100" onClick={() => setEnded(null)}>✕</button>
+              <button type="button" aria-label="Dismiss" className="text-ink-400 hover:text-ink-100" onClick={() => setEnded(null)}><Icon of={X} /></button>
               {ended.error && <span className="w-full text-xs text-rose-300">{ended.error}</span>}
             </div>
           )}
@@ -509,7 +513,7 @@ export default function Atlas({ branches, route, writable = true }: {
                 onClick={async () => {
                   const f = await askNewFaction("", branch, day);
                   if (f) { load(); openDetail(f.id); }
-                }}>＋ New faction</Button> : undefined}>
+                }}><Icon of={Plus} /> New faction</Button> : undefined}>
               <ul className="scroll-thin max-h-72 space-y-1.5 overflow-auto text-sm">
                 {state?.factions.filter((f) => f.provinces > 0).map((f) => (
                   <li key={f.id}>

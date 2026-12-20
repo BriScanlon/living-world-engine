@@ -312,7 +312,7 @@ function NewCompany({ at, branch, onDone, onCancel }: { at: NamedDoc; branch: st
     api.names(["Character"], branch, null).then(setPeople).catch(() => undefined);
   }, [branch]);
   const save = async () => {
-    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       const n = parseInt(troops, 10);
@@ -359,7 +359,7 @@ function NewInside({ parent, branch, onDone, onCancel }: { parent: NamedDoc; bra
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const save = async () => {
-    if (!confirmWrite(`Adding ${name.trim()}`)) return;
+    if (!(await confirmWrite(`Adding ${name.trim()}`))) return;
     setBusy(true); setErr(null);
     try {
       await api.addDoc({ type: "Location", fields: { name: name.trim(), location_type: kind, parent: parent.id,
