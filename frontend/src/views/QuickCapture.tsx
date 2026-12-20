@@ -5,7 +5,7 @@ import { Button, cx, ErrorBox, inputCls, Spinner } from "../ui";
 import { Review } from "./Ingest";
 import { Dialog } from "../dialogs";
 
-/** Jot something down from anywhere (＋ New, or Ctrl/⌘+K): a sentence or two is read like a note, and what it would
+/** Jot something down from anywhere (＋ New, or the command palette's first entry): a sentence or two is read like a note, and what it would
  * add is shown as the ingest review's checklist to correct before saving to canon. Nothing is written until Save. */
 export function QuickCapture({ onClose, onChanged, initial = "", isSession = false }: {
   onClose: () => void; onChanged: () => void; initial?: string; isSession?: boolean;
@@ -32,7 +32,7 @@ export function QuickCapture({ onClose, onChanged, initial = "", isSession = fal
   const rows = job?.results.flatMap((r) => r.preview ?? []) ?? [];
   return (
     <Dialog open onClose={onClose} top className="max-w-2xl"
-      title={<>Jot it down <span className="ml-1 font-sans text-xs text-ink-500">Ctrl+K</span></>}>
+      title="Jot it down">
       <div className="space-y-3">
         <textarea ref={box} rows={3} className={cx(inputCls, "font-sans")} value={text}
           placeholder="Who or what, in a sentence or two: “Mother Hesk runs a soup kitchen on the Greywater docks and owes the Ashen Guild money.”"

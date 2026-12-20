@@ -474,7 +474,7 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   and **Log** under the place's name, one at a time (the table stays connected while you switch).
 * **Navigation** — six pages in the header: **Session**, **Play** (Forecast → Briefing → Merge, with *Your forecasts* listed at
   the top), **World** (the atlas), **Codex** (the world as lists), **Library** (Ingest, Homebrew) and **Assistant**;
-  **＋ New** (Ctrl/⌘+K) for a quick note; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
+  **＋ New** for a quick note; the search box (**Ctrl/⌘+K** anywhere) opens the command palette; **🎲 Tabletop ↗** opens your tabletop's DM page. The world menu holds
   switch world, New world, Make my own copy, Share, the calendar and **Canon history and undo**; **Machines** is in
   the status menu (admins). Every screen and every opened card has its own link (`frontend/src/route.ts`:
   `#/play/<forecast>`, `#/world/place/<id>?day=&forecast=&look=`, `#/codex/<tab>`, `#/library/…`, `#/history`,
@@ -678,7 +678,11 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   faction, a place's *Held by*): a name, what they are, a seat, members (their faction changes from the day), one want,
   need or fear, a colour and whether they are a major power; *Known round its seat* has the people and factions there
   know of it (`POST /api/world/add` with `type: "Faction"`, `members`, `motive`). Two factions can't share a name.
-* **Jot it down** — **＋ New** in the header (or **Ctrl/⌘+K** anywhere) takes a sentence or two ("Captain Brand hired a
+* **Command palette** — **Ctrl/⌘+K**, the header's search box or the search icon on a phone. *Go to* any page,
+  forecast or world, or any place, realm, person, creature or thing by name; *Do* a quick note (with what you typed),
+  start a forecast, add a faction, open the calendar, start a new world, open your tabletop or switch the look. Arrows
+  move, Enter opens, Esc closes. On a read-only world it only goes places.
+* **Jot it down** — **＋ New** in the header (or *Jot down* in the command palette) takes a sentence or two ("Captain Brand hired a
   sellsword named Garrick Thorne to watch the docks"), reads it like a note, and shows the ingest review's checklist:
   untick, rename, change the kind, or pick who it already is, then **Save** to canon. *This just happened* dates it today
   as session notes; otherwise it's lore. Ctrl+Enter reads it; the Codex updates as soon as it's saved.
