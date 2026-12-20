@@ -1423,7 +1423,7 @@ export default function Atlas({ branches, route, writable = true }: {
                   <Button variant="ghost" title="A death, a departure, a faction disbanded, a place destroyed…"
                     onClick={() => setEnding((e) => !e)}>{ending ? "Keep" : "End…"}</Button>
                 )}
-                <Button variant="ghost" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
+                <Button variant="ghost" aria-label="Close the card" onClick={() => { closeDetail(); setTrail([]); setEditing(false); }}>✕</Button>
               </>}>
               {dmWrite && <WriteBar branch={branch} day={day} today={today} onToday={toToday} />}
               {marching && (
@@ -3195,7 +3195,7 @@ function KnowsEditor({ detail, mode, branch, day, go, onChanged }: {
               <span className="min-w-0 flex-1 truncate"><Follow id={r.id} name={r.name} go={go} />
                 <span className="text-ink-400"> · {r.type?.toLowerCase()}</span></span>
               {r.kind === "BELIEVES" && <Badge tone="violet">believes</Badge>}
-              {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ink-400 hover:text-rose-300" disabled={busy}
+              {writable && <button type="button" className="shrink-0 rounded px-1 text-xs text-ink-400 hover:text-rose-300" disabled={busy} aria-label={`Forget ${r.name}`}
                 title={mode === "knows" ? "Forget it from this day" : "They forget it from this day"}
                 onClick={() => send(r.id, null, "Forgetting it")}>✕</button>}
             </li>

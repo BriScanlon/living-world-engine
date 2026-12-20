@@ -353,7 +353,7 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
             <ul className="space-y-2">
               {list.map((e) => (
                 <li key={e.id} className={cx("flex gap-3 rounded-lg border px-3 py-2", picked.has(e.id) ? "border-ember-500/60 bg-ember-500/5" : "border-ink-800 bg-ink-950/40")}>
-                  <input type="checkbox" className="mt-1 accent-amber-500" checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
+                  <input type="checkbox" className="mt-1 accent-amber-500" checked={picked.has(e.id)} onChange={() => toggle(e.id)} aria-label={`Pick “${e.title}” for canon`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-ink-100">{e.title}</span>
@@ -595,12 +595,12 @@ function Rumors({ data }: { data: BriefingT }) {
       subtitle="Accuracy is for the DM's eyes only. Dialogue is ready to read aloud."
       actions={
         <>
-          <select className={cx(inputCls, "w-auto py-1")} value={loc} onChange={(e) => setLoc(e.target.value)}>
+          <select aria-label="Where the rumours are heard" className={cx(inputCls, "w-auto py-1")} value={loc} onChange={(e) => setLoc(e.target.value)}>
             <option value="all">All locations</option>
             {locations.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           {(["True", "Exaggerated", "False"] as const).map((a) => (
-            <button key={a} onClick={() => toggle(a)} className={cx("rounded-md", !acc.has(a) && "opacity-35")}>
+            <button key={a} type="button" onClick={() => toggle(a)} aria-pressed={acc.has(a)} title={`Show ${a.toLowerCase()} rumours`} className={cx("rounded-md", !acc.has(a) && "opacity-35")}>
               <Badge tone={accuracyTone(a)}>{a}</Badge>
             </button>
           ))}
@@ -618,7 +618,7 @@ function Rumors({ data }: { data: BriefingT }) {
                 {!!r.hops && <span title="Carried here by travellers from a town that heard it first">passed on{r.hops > 1 ? ` ×${r.hops}` : ""}</span>}
                 <span className="ml-auto flex items-center gap-2">
                   <OpenInVtt place={r.place} day={r.day} />
-                  <button className="text-ember-300 hover:text-ember-400" onClick={() => navigator.clipboard?.writeText(r.dialogue)}>copy</button>
+                  <button type="button" className="text-ember-300 hover:text-ember-400" aria-label="Copy the dialogue" onClick={() => navigator.clipboard?.writeText(r.dialogue)}>copy</button>
                 </span>
               </figcaption>
               {r.about_event && <div className="mt-1 text-xs text-ink-400">Truth: {r.about_event.title}</div>}

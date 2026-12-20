@@ -60,7 +60,7 @@ export function Badge({ children, tone = "neutral", className, title }: {
   );
 }
 
-export function Button({ children, onClick, variant = "secondary", disabled, className, type = "button", title }: {
+export function Button({ children, onClick, variant = "secondary", disabled, className, type = "button", title, "aria-label": label }: {
   children: ReactNode;
   onClick?: () => void;
   variant?: "primary" | "secondary" | "danger" | "ghost";
@@ -68,6 +68,8 @@ export function Button({ children, onClick, variant = "secondary", disabled, cla
   className?: string;
   type?: "button" | "submit";
   title?: string;
+  /** the name a screen reader says, for a button that shows only a symbol (✕) */
+  "aria-label"?: string;
 }) {
   const v = {
     primary: "bg-ember-500 text-ink-950 hover:bg-ember-400 font-semibold",
@@ -79,6 +81,7 @@ export function Button({ children, onClick, variant = "secondary", disabled, cla
     <button
       type={type}
       title={title}
+      aria-label={label}
       onClick={onClick}
       disabled={disabled}
       className={cx("inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition disabled:cursor-not-allowed disabled:opacity-40", v, className)}

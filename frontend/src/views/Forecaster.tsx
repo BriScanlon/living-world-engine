@@ -229,6 +229,7 @@ export default function Forecaster({ health, onOpenBriefing, onChanged }: {
             </div>
           </div>
           <textarea
+            aria-label="What happened at the table"
             className={cx(inputCls, "h-52 resize-y font-mono text-[13px] leading-relaxed")}
             placeholder="The party stole the ledger from Lord Vane's study, bribed Captain Brand at the docks…"
             value={summary}

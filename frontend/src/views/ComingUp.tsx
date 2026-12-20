@@ -98,7 +98,7 @@ function CountdownRow({ c, writable, onEdit, onError }: { c: Countdown; writable
       </div>
       {writable && (settling ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input className={cx(inputCls, "min-w-[16rem] flex-1")} placeholder="What came of it (optional)"
+          <input aria-label="What came of it" className={cx(inputCls, "min-w-[16rem] flex-1")} placeholder="What came of it (optional)"
             value={outcome} onChange={(e) => setOutcome(e.target.value)} autoFocus />
           <Button variant="primary" disabled={busy} onClick={settle}>Save: {ENDED[settling]}</Button>
           <Button onClick={() => setSettling(null)}>Cancel</Button>

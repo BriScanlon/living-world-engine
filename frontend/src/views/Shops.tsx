@@ -135,9 +135,9 @@ export function ShopsPanel({ place, branch, day, go, onChanged }: {
       {writable && <div className="rounded-lg border border-ink-800 p-2">
         <p className="mb-1 text-ink-200">The party sells loot here</p>
         <div className="flex flex-wrap gap-2">
-          <input className={cx(inputCls, "w-24")} inputMode="numeric" placeholder="gp" value={gp}
+          <input aria-label="Gold for the loot" className={cx(inputCls, "w-24")} inputMode="numeric" placeholder="gp" value={gp}
             onChange={(e) => setGp(e.target.value.replace(/[^0-9]/g, ""))} />
-          <input className={cx(inputCls, "min-w-0 flex-1")} placeholder="what (optional)" value={what}
+          <input aria-label="What is sold" className={cx(inputCls, "min-w-0 flex-1")} placeholder="what (optional)" value={what}
             onChange={(e) => setWhat(e.target.value)} />
           <Button disabled={!gp || busy === "sell"} onClick={sell}>{busy === "sell" ? "Selling…" : "Sell"}</Button>
         </div>
