@@ -7,9 +7,11 @@ import { Review } from "./Ingest";
 
 /** Jot something down from anywhere (＋ New, or Ctrl/⌘+K): a sentence or two is read like a note, and what it would
  * add is shown as the ingest review's checklist to correct before saving to canon. Nothing is written until Save. */
-export function QuickCapture({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
-  const [text, setText] = useState("");
-  const [happened, setHappened] = useState(false);
+export function QuickCapture({ onClose, onChanged, initial = "", isSession = false }: {
+  onClose: () => void; onChanged: () => void; initial?: string; isSession?: boolean;
+}) {
+  const [text, setText] = useState(initial);
+  const [happened, setHappened] = useState(isSession);
   const [job, setJob] = useState<IngestJob | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ written: number } | null>(null);

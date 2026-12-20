@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, Health, NamedDoc, Tonight, WROTE_EVENT } from "../api";
+import { Day } from "../calendar";
+import { Badge, Button, Card, cx, ErrorBox } from "../ui";
+import { CardLink, RefPicker } from "./cardParts";
+import ComingUp from "./ComingUp";
+import { QuickCapture } from "./QuickCapture";
+
+/** The Session screen (#245): one page to run a game night from. Where the party is today, who's there with a line
+ * for the DM, what's said, the maps of the place to put on the table, and one box for what just happened. The table
+ * sits in the middle (layout B of the mock-ups). */
+export default function Session({ health, writable, onChanged }: { health: Health | null; writable: boolean; onChanged: () => void }) {
+  const [data, setData] = useState<Tonight | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // where the party is, if the DM said so here (else where the world says): kept for this tab and world
+  const key = `lwe-session-place:${health?.campaign ?? ""}`;
+  const [place, setPlace] = useState<string>(() => sessionStorage.getItem(key) ?? "");
+  const choose = (id: string) => { setPlace(id); if (id) sessionStorage.setItem(key, id); else sessionStorage.removeItem(key); };
+  const load = useCallback(() => {
+    api.session(place || undefined).then((d) => { setData(d); setError(null); }, (e) => setError(String(e)));
+  }, [place]);
+  useEffect(() => {
+    load();
+    window.addEventListener(WROTE_EVENT, load);
+    return () => window.removeEventListener(WROTE_EVENT, load);
+  }, [load]);
+  if (!data) return error ? <ErrorBox error={error} /> : <div className="text-sm text-ink-400">Opening tonight's session…</div>;
+  const tabletop = health?.vtt_public_url ? `${health.vtt_public_url.replace(/\/$/, "")}/dm` : null;
+
+  if (!data.place) {
+    return (
+      <Card title="Where is the party?">
+        <p className="text-sm text-ink-300">The world doesn't say where the party is today. Pick the place to play in
+          (putting a place on the table marks the party there, too).</p>
+        <div className="mt-3 max-w-sm"><PlacePicker value={place} onChange={choose} /></div>
+      </Card>
+    );
+  }
+  const p = data.place;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <div className="text-xs text-ink-400">The party is at</div>
+          <h1 className="font-display text-2xl text-ink-100"><CardLink id={p.id} name={p.name} /></h1>
+          <div className="text-sm text-ink-400">
+            {[p.kind, p.within.length ? `in ${p.within.map((w) => w.name).join(", ")}` : null,
+              p.controller ? `held by ${p.controller.name}` : null].filter(Boolean).join(" · ")}
+            {" · "}<Day day={data.day} />
+          </div>
+        </div>
+        <div className="w-56"><PlacePicker value={place} onChange={choose} placeholder="Somewhere else…" /></div>
+        <TableStatus table={data.table} tabletop={tabletop} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)_22rem]">
+        <div className="space-y-4 lg:order-none">
+          <Here data={data} />
+        </div>
+        <div className="min-w-0 space-y-4">
+          <TableMaps data={data} tabletop={tabletop} onShown={load} />
+        </div>
+        <div className="space-y-4">
+          <WhatHappened table={data.table} writable={writable} onChanged={onChanged} />
+          <ComingUp writable={writable} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TableStatus({ table, tabletop }: { table: Tonight["table"]; tabletop: string | null }) {
+  const [tone, text] = !table.configured ? ["bg-ink-500", "No tabletop linked"]
+    : table.reachable ? ["bg-emerald-400", "Tabletop connected"] : ["bg-rose-400", "Tabletop not answering"];
+  return (
+    <div className="ml-auto flex items-center gap-3 text-sm text-ink-300">
+      <span className="flex items-center gap-2"><span aria-hidden className={cx("h-2.5 w-2.5 rounded-full", tone)} />{text}</span>
+      {tabletop && <a href={tabletop} target="_blank" rel="noreferrer" className="tap inline-flex items-center rounded-md px-2 text-ember-300 hover:text-ember-200">Open the tabletop ↗</a>}
+    </div>
+  );
+}
+
+/** Who's here, each with the one line the DM keeps to themselves; creatures; what's said here. */
+function Here({ data }: { data: Tonight }) {
+  return (
+    <>
+      <Card title="Who's here">
+        {!data.here.length && <p className="text-sm text-ink-400">Nobody the world knows of.</p>}
+        <ul className="space-y-2">
+          {data.here.map((c) => (
+            <li key={c.id} className="rounded-lg border border-ink-700/70 bg-ink-950/40 p-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <CardLink id={c.id} name={c.name} className="text-ink-100" />
+                <span className="text-xs text-ink-400">{c.role ?? c.faction?.name ?? ""}</span>
+              </div>
+              {c.where && <div className="text-xs text-ink-400">in {c.where.name}</div>}
+              {c.secret && (
+                <div className="mt-1.5 rounded-md border border-dashed border-violet-400/70 px-2 py-1 text-xs text-violet-200"
+                  title="Only you see this: their top goal, a secret they were part of lately, or what they most want">
+                  {c.secret}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {data.creatures.length > 0 && (
+        <Card title="Creatures">
+          <ul className="space-y-1 text-sm">
+            {data.creatures.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-baseline gap-x-2">
+                <CardLink id={m.id} name={m.name} />
+                {m.count && m.count > 1 && <span className="text-ink-400">×{m.count}</span>}
+                {m.challenge !== null && <Badge tone="slate">CR {m.challenge}</Badge>}
+                {m.where && <span className="text-xs text-ink-400">in {m.where.name}</span>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {data.rumours.length > 0 && (
+        <Card title="Rumours here">
+          <ul className="space-y-2 text-sm text-ink-200">
+            {data.rumours.map((r) => (
+              <li key={r.id}>{quoted(r.dialogue ?? "")}{r.speaker && <span className="text-ink-400"> · {r.speaker.name}</span>}
+                {r.accuracy && r.accuracy !== "True" && <Badge tone="violet" className="ml-1.5">{r.accuracy === "False" ? "untrue" : "exaggerated"}</Badge>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
+/** The maps made of this place (and of the places holding it): one press puts one on the table. */
+function TableMaps({ data, tabletop, onShown }: { data: Tonight; tabletop: string | null; onShown: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const show = async (m: Tonight["maps"][number]) => {
+    setBusy(m.id); setError(null);
+    try {
+      await api.toTable(m.place?.id ?? data.place!.id, { branch: "main", day: null, map_doc_id: m.id, mark_visited: true });
+      onShown();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const ready = data.table.configured && data.table.reachable;
+  return (
+    <Card title="On the table" subtitle={tabletop ? "Paint fog and move tokens on the tabletop." : undefined}>
+      <ErrorBox error={error} />
+      {!data.maps.length && (
+        <p className="text-sm text-ink-400">No maps are made of {data.place?.name} yet. Open it on the map to make one.</p>
+      )}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {data.maps.map((m) => {
+          const showing = data.table.showing === m.vtt_map_id;
+          return (
+            <li key={m.id} className={cx("overflow-hidden rounded-xl border bg-ink-950/40",
+              showing ? "border-ember-400" : "border-ink-700/70")}>
+              <div className="aspect-[4/3] bg-ink-800">
+                {m.thumb && <img src={m.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />}
+              </div>
+              <div className="flex items-center gap-2 p-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm text-ink-100">{m.name}</div>
+                  {m.place && m.place.id !== data.place?.id && <div className="truncate text-xs text-ink-400">{m.place.name}</div>}
+                </div>
+                {showing ? <span className="text-xs text-ember-300">showing</span> : (
+                  <Button disabled={!ready || busy !== null} onClick={() => show(m)}
+                    title={ready ? "Put this map on the table" : "The tabletop isn't answering"}>
+                    {busy === m.id ? "Showing…" : "Show"}
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+/** One box for what just happened at the table: always a line in tonight's log (which the next forecast reads); ticked,
+ * it also goes through the quick-capture review into canon now. */
+function WhatHappened({ table, writable, onChanged }: { table: Tonight["table"]; writable: boolean; onChanged: () => void }) {
+  const [text, setText] = useState("");
+  const [canon, setCanon] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [logged, setLogged] = useState<string | null>(null);
+  const [capture, setCapture] = useState<string | null>(null);
+  const logs = table.configured;
+  const send = async () => {
+    const line = text.trim();
+    if (!line) return;
+    setBusy(true); setError(null);
+    try {
+      if (logs) await api.sessionNote(line);
+      setLogged(logs ? "In tonight's log." : null);
+      if ((canon || !logs) && writable) setCapture(line);
+      setText("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="What just happened?">
+      <ErrorBox error={error} />
+      <textarea value={text} onChange={(e) => { setText(e.target.value); setLogged(null); }} rows={3} aria-label="What just happened?"
+        placeholder="Sela slipped out the back with the ledger…"
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); }}
+        className="w-full resize-y rounded-md border border-ink-600 bg-ink-950 px-2.5 py-2 text-sm text-ink-100 focus:border-ember-500 focus:outline-none" />
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        {writable && (
+          <label className="flex items-center gap-1.5 text-ink-300">
+            <input type="checkbox" checked={canon || !logs} disabled={!logs} onChange={(e) => setCanon(e.target.checked)} />
+            Also add it to canon now
+          </label>
+        )}
+        <Button variant="primary" className="ml-auto" disabled={busy || !text.trim() || (!logs && !writable)} onClick={send}>
+          {busy ? "Logging…" : logs ? "Log it" : "Add to canon…"}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-ink-400">
+        {logs ? "Every line goes into tonight's log, which the next forecast reads." : "No tabletop is linked, so there's no session log: lines go to canon instead."}
+        {logged && <span className="ml-1 text-emerald-300">{logged}</span>}
+      </p>
+      {capture !== null && (
+        <QuickCapture initial={capture} isSession onClose={() => setCapture(null)} onChanged={onChanged} />
+      )}
+    </Card>
+  );
+}
+
+/** Pick where the party is playing (any place in the world). */
+function PlacePicker({ value, onChange, placeholder = "Choose a place…" }: { value: string; onChange: (id: string) => void; placeholder?: string }) {
+  const [places, setPlaces] = useState<NamedDoc[]>([]);
+  useEffect(() => { api.names(["Location"], "main", null).then(setPlaces).catch(() => undefined); }, []);
+  return <RefPicker value={value} choices={places} onChange={onChange} placeholder={placeholder} />;
+}
+
+/** Speech in quote marks, unless it already has them. */
+function quoted(t: string) {
+  const s = t.trim();
+  return /^["“'‘]/.test(s) ? s : `“${s}”`;
+}

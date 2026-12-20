@@ -1716,6 +1716,42 @@ def place_tokens(place_id: str, body: TokensBody) -> dict[str, Any]:
         raise HTTPException(404, str(e)) from e
 
 
+@router.get("/session")
+def session_screen(place: str | None = None) -> dict[str, Any]:
+    """The Session screen (#245): where the party is today (or ``place``), who's there with a line for the DM,
+    rumours, maps of it, and what the table shows."""
+    from graph.tonight import tonight
+    from graph.world import WorldView
+    from vtt_link import client
+    docs = _store().all_documents(MAIN)
+    out = tonight(WorldView(docs, WorldView(docs).today()), place)
+    table: dict[str, Any] = {"configured": client.configured(), "reachable": False, "showing": None}
+    if table["configured"]:
+        try:
+            shown = client.table_state().get("map")
+            table["reachable"] = True
+            table["showing"] = shown.get("id") if isinstance(shown, dict) else shown
+        except client.VTTError:
+            pass
+    return {**out, "table": table}
+
+
+class SessionNoteBody(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/session/note")
+def session_note(body: SessionNoteBody) -> dict[str, Any]:
+    """A line for tonight's log on the table (what the next forecast reads)."""
+    from vtt_link import client
+    if not client.configured():
+        raise HTTPException(409, "No tabletop is linked, so there is no session log to write to")
+    try:
+        return client.add_note(body.text.strip())
+    except client.VTTError as e:
+        raise HTTPException(502, str(e)) from e
+
+
 @router.get("/vtt/session-log")
 def vtt_session_log() -> dict[str, Any]:
     """The table's session log as a summary for the next forecast."""

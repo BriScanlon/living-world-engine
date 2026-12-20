@@ -175,6 +175,11 @@ def session_log() -> list[dict[str, Any]]:
     return _call("GET", "/api/session-log")["entries"]
 
 
+def add_note(text: str) -> dict[str, Any]:
+    """A line in the table's session log (what feeds the next forecast)."""
+    return _call("POST", "/api/session-log", json={"text": text})
+
+
 def upload_map(data: bytes, filename: str, *, title: str, tags: list[str] | None = None,
                push: bool = False) -> dict[str, Any]:
     """Add a finished image to the VTT library as-is (no AI), optionally putting it on the table."""
