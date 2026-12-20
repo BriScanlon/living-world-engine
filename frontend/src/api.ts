@@ -158,9 +158,22 @@ export interface EventBrief {
   location: Ref | null;
   caused_by: { id: string; title: string } | null;
   reasoning: string | null;
+  /** why it happened, as the forecast recorded it (graph/briefing.py why_of): the actor's intent and what they knew */
+  why?: EventWhy | null;
   reactions?: EventBrief[];
   affected?: (Ref & { type: string })[];
   woken?: { id: string; name: string; distance: number; path: string[] }[];
+}
+
+export interface EventWhy {
+  agent: Ref | null;
+  action: string | null;
+  reasoning: string | null;
+  round: number | null;
+  goal: Ref | null;
+  answering: { id: string; title: string } | null;
+  /** what the actor knew (or believed) that day of the things it acted on, and since when */
+  knew: { id: string; name: string; kind: "KNOWS" | "BELIEVES"; confidence: number | null; since: number | null }[];
 }
 
 export interface RelShift {
@@ -200,6 +213,8 @@ export interface Rumor {
   about_event: { id: string; title: string } | null;
   /** 0: heard near the event; more: passed on town to town that many times (simulation/news.py) */
   hops?: number;
+  /** the towns a passed-on rumour came through, first telling first (empty when heard where it began) */
+  trail?: { id: string; place: Ref | null; day: number | null }[];
 }
 
 export interface Briefing {
@@ -280,7 +295,9 @@ export interface Commit {
 
 export interface IngestRow {
   type: string; id: string; text: string; change: "new" | "changed" | "ended"; needs?: string[];
-  name?: string | null; detail?: string | null;
+  name?: string | null; detail?: string | null; aliases?: string[];
+  /** the note's lines naming what this is about (a match by name: extraction doesn't say which line it read) */
+  lines?: { n: number; text: string }[];
 }
 export interface IngestReview { skip: string[]; rename: Record<string, string>; retype: Record<string, string>; merge: Record<string, string> }
 

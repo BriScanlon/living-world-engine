@@ -48,6 +48,9 @@ def test_forecast_branch_diff_cherry_pick_merge(store):
     assert len(b["ripples"]) == 4  # the four sentences of the demo summary
     assert b["in_canon"] == 0
     assert b["offscreen"] and b["rumors"]
+    # why it happened (#248): an off-screen event carries its actor's intent; a rumour its trail (empty if heard where it began)
+    assert any(e["why"] and e["why"]["agent"] and e["why"]["reasoning"] for e in b["offscreen"])
+    assert all(isinstance(r["trail"], list) for r in b["rumors"])
     vane = next(r for r in b["shifts"]["relationships"]
                 if r["from"]["id"] == "Character/lord-aldric-vane" and r["to"]["id"] == "Faction/the-lantern-company")
     assert vane["after"] < vane["before"]

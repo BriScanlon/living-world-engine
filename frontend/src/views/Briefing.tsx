@@ -8,7 +8,7 @@ import {
   accuracyTone, Badge, Button, Card, Clock, cx, Empty, ErrorBox, inputCls, signed, Spinner, TrustBar, visibilityTone,
 } from "../ui";
 import { ask } from "../dialogs";
-import { GameIcon, GitMerge, Icon, LayoutGrid, Mail, MapIcon, RotateCcw, Square, Undo2 } from "../icons";
+import { GameIcon, GitMerge, Icon, LayoutGrid, Lightbulb, Mail, MapIcon, RotateCcw, Route, Square, Undo2 } from "../icons";
 
 type Tab = "ripples" | "offscreen" | "shifts" | "rumors" | "intents" | "raw";
 
@@ -34,6 +34,55 @@ function Who({ ev }: { ev: EventBrief }) {
   );
 }
 
+/** Why it happened, inline: who chose it and why, the goal it served, what it answered, and what they knew that day
+ * of the things they acted on (graph/briefing.py ``why_of``). Falls back to the bare reasoning. */
+function Why({ ev }: { ev: EventBrief }) {
+  const w = ev.why;
+  if (!w) return ev.reasoning ? <p className="mt-1 text-xs italic text-ink-400">“{ev.reasoning}”</p> : null;
+  return (
+    <div className="mt-1 rounded-md border-l-2 border-ember-600/50 bg-ink-950/40 py-1 pl-2 pr-1 text-xs text-ink-400">
+      <p>
+        <Icon of={Lightbulb} className="mr-1 text-ember-300" />
+        <span className="font-medium text-ink-300">Why: </span>
+        {w.agent && <><L r={w.agent} day={ev.day} className="text-ink-200" /> </>}
+        {w.action && <>chose to <span className="text-ink-200">{w.action.replace(/_/g, " ")}</span></>}
+        {w.goal && <> for the goal <L r={w.goal} day={ev.day} className="text-ink-200" /></>}
+        {w.answering && <>{w.action ? "," : ""} answering <span className="text-ink-200">{w.answering.title}</span></>}
+        {w.reasoning && <span className="italic">: “{w.reasoning}”</span>}
+      </p>
+      {!!w.knew.length && (
+        <p className="mt-0.5">
+          <span className="text-ink-300">Knew then: </span>
+          {w.knew.map((k, i) => (
+            <span key={k.id + i}>{i > 0 && "; "}<L r={k} day={ev.day} className="text-ink-200" />{" "}
+              <span title={k.since != null ? `Since day ${k.since}` : undefined}>
+                ({k.kind === "KNOWS" ? "knew" : `believed${k.confidence != null ? ` ${Math.round(k.confidence * 100)}%` : ""}`}
+                {k.since != null && <>, since <Day day={k.since} short /></>})
+              </span>
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Ticked off-screen events, kept per forecast across reloads (until the forecast is merged or discarded). */
+const pickKey = (branch: string) => `lwe-briefing-picks:${branch}`;
+/** Events left unticked when a forecast was re-run, kept per session and canon save so the re-run doesn't offer
+ * them again (matched by title and actors, since a re-run makes new ids). */
+const asideKey = (run: Record<string, any> | null | undefined) =>
+  run ? `lwe-briefing-aside:${run.session_label ?? run.session_number}@${run.base_commit ?? ""}` : null;
+const asideId = (e: EventBrief) => `${e.title}|${e.actors.map((a) => a.id).sort().join(",")}`;
+function readJson<T>(key: string | null, fallback: T): T {
+  if (!key) return fallback;
+  try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; }
+}
+function writeJson(key: string | null, value: unknown) {
+  if (!key) return;
+  try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
+
 export default function Briefing({ branches, selected, onSelect, onChanged, onInCanon, onMerged }: {
   branches: Branch[];
   selected: string | null;
@@ -51,7 +100,11 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("ripples");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPickedState] = useState<Set<string>>(new Set());
+  const setPicked = useCallback((s: Set<string>) => {
+    setPickedState(s);
+    if (selected) writeJson(pickKey(selected), s.size ? [...s] : null);
+  }, [selected]);
   const [busy, setBusy] = useState<string | null>(null);
   const [vtt, setVtt] = useState(false);
 
@@ -68,7 +121,8 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
     try {
       const d = await api.diff("main", selected);
       setData(d);
-      setPicked(new Set());
+      const ids = new Set(d.offscreen.map((e) => e.id));
+      setPickedState(new Set(readJson<string[]>(pickKey(selected), []).filter((i) => ids.has(i))));
       onInCanon?.(selected, d.in_canon ?? 0);
     } catch (e) {
       setError((e as Error).message);
@@ -143,6 +197,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               title="Make the whole forecast canon (3-way apply if canon has moved since)"
               onClick={async () => await ask({ title: "Merge the whole forecast?", body: "Everything in it becomes canon, and the forecast is closed. A merge can be undone from canon's history.", yes: "Merge all" }) &&
                 act("merge", () => api.merge(selected!, true), () => {
+                  writeJson(pickKey(selected!), null);
                   setData(null);
                   onMerged?.(selected!, "The whole forecast was merged into canon.");
                 })}
@@ -154,6 +209,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               title="Copy only the ticked off-screen events (and their consequences) into canon; the rest is discarded"
               onClick={async () => await ask({ title: `Merge the ${picked.size} ticked event(s) into canon?`, body: "Everything not ticked is discarded with the forecast.", yes: "Merge ticked" }) &&
                 act("pick", () => api.cherryPick(selected!, [...picked], true), (r) => {
+                  writeJson(pickKey(selected!), null);
                   setData(null);
                   onMerged?.(selected!, `${picked.size} ticked event(s) were merged into canon (${r.count} documents); the rest of the forecast was discarded.`);
                 })}
@@ -162,8 +218,15 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
             </Button>
             <Button
               disabled={!!busy || running}
-              onClick={async () => await ask({ title: "Discard this forecast and run it again?", body: "A fresh forecast runs from the same notes; this one is thrown away.", yes: "Discard and re-run", danger: true }) &&
+              onClick={async () => await ask({ title: "Discard this forecast and run it again?", body: picked.size ? `A fresh forecast runs from the same notes; this one is thrown away. The ${data ? data.offscreen.length - picked.size : ""} off-screen events you left unticked won't be offered again.` : "A fresh forecast runs from the same notes; this one is thrown away.", yes: "Discard and re-run", danger: true }) &&
                 act("rerun", () => api.rerun(selected!), (r) => {
+                  // what was left unticked isn't offered again (only once something was ticked: else nothing was chosen)
+                  if (data && picked.size) {
+                    const key = asideKey(data.run);
+                    const before = readJson<string[]>(key, []);
+                    writeJson(key, [...new Set([...before, ...data.offscreen.filter((e) => !picked.has(e.id)).map(asideId)])]);
+                  }
+                  writeJson(pickKey(selected!), null);
                   setNotice(`Re-running as ${r.branch}…`);
                   setData(null);
                   onSelect(r.branch);
@@ -176,6 +239,7 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
               disabled={!!busy}
               onClick={async () => await ask({ title: "Discard this forecast?", body: "Nothing in it reaches canon. This cannot be undone.", yes: "Discard", danger: true }) &&
                 act("discard", () => api.discard(selected!), () => {
+                  writeJson(pickKey(selected!), null);
                   setNotice("Forecast discarded.");
                   setData(null);
                   onSelect(null);
@@ -286,7 +350,7 @@ function EventLine({ ev, depth = 0 }: { ev: EventBrief; depth?: number }) {
         </div>
         <Who ev={ev} />
         {ev.summary && <p className="mt-1 text-sm text-ink-300">{ev.summary}</p>}
-        {ev.reasoning && <p className="mt-1 text-sm italic text-ink-400">“{ev.reasoning}”</p>}
+        <Why ev={ev} />
       </div>
       {ev.reactions?.map((r) => <EventLine key={r.id} ev={r} depth={depth + 1} />)}
     </div>
@@ -328,7 +392,11 @@ function Ripples({ data }: { data: BriefingT }) {
 // ---------------------------------------------------------------------------- 2. off-screen
 function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<string>; setPicked: (s: Set<string>) => void }) {
   const [hideClocks, setHideClocks] = useState(true);
-  const evs = data.offscreen.filter((e) => !(hideClocks && e.event_type === "goal_progress"));
+  const aside = useMemo(() => new Set(readJson<string[]>(asideKey(data.run), [])), [data.run]);
+  const [showAside, setShowAside] = useState(false);
+  const setAside = data.offscreen.filter((e) => aside.has(asideId(e)));
+  const evs = data.offscreen.filter((e) => !(hideClocks && e.event_type === "goal_progress")
+    && (showAside || !aside.has(asideId(e))));
   const byDay = useMemo(() => {
     const m = new Map<number, EventBrief[]>();
     for (const e of evs) m.set(e.day, [...(m.get(e.day) ?? []), e]);
@@ -339,21 +407,48 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
     s.has(id) ? s.delete(id) : s.add(id);
     setPicked(s);
   };
+  /** tick (or untick) every one of ``list`` */
+  const pickAll = (list: EventBrief[], on: boolean) => {
+    const s = new Set(picked);
+    for (const e of list) on ? s.add(e.id) : s.delete(e.id);
+    setPicked(s);
+  };
+  const AllNone = ({ list, what }: { list: EventBrief[]; what: string }) => (
+    <span className="inline-flex gap-1 text-xs">
+      <button type="button" className="tap rounded px-1.5 text-ink-400 hover:text-ember-300 disabled:opacity-40" disabled={list.every((e) => picked.has(e.id))}
+        onClick={() => pickAll(list, true)} title={`Tick ${what}`}>all</button>
+      <span className="text-ink-600">/</span>
+      <button type="button" className="tap rounded px-1.5 text-ink-400 hover:text-ember-300 disabled:opacity-40" disabled={!list.some((e) => picked.has(e.id))}
+        onClick={() => pickAll(list, false)} title={`Untick ${what}`}>none</button>
+    </span>
+  );
   return (
     <Card
       title="Off-screen events & faction moves"
-      subtitle="Tick events to cherry-pick them (with their consequences) into canon."
+      subtitle="Tick events to cherry-pick them (with their consequences) into canon. Your ticks are kept if you leave and come back."
       actions={
-        <label className="flex items-center gap-2 text-xs text-ink-300">
-          <input type="checkbox" checked={hideClocks} onChange={(e) => setHideClocks(e.target.checked)} /> hide goal-clock ticks
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          {!!evs.length && <span className="text-xs text-ink-400">Pick <AllNone list={evs} what="every event shown" /></span>}
+          <label className="flex items-center gap-2 text-xs text-ink-300">
+            <input type="checkbox" checked={hideClocks} onChange={(e) => setHideClocks(e.target.checked)} /> hide goal-clock ticks
+          </label>
+        </div>
       }
     >
+      {!!setAside.length && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-ink-800 bg-ink-950/40 px-3 py-2 text-xs text-ink-400">
+          {setAside.length} event{setAside.length === 1 ? "" : "s"} like ones you left unticked last run {showAside ? "shown, marked" : "hidden"}.
+          <button type="button" className="tap text-ember-300 hover:text-ember-400" onClick={() => setShowAside(!showAside)}>{showAside ? "Hide them" : "Show them"}</button>
+        </div>
+      )}
       {!evs.length && <Empty>Nothing happened off-screen.</Empty>}
       <div className="space-y-5">
         {byDay.map(([day, list]) => (
           <div key={day}>
-            <div className="mb-2 font-display text-sm text-ember-300"><Day day={day} capital /></div>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="font-display text-sm text-ember-300"><Day day={day} capital /></span>
+              {list.length > 1 && <AllNone list={list} what="this day's events" />}
+            </div>
             <ul className="space-y-2">
               {list.map((e) => (
                 <li key={e.id} className={cx("flex gap-3 rounded-lg border px-3 py-2", picked.has(e.id) ? "border-ember-500/60 bg-ember-500/5" : "border-ink-800 bg-ink-950/40")}>
@@ -363,12 +458,13 @@ function Offscreen({ data, picked, setPicked }: { data: BriefingT; picked: Set<s
                       <span className="text-sm font-medium text-ink-100">{e.title}</span>
                       <Badge tone="slate">{e.event_type === "letter" ? <><Icon of={Mail} /> letter</> : e.event_type.replace("_", " ")}</Badge>
                       <Badge tone={visibilityTone(e.visibility)}>{e.visibility}</Badge>
+                      {aside.has(asideId(e)) && <Badge tone="slate" title="Left unticked when the last run of this forecast was discarded">set aside last run</Badge>}
                       <OpenInVtt place={e.place} day={e.day} />
                     </div>
                     <Who ev={e} />
                     <p className="mt-0.5 text-sm text-ink-300">{e.summary}</p>
-                    {e.reasoning && <p className="mt-0.5 text-xs italic text-ink-400">“{e.reasoning}”</p>}
-                    {e.caused_by && <p className="mt-0.5 text-xs text-ink-400">↳ in response to <span className="text-ink-200">{e.caused_by.title}</span></p>}
+                    <Why ev={e} />
+                    {e.caused_by && !e.why?.answering && <p className="mt-0.5 text-xs text-ink-400">↳ in response to <span className="text-ink-200">{e.caused_by.title}</span></p>}
                   </div>
                 </li>
               ))}
@@ -619,12 +715,21 @@ function Rumors({ data }: { data: BriefingT }) {
               <figcaption className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-400">
                 <span>— {r.speaker ?? "someone"}, <L r={r.location} day={r.day} />, <Day day={r.day} short /></span>
                 <Badge tone={accuracyTone(r.accuracy)}>{r.accuracy}</Badge>
-                {!!r.hops && <span title="Carried here by travellers from a town that heard it first">passed on{r.hops > 1 ? ` ×${r.hops}` : ""}</span>}
+                {!!r.hops && !r.trail?.length && <span title="Carried here by travellers from a town that heard it first">passed on{r.hops > 1 ? ` ×${r.hops}` : ""}</span>}
                 <span className="ml-auto flex items-center gap-2">
                   <OpenInVtt place={r.place} day={r.day} />
                   <button type="button" className="text-ember-300 hover:text-ember-400" aria-label="Copy the dialogue" onClick={() => navigator.clipboard?.writeText(r.dialogue)}>copy</button>
                 </span>
               </figcaption>
+              {!!r.trail?.length && (
+                <div className="mt-1 text-xs text-ink-400" title="Carried here by travellers, town to town; words change a little at each telling">
+                  <Icon of={Route} className="mr-1" />Heard first at{" "}
+                  {r.trail.map((t, i) => (
+                    <span key={t.id}>{i > 0 && " → "}{t.place ? <L r={t.place} day={t.day ?? undefined} className="text-ink-200" /> : "somewhere"}{t.day != null && <> (<Day day={t.day} short />)</>}</span>
+                  ))}
+                  {" → "}<span className="text-ink-200">{r.location.name}</span> ({r.trail.length} telling{r.trail.length === 1 ? "" : "s"} on)
+                </div>
+              )}
               {r.about_event && <div className="mt-1 text-xs text-ink-400">Truth: {r.about_event.title}</div>}
             </figure>
           ))}
