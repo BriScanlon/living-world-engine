@@ -560,9 +560,14 @@ its planned docs on the in-memory `Job` (`plans`, `base` = branch head, `db`, `r
 nodes (refs moved, name added to `aliases`); refuses changes to non-new things. Saving checks `base` (409, `force`).
 Previews are lost on restart.
 
-Quick capture (`views/QuickCapture.tsx`, header **＋ New** / Ctrl+K in `App.tsx`, only on writable worlds): an ingest
+Quick capture (`views/QuickCapture.tsx`, header **＋ New** or the palette's *Jot down*, only on writable worlds): an ingest
 dry run of the text into `main` (`Quick note.md`, `is_session` = *This just happened*), then Ingest's exported `Review`.
 No backend of its own. The Codex reloads on `WROTE_EVENT`.
+
+Command palette (#249, `frontend/src/Palette.tsx`, Ctrl/⌘+K in `App.tsx`, header search box / phone icon opens it with
+what was typed): items `{group, label, hint, words, run}`, ranked by `score` (word starts, then letters in order);
+strong command matches, then `api.searchAtlas` hits on canon (`#/world/place/<id>`), then weaker ones, then *Jot down*
+(opens QuickCapture with the text). Write actions only when `writable`; add new actions there, only ones that exist.
 
 Search and travel: `atlas/search.search(w, q, view=)` covers Location, Province, Faction, Character, Monster, Item
 (`where` = location/parent/headquarters/province name; party view: Locations with `pv.place_state`); every card has
