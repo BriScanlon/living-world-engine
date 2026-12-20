@@ -466,6 +466,10 @@ from an SRD entry record it (`derived_from`) and keep its CC-BY attribution; you
   app), **the table** (the players' screen), **canon**, **forecast**, **rumours**, **factions**; no database or
   agent-model terms on DM screens (the Briefing's tabs: *What the party caused*, *Off-screen*, *What changed*,
   *Rumours and hooks*, *Why they did it*, *Technical diff*).
+* **Look** — the status menu's *Look* picks the app's colours and fonts, kept in this browser: **Classic** (as it always
+  was), **Lantern** (dark and warm), **Parchment** (ink on paper), **Slate** (dark and plain, gold accent) and
+  **Daylight** (light, for reading and prep). The map keeps its own Data / Parchment / Ink switch. Fonts are bundled
+  open-licence faces (Cinzel, IM Fell English SC, Inter; SIL OFL) from `@fontsource`, so nothing loads from outside.
 * **Canon history and undo** — every save to canon, newest first (the engine's own schema saves hidden unless asked
   for). **Undo to here…** first lists what would change back and which saves it takes back, then puts canon back as
   it was after that save with ONE new commit (`GraphStore.restore`: TerminusDB's patch from the head to that commit,

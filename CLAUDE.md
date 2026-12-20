@@ -897,6 +897,11 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
 
 ## Conventions
 
+- **Looks** (`frontend/src/looks.ts` + `looks.css`): `data-look` on <html> (localStorage `lwe-look`, set before the
+  first render in `main.tsx`; picker `LookPicker` in `JobTray.tsx`'s status menu) overrides the `@theme` variables:
+  the ink scale (950 = page ... 100 = text; light looks run it the other way), ember, fonts, and in light looks the
+  status colours (emerald/rose/amber/sky/violet -300 are dark there). So draw with `ink-*`/`ember-*`/those shades, never
+  raw hex or `white`/`black` text, or a look won't reach it. `ink-500` is not defined (it inherits).
 - **UI words** (epic #253): DM-facing text says **tabletop** (the VTT app), **the table** (players' screen),
   **canon**, **forecast**, **rumours** (British spelling in text; code ids stay `rumor`), **factions**; never
   "BDI", "TerminusDB", "epistemic", "docs" or "VTT" on a DM screen (admin pages may name settings).
