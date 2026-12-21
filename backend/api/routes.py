@@ -11,6 +11,8 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,7 @@ from atlas.service import atlas_path, atlas_state, bootstrap_sample, import_worl
 from config import get_settings
 from graph.briefing import build_briefing, load_run
 from graph.seed import DEMO_SESSION_SUMMARY, seed
-from graph.store import MAIN, GraphStoreError, get_store, store_for, to_branch_id
+from graph.store import MAIN, GraphStoreError, get_store, store_for, to_branch_id, to_display
 from graph.world import WorldView
 from ingestion import audio, documents
 from ingestion.pipeline import JOBS, Source, start_job
@@ -134,11 +136,47 @@ def _not_while_running(name: str, what: str) -> None:
                                  f"(run {run.id}); wait for it to finish")
 
 
+_CLOSING: set[tuple[str, str]] = set()  # (database, branch) being merged, cherry-picked or discarded now
+_CLOSING_LOCK = threading.Lock()
+
+
+@contextmanager
+def _closing(store, name: str, what: str):
+    """One merge, cherry-pick or discard of a forecast at a time, and plain words when it's already gone (a phone
+    that lost the reply to a long merge offered the buttons again, and the next press said "Unknown branch")."""
+    key = (store.db, to_branch_id(name))
+    with _CLOSING_LOCK:
+        if key in _CLOSING:
+            raise HTTPException(409, "This forecast is being merged into canon already: wait a moment and reload")
+        _CLOSING.add(key)
+    try:
+        if store.head(name) is None:
+            raise GraphStoreError("Unknown branch")
+    except GraphStoreError:
+        with _CLOSING_LOCK:
+            _CLOSING.discard(key)
+        shown = to_display(to_branch_id(name))
+        done = any(shown in (c.get("message") or "") and (c.get("message") or "").startswith(("[merge]", "[cherry-pick]"))
+                   for c in store.log(MAIN, 300))
+        raise HTTPException(410, "This forecast was already merged into canon" if done
+                            else f"This forecast is gone: it was merged or discarded, so there is nothing to {what}")
+    try:
+        yield
+    finally:
+        with _CLOSING_LOCK:
+            _CLOSING.discard(key)
+
+
 @router.post("/branches/{name:path}/merge")
 def merge(name: str, body: MergeBody | None = None) -> dict[str, Any]:
     body = body or MergeBody()
     _not_while_running(name, "merge")
     store = _store()
+    with _closing(store, name, "merge"):
+        return _merge(store, name, body)
+
+
+def _merge(store, name: str, body: MergeBody) -> dict[str, Any]:
     try:
         run = load_run(WorldView(store.all_documents(name)), name)
         res = store.merge(name, body.target, base_commit=(run or {}).get("base_commit"))
@@ -161,8 +199,13 @@ class CherryPickBody(BaseModel):
 @router.post("/branches/{name:path}/cherry-pick")
 def cherry_pick(name: str, body: CherryPickBody) -> dict[str, Any]:
     _not_while_running(name, "cherry-pick from")
+    store = _store()
+    with _closing(store, name, "merge"):
+        return _cherry_pick(store, name, body)
+
+
+def _cherry_pick(store, name: str, body: CherryPickBody) -> dict[str, Any]:
     try:
-        store = _store()
         run = load_run(WorldView(store.all_documents(name)), name)
         res = store.cherry_pick(name, body.event_ids, body.target)
         if body.target == MAIN:
@@ -178,10 +221,12 @@ def cherry_pick(name: str, body: CherryPickBody) -> dict[str, Any]:
 @router.delete("/branches/{name:path}")
 def discard(name: str) -> dict[str, Any]:
     _not_while_running(name, "discard")
-    try:
-        _store().delete_branch(name)
-    except (GraphStoreError, Exception) as e:  # noqa: BLE001
-        raise _err(e) from e
+    store = _store()
+    with _closing(store, name, "discard"):
+        try:
+            store.delete_branch(name)
+        except (GraphStoreError, Exception) as e:  # noqa: BLE001
+            raise _err(e) from e
     return {"deleted": name}
 
 

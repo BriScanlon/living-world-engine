@@ -71,11 +71,22 @@ def test_forecast_branch_diff_cherry_pick_merge(store):
 
     # merge the rest (main has diverged -> 3-way apply)
     out = store.merge(run.branch, "main", base_commit=b["run"]["base_commit"])
-    assert out["strategy"] in ("apply-patch", "document-3way")
+    assert out["strategy"] == "document-3way"
     after = build_briefing(store, "main", run.branch)
     assert after["stats"]["added"] == 0 and after["stats"]["changed"] == 0
     assert after["in_canon"] > 1
     assert main_before < {d["@id"] for d in store.all_documents("main")}
+
+    # pressed again after the branch closed (a phone lost the long merge's reply): plain words, not "Unknown branch"
+    from fastapi import HTTPException
+
+    from api.routes import _closing
+    store.delete_branch(run.branch)
+    for name, words in ((run.branch, "already merged"), ("forecast/never-made", "is gone")):
+        with pytest.raises(HTTPException) as gone:
+            with _closing(store, name, "merge"):
+                pass
+        assert gone.value.status_code == 410 and words in gone.value.detail
 
 
 def test_forecast_is_deterministic_in_mock_mode(store):

@@ -145,3 +145,35 @@ def test_an_unnamed_world_from_an_azgaar_upload_takes_the_maps_name(tmp_path, mo
     assert builder._uploaded_map_name({"source": "azgaar", "upload_id": "abc"}) == "Khorok"
     assert builder._uploaded_map_name({"source": "generate", "upload_id": "abc"}) is None
     assert builder._uploaded_map_name({"source": "azgaar", "upload_id": "missing"}) is None
+
+
+def test_a_merge_keeps_canons_own_edits_and_the_forecasts():
+    from graph.store import three_way
+    base = {"A": {"@id": "A", "name": "Vane", "role": "lord", "mood": "calm"},
+            "B": {"@id": "B", "name": "Mill"}}
+    src = {"A": {"@id": "A", "name": "Vane", "role": "exile", "mood": "calm"},  # the forecast exiled him
+           "B": {"@id": "B", "name": "Mill"},
+           "C": {"@id": "C", "name": "New town"}}
+    now = {"A": {"@id": "A", "name": "Lord Vane", "role": "lord", "mood": "angry"},  # the DM renamed him meanwhile
+           "B": {"@id": "B", "name": "Old mill"}}
+    out, conflicts = three_way(base, src, now)
+    got = {d["@id"]: d for d in out}
+    assert got["A"] == {"@id": "A", "name": "Lord Vane", "role": "exile", "mood": "angry"}
+    assert got["C"]["name"] == "New town" and "B" not in got  # untouched by the forecast: canon's stays
+    assert conflicts == []
+    now["A"]["role"] = "regent"  # both changed the same field: the forecast wins, and it's reported
+    out, conflicts = three_way(base, src, now)
+    assert conflicts == ["A"] and {d["@id"]: d for d in out}["A"]["role"] == "exile"
+
+
+def test_the_schema_as_terminusdb_returns_it_is_unchanged():
+    """A lone parent comes back as a string: the schema mustn't be committed again on every start-up."""
+    import json
+    from graph.schema import SCHEMA
+    from graph.store import _schema_eq
+    for c in SCHEMA:
+        if c.get("@inherits"):
+            back = json.loads(json.dumps(c))
+            if len(back["@inherits"]) == 1:
+                back["@inherits"] = back["@inherits"][0]
+            assert _schema_eq(c, back), c["@id"]

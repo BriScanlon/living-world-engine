@@ -332,35 +332,28 @@ class GraphStore:
               message: str | None = None) -> dict[str, Any]:
         """Merge ``source`` into ``target``.
 
-        If ``target`` has not moved since the fork we fast-forward via rebase; otherwise we
-        apply the 3-way patch (fork-point -> source head) onto ``target``.
+        If ``target`` has not moved since the fork we fast-forward via rebase; otherwise a field-level 3-way merge
+        (fork point -> source head, applied over ``target`` as it is now) is written as ONE commit, so all references
+        resolve together. A field both sides changed takes the forecast's value. TerminusDB's own ``apply`` did the
+        same but slowly: 25 s for 2,500 new documents in a small world, 199 s on a real one.
         """
         with self._lock:
             msg = message or f"[merge] {to_display(to_branch_id(source))} -> {target}"
             target_head = self.head(target)
-            c = self.client(target)
             if base_commit is None or base_commit == target_head:
-                res = c.rebase(branch=to_branch_id(source), message=msg, author=AUTHOR)
+                res = self.client(target).rebase(branch=to_branch_id(source), message=msg, author=AUTHOR)
                 return {"strategy": "fast-forward", "result": res}
-            try:
-                res = c.apply(base_commit, self.head(source), branch=to_branch_id(target),
-                              message=msg, author=AUTHOR)
-                return {"strategy": "apply-patch", "result": res}
-            except DatabaseError as e:
-                conflicts = _conflict_ids(e)
-                if not conflicts:
-                    raise
-            # Native patch conflicted (typically docs already cherry-picked into target in a slightly
-            # different shape). Fall back to a document-level 3-way merge — forecast wins on any doc
-            # it changed since the fork — written as ONE commit so all references resolve together.
             base = {d["@id"]: d for d in self.all_documents(target, commit=base_commit)}
             src = {d["@id"]: d for d in self.all_documents(source)}
-            changed = [d for i, d in src.items() if base.get(i) != d]
-            removed = [i for i in base if i not in src]
-            self.upsert(changed, target, msg + f" (3-way, {len(conflicts)} conflicts resolved forecast-wins)")
+            now = {d["@id"]: d for d in self.all_documents(target, commit=target_head)}
+            out, conflicts = three_way(base, src, now)
+            removed = [i for i in base if i not in src and i in now]
+            if out:
+                note = f" (3-way, {len(conflicts)} conflicts: forecast wins)" if conflicts else ""
+                self.upsert(out, target, msg + note)
             if removed:
                 self.delete(removed, target, msg + " (removals)")
-            return {"strategy": "document-3way", "conflicts": conflicts, "written": len(changed),
+            return {"strategy": "document-3way", "conflicts": conflicts, "written": len(out),
                     "removed": len(removed)}
 
     def cherry_pick(self, source: str, event_ids: list[str], target: str = MAIN) -> dict[str, Any]:
@@ -406,38 +399,52 @@ class GraphStore:
         return {"picked": sorted(picked), "count": len(out)}
 
 
-def _conflict_ids(err: DatabaseError) -> list[str]:
-    """Pull document ids out of an api:ApplyError conflict witness list."""
-    import json
-    import re
-
-    text = getattr(err, "message", None) or str(err)
-    m = re.search(r"\{.*\}", text, re.S)
-    try:
-        body = json.loads(m.group(0)) if m else {}
-    except ValueError:
-        body = {}
-    ids: list[str] = []
-    for w in body.get("api:witnesses", []) or []:
-        for v in w.values() if isinstance(w, dict) else []:
-            if isinstance(v, str) and "/data/" in v:
-                ids.append(v.split("/data/", 1)[1])
-            elif isinstance(v, dict) and isinstance(v.get("@id"), str):
-                ids.append(v["@id"].split("/data/", 1)[-1])
-        if isinstance(w, dict) and isinstance(w.get("@id"), str):
-            ids.append(w["@id"].split("/data/", 1)[-1])
-    return sorted(set(ids))
-
-
 def _version(name: str) -> str:
     # Accept a branch name (display or id) or a raw commit id.
     return to_branch_id(name)
 
 
+def three_way(base: dict[str, dict], src: dict[str, dict], now: dict[str, dict]) -> tuple[list[dict], list[str]]:
+    """What a merge of ``src`` (forked from ``base``) writes over ``now``: each document the source made or changed,
+    with only the fields the source changed laid over the target's copy (so the target's own edits to other fields
+    stay). Returns the documents and the ids where both sides changed a field differently (the source's value
+    wins)."""
+    out, conflicts = [], []
+    for i, s in src.items():
+        b0 = base.get(i)
+        if s == b0:
+            continue
+        t = now.get(i)
+        if t is None or b0 is None:  # new in the source, or gone from the target: the source's copy
+            if t is not None and t != s:
+                conflicts.append(i)
+            out.append(s)
+            continue
+        doc, clash = dict(t), False
+        for k in set(b0) | set(s):
+            if b0.get(k) == s.get(k):
+                continue
+            if t.get(k) != b0.get(k) and t.get(k) != s.get(k):
+                clash = True
+            if k in s:
+                doc[k] = s[k]
+            else:
+                doc.pop(k, None)
+        if clash:
+            conflicts.append(i)
+        if doc != t:
+            out.append(doc)
+    return out, conflicts
+
+
 def _schema_eq(a: dict, b: dict) -> bool:
+    """Whether two schema classes are the same. TerminusDB gives a lone parent back as ``"@inherits": "Entity"``,
+    not ``["Entity"]``: compared as written, every inheriting class looked changed, so each start-up committed the
+    schema again and moved canon, and forecasts begun before then could no longer merge by fast-forward."""
     def norm(x: Any) -> Any:
         if isinstance(x, dict):
-            return {k: norm(v) for k, v in x.items() if k != "@documentation"}
+            return {k: norm([v] if k == "@inherits" and isinstance(v, str) else v)
+                    for k, v in x.items() if k != "@documentation"}
         if isinstance(x, list):
             return sorted((norm(i) for i in x), key=repr)
         return x

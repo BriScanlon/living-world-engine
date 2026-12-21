@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Day } from "../calendar";
-import { api, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api";
+import { api, ApiError, Branch, Briefing as BriefingT, EventBrief, PlaceRef } from "../api";
 import { navigate } from "../route";
 import { CardLink } from "./cardParts";
 import {
@@ -149,6 +149,16 @@ export default function Briefing({ branches, selected, onSelect, onChanged, onIn
       after?.(r);
       onChanged();
     } catch (e) {
+      // 410: the forecast is gone already. A long merge can outlast a phone's request, so the merge went through
+      // while the page saw nothing: show it as done rather than as an error.
+      if (e instanceof ApiError && e.status === 410 && selected) {
+        writeJson(pickKey(selected), null);
+        setData(null);
+        if (/already merged/.test(e.message)) onMerged?.(selected, "This forecast is already in canon.");
+        else { setNotice(e.message); onSelect(null); }
+        onChanged();
+        return;
+      }
       setError((e as Error).message);
     } finally {
       setBusy(null);
