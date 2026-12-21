@@ -788,7 +788,11 @@ shadow; `stamp` adds a contact shadow; `objects(layer)` = scatters expanded by `
 standing things sorted by `y`. Item seeds stay by document index, so give items `seed`s if their order may change.
 Pack tests force `studio_mock` with `object.__setattr__(settings, ...)`: the container's `.env` may set
 `VTT_STUDIO_MOCK=false`, and an earlier test module loads the (frozen) settings first. `docker compose cp` into the
-container needs `docker compose restart vtt` before the running server sees it. Settings `STUDIO_MOCK` (follows `MOCK_AI_PIPELINE`), `FLUX_CHECKPOINT`. Routes
+container needs `docker compose restart vtt` before the running server sees it. Settings `STUDIO_MOCK` (follows `MOCK_AI_PIPELINE`), `FLUX_CHECKPOINT`.
+Editor (#86): `vtt/frontend/src/studio/` (`StudioPage` = `/dm/studio` list and `/dm/studio/<id>`, `Editor.tsx`: history of
+whole documents, autosave `SAVE_MS` after the last change, the server's `preview.webp` swapped in once loaded, an SVG of
+the document's shapes over it in square units), `lib/studio.ts` (types, `studioApi`, `pointsOf`/`moved`/`boxOf` per
+layer kind). `/dm/...` pages are DM-only: the gateway's screen listener redirects them to the table. Routes
 `/api/studio/themes|packs...` are declared before `/api/studio/{doc_id}`. DM panel `dm/StudioPacks.tsx` (panel id
 `packs`; sync message `studio_pack` bumps `packsVersion`).
 

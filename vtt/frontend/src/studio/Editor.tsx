@@ -1,0 +1,658 @@
+/** The Studio editor's frame (#86, part 1): the map from the server's renderer with the document's shapes drawn over
+ * it, pan and zoom, grid and snapping, layers (show, lock, DM-only, order), select / move / nudge / duplicate /
+ * delete, undo and redo, autosave, and saving to the library or the table. Painting tools come in the next parts;
+ * until then any item can be edited as JSON. */
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ask, askText, inputCls } from '../dialogs'
+import { Button, Segmented, Toggle } from '../dm/ui'
+import {
+  ArrowLeft, Braces, ChevronDown, ChevronUp, CopyPlus, Eye, EyeOff, Grid3x3, Hand, Icon, Layers, Lock, LockOpen,
+  Magnet, Maximize, MousePointer2, Plus, Redo2, Send, Shuffle, Trash2, Undo2, ZoomIn, ZoomOut,
+} from '../icons'
+import {
+  boxOf, LAYER_WORDS, moved, newLayer, pointsOf, studioApi, type Catalogue, type Item, type Layer, type LayerKind,
+  type Lighting, type Note, type PathItem, type Room, type Shape, type Splat, type Stamp, type StudioDoc,
+} from '../lib/studio'
+
+type Tool = 'select' | 'pan'
+type Sel = { layer: number; item: number } | null
+type View = { x: number; y: number; z: number } // screen px of the map's corner, px per square
+const HISTORY = 100
+const SAVE_MS = 700
+const MIN_Z = 4
+const MAX_Z = 160
+
+/** Undo and redo over whole documents (they are small JSON); `set(next, false)` changes without a step, for drags. */
+function useHistory(start: StudioDoc | null) {
+  const [doc, setDoc] = useState<StudioDoc | null>(start)
+  const past = useRef<StudioDoc[]>([])
+  const future = useRef<StudioDoc[]>([])
+  const [, bump] = useState(0)
+  const set = useCallback((next: StudioDoc | ((d: StudioDoc) => StudioDoc), step = true) => {
+    setDoc((cur) => {
+      if (!cur) return cur
+      const n = typeof next === 'function' ? next(cur) : next
+      if (n === cur) return cur
+      if (step) {
+        past.current = [...past.current.slice(-HISTORY + 1), cur]
+        future.current = []
+        bump((v) => v + 1)
+      }
+      return n
+    })
+  }, [])
+  const undo = useCallback(() => setDoc((cur) => {
+    const prev = past.current.at(-1)
+    if (!cur || !prev) return cur
+    past.current = past.current.slice(0, -1)
+    future.current = [cur, ...future.current]
+    bump((v) => v + 1)
+    return prev
+  }), [])
+  const redo = useCallback(() => setDoc((cur) => {
+    const next = future.current[0]
+    if (!cur || !next) return cur
+    future.current = future.current.slice(1)
+    past.current = [...past.current, cur]
+    bump((v) => v + 1)
+    return next
+  }), [])
+  const reset = useCallback((d: StudioDoc) => { past.current = []; future.current = []; setDoc(d) }, [])
+  return { doc, set, undo, redo, reset, canUndo: past.current.length > 0, canRedo: future.current.length > 0 }
+}
+
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+
+export function Editor({ id }: { id: string }) {
+  const h = useHistory(null)
+  const { doc, set } = h
+  const [cat, setCat] = useState<Catalogue | null>(null)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
+  const [saveError, setSaveError] = useState('')
+  const [layerIdx, setLayerIdx] = useState(0)
+  const [sel, setSel] = useState<Sel>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [grid, setGrid] = useState(true)
+  const [snap, setSnap] = useState<'0' | '0.5' | '1'>('0.5')
+  const [view, setView] = useState<View>({ x: 0, y: 0, z: 24 })
+  const [shown, setShown] = useState('') // the preview picture on screen (kept until the next one has loaded)
+  const [version, setVersion] = useState(0)
+  const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
+  const [json, setJson] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const loaded = useRef<StudioDoc | null>(null)
+  const space = useRef(false)
+
+  // load
+  useEffect(() => {
+    studioApi.get(id).then((row) => { loaded.current = row.doc; h.reset(row.doc); setVersion(row.updated_at) },
+      (e: Error) => setError(e.message))
+    studioApi.catalogue().then(setCat, () => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  // fit the map in the window once it has loaded
+  const fit = useCallback(() => {
+    const el = box.current
+    if (!el || !doc) return
+    const z = Math.max(MIN_Z, Math.min(MAX_Z, Math.min((el.clientWidth - 32) / doc.squares_w, (el.clientHeight - 32) / doc.squares_h)))
+    setView({ z, x: (el.clientWidth - doc.squares_w * z) / 2, y: (el.clientHeight - doc.squares_h * z) / 2 })
+  }, [doc])
+  const fitted = useRef(false)
+  useEffect(() => { if (doc && !fitted.current) { fitted.current = true; fit() } }, [doc, fit])
+
+  // autosave: a quiet moment after the last change
+  useEffect(() => {
+    if (!doc || doc === loaded.current) return
+    setStatus('dirty')
+    const t = setTimeout(async () => {
+      setStatus('saving')
+      try {
+        const row = await studioApi.save(id, doc)
+        loaded.current = doc
+        setStatus('saved')
+        setSaveError('')
+        setVersion(row.updated_at)
+      } catch (e) {
+        setStatus('error')
+        setSaveError((e as Error).message)
+      }
+    }, SAVE_MS)
+    return () => clearTimeout(t)
+  }, [doc, id])
+
+  // the server's picture: fetched after each save, swapped in once loaded so the map never blinks
+  const width = doc ? Math.min(2048, doc.squares_w * 64) : 0
+  useEffect(() => {
+    if (!version || !width) return
+    const url = studioApi.preview(id, width, version)
+    const img = new Image()
+    img.onload = () => setShown(url)
+    img.src = url
+  }, [id, version, width])
+
+  const layer: Layer | undefined = doc?.layers[layerIdx]
+  const step = Number(snap)
+  const snapTo = (v: number) => (step ? Math.round(v / step) * step : Math.round(v * 100) / 100)
+
+  const setLayer = (i: number, fn: (l: Layer) => Layer, history = true) =>
+    set((d) => ({ ...d, layers: d.layers.map((l, j) => (j === i ? fn(l) : l)) }), history)
+  const setItem = (s: NonNullable<Sel>, fn: (it: Item) => Item) =>
+    setLayer(s.layer, (l) => ({ ...l, items: l.items.map((it, k) => (k === s.item ? fn(it) : it)) }))
+  const removeSel = () => {
+    if (!sel || !doc || doc.layers[sel.layer]?.locked) return
+    setLayer(sel.layer, (l) => ({ ...l, items: l.items.filter((_, k) => k !== sel.item) }))
+    setSel(null)
+  }
+  const duplicateSel = () => {
+    if (!sel || !doc) return
+    const l = doc.layers[sel.layer]
+    if (!l || l.locked || l.kind === 'lighting') return
+    const copy = moved(l.kind, structuredClone(l.items[sel.item]), 1, 1)
+    setLayer(sel.layer, (x) => ({ ...x, items: [...x.items, copy] }))
+    setSel({ layer: sel.layer, item: l.items.length })
+  }
+  const nudge = (dx: number, dy: number) => {
+    if (!sel || !doc || doc.layers[sel.layer]?.locked) return
+    const kind = doc.layers[sel.layer].kind
+    setItem(sel, (it) => moved(kind, it, dx, dy))
+  }
+
+  // mouse and touch
+  const toMap = (e: { clientX: number; clientY: number }) => {
+    const r = box.current!.getBoundingClientRect()
+    return [(e.clientX - r.left - view.x) / view.z, (e.clientY - r.top - view.y) / view.z] as [number, number]
+  }
+  const pointer = useRef<{ mode: 'pan' | 'move'; sx: number; sy: number; vx: number; vy: number; mx: number; my: number } | null>(null)
+
+  const hit = (p: [number, number]): Sel => {
+    if (!doc || !layer || layer.locked || !(layer.visible ?? true)) return null
+    let best: { k: number; area: number } | null = null
+    layer.items.forEach((it, k) => {
+      const b = boxOf(layer.kind, it)
+      if (!b || p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) return
+      const area = (b[2] - b[0]) * (b[3] - b[1])
+      if (!best || area <= best.area) best = { k, area } // the smallest (on top when equal) wins
+    })
+    return best ? { layer: layerIdx, item: (best as { k: number }).k } : null
+  }
+
+  const onDown = (e: ReactPointerEvent) => {
+    if (!doc) return
+    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    const [mx, my] = toMap(e)
+    const panning = tool === 'pan' || e.button === 1 || space.current
+    if (!panning && e.button === 0) {
+      const s = hit([mx, my])
+      setSel(s)
+      setJson(null)
+      if (s) {
+        pointer.current = { mode: 'move', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
+        return
+      }
+    }
+    pointer.current = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
+  }
+  const onMove = (e: ReactPointerEvent) => {
+    const p = pointer.current
+    if (!p) return
+    if (p.mode === 'pan') {
+      setView((v) => ({ ...v, x: p.vx + e.clientX - p.sx, y: p.vy + e.clientY - p.sy }))
+    } else {
+      const [mx, my] = toMap(e)
+      setDrag({ dx: snapTo(mx - p.mx), dy: snapTo(my - p.my) })
+    }
+  }
+  const onUp = () => {
+    const p = pointer.current
+    pointer.current = null
+    if (p?.mode === 'move' && drag && sel && (drag.dx || drag.dy)) nudge(drag.dx, drag.dy)
+    setDrag(null)
+  }
+  const zoomAt = (factor: number, cx?: number, cy?: number) => {
+    const el = box.current
+    if (!el) return
+    const px = cx ?? el.clientWidth / 2, py = cy ?? el.clientHeight / 2
+    setView((v) => {
+      const z = Math.max(MIN_Z, Math.min(MAX_Z, v.z * factor))
+      return { z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z }
+    })
+  }
+  // wheel: a non-passive listener, so the page itself doesn't scroll
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top)
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  })
+
+  // keys
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (typing(e.target)) return
+      const mod = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) h.redo(); else h.undo(); return }
+      if (mod && k === 'y') { e.preventDefault(); h.redo(); return }
+      if (mod && k === 'd') { e.preventDefault(); duplicateSel(); return }
+      if (mod) return
+      if (k === ' ') { space.current = true; e.preventDefault(); return }
+      if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSel(); return }
+      if (k === 'escape') { setSel(null); setJson(null); return }
+      if (k === 'v') setTool('select')
+      else if (k === 'h') setTool('pan')
+      else if (k === 'g') setGrid((g) => !g)
+      else if (k === 'f' || k === '0') fit()
+      else if (k === '+' || k === '=') zoomAt(1.25)
+      else if (k === '-') zoomAt(0.8)
+      else if (k.startsWith('arrow') && sel) {
+        e.preventDefault()
+        const d = e.shiftKey ? 0.1 : step || 0.5
+        nudge(k === 'arrowleft' ? -d : k === 'arrowright' ? d : 0, k === 'arrowup' ? -d : k === 'arrowdown' ? d : 0)
+      }
+    }
+    const up = (e: KeyboardEvent) => { if (e.key === ' ') space.current = false }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
+  })
+
+  // leaving with changes not yet saved
+  useEffect(() => {
+    const before = (e: BeforeUnloadEvent) => { if (status !== 'saved') e.preventDefault() }
+    window.addEventListener('beforeunload', before)
+    return () => window.removeEventListener('beforeunload', before)
+  }, [status])
+
+  const exportIt = async (push: boolean) => {
+    if (status !== 'saved') return
+    setSaveError('')
+    try {
+      await studioApi.exportIt(id, push)
+      setSaveError(push ? 'On the table, and in the library.' : 'Saved to the library.')
+    } catch (e) {
+      setSaveError((e as Error).message)
+    }
+  }
+
+  if (error) return <Shell><p className="p-6 text-rose-300">{error}</p></Shell>
+  if (!doc) return <Shell><p className="p-6 text-ink-400">Loading…</p></Shell>
+
+  const W = doc.squares_w, H = doc.squares_h
+  return (
+    <div className="flex h-full flex-col bg-ink-950 text-ink-100">
+      <header className="flex flex-wrap items-center gap-2 border-b border-ink-800 px-3 py-2">
+        <a href="/dm/studio" className="inline-flex items-center gap-1 text-sm text-ink-300 hover:text-ink-100"><Icon of={ArrowLeft} /> Studio</a>
+        <span className="w-56 shrink-0">
+          <input aria-label="Map title" className={inputCls} value={doc.title} maxLength={80}
+            onChange={(e) => set((d) => ({ ...d, title: e.target.value || 'Untitled map' }))} />
+        </span>
+        <span className={`text-xs ${status === 'error' ? 'text-rose-300' : 'text-ink-400'}`} role="status" title={saveError}>
+          {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Changed' : 'Not saved'}
+        </span>
+        <div className="mx-2 flex items-center gap-1">
+          <Button title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!h.canUndo} onClick={h.undo}><Icon of={Undo2} /></Button>
+          <Button title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!h.canRedo} onClick={h.redo}><Icon of={Redo2} /></Button>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button title="Select and move (V)" aria-label="Select" active={tool === 'select'} onClick={() => setTool('select')}><Icon of={MousePointer2} /></Button>
+          <Button title="Pan (H, or hold Space)" aria-label="Pan" active={tool === 'pan'} onClick={() => setTool('pan')}><Icon of={Hand} /></Button>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button title="Grid (G)" aria-label="Grid" active={grid} onClick={() => setGrid(!grid)}><Icon of={Grid3x3} /></Button>
+          <label className="flex items-center gap-1 text-xs text-ink-300" title="Snap moves to the grid">
+            <Icon of={Magnet} />
+            <select className={`${inputCls} py-1`} value={snap} onChange={(e) => setSnap(e.target.value as typeof snap)}>
+              <option value="0">Free</option><option value="0.5">½ square</option><option value="1">1 square</option>
+            </select>
+          </label>
+          <Button title="Zoom out (−)" aria-label="Zoom out" onClick={() => zoomAt(0.8)}><Icon of={ZoomOut} /></Button>
+          <Button title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomAt(1.25)}><Icon of={ZoomIn} /></Button>
+          <Button title="Fit (F)" aria-label="Fit the map" onClick={fit}><Icon of={Maximize} /></Button>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {saveError && status !== 'error' && <span className="text-xs text-ink-300">{saveError}</span>}
+          <Button variant="subtle" disabled={status !== 'saved'} onClick={() => exportIt(false)}>Save to library</Button>
+          <Button variant="primary" disabled={status !== 'saved'} onClick={() => exportIt(true)}><Icon of={Send} /> Put on the table</Button>
+        </div>
+      </header>
+      {status === 'error' && saveError && (
+        <p className="border-b border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">Couldn't save: {saveError}</p>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <LayersPanel doc={doc} active={layerIdx} cat={cat}
+          onPick={(i) => { setLayerIdx(i); setSel(null); setJson(null) }}
+          set={set} />
+        <div ref={box} className={`relative min-w-0 flex-1 touch-none overflow-hidden bg-ink-900 ${tool === 'pan' || drag === null && pointer.current?.mode === 'pan' ? 'cursor-grab' : 'cursor-default'}`}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px)`, width: W * view.z, height: H * view.z }}>
+            {shown ? <img src={shown} alt="" draggable={false} className="h-full w-full select-none" />
+              : <div className="h-full w-full animate-pulse bg-ink-800" />}
+            <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+              {grid && <GridLines w={W} h={H} z={view.z} />}
+              {layer && (layer.visible ?? true) && layer.items.map((it, k) => {
+                const on = sel?.layer === layerIdx && sel.item === k
+                const off = on && drag ? drag : { dx: 0, dy: 0 }
+                return (
+                  <g key={k} transform={`translate(${off.dx} ${off.dy})`}>
+                    <Outline kind={layer.kind} item={it} on={on} z={view.z} />
+                  </g>
+                )
+              })}
+            </svg>
+          </div>
+          {layer?.locked && <p className="absolute bottom-2 left-2 rounded bg-ink-950/80 px-2 py-1 text-xs text-ink-300">This layer is locked.</p>}
+        </div>
+        <Properties doc={doc} cat={cat} layerIdx={layerIdx} sel={sel} set={set} setItem={setItem}
+          json={json} setJson={setJson} onDelete={removeSel} onDuplicate={duplicateSel} />
+      </div>
+    </div>
+  )
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-full bg-ink-950 text-ink-100">
+      <header className="border-b border-ink-800 px-4 py-3">
+        <a href="/dm/studio" className="inline-flex items-center gap-1 text-sm text-ink-300 hover:text-ink-100"><Icon of={ArrowLeft} /> Studio</a>
+      </header>
+      {children}
+    </div>
+  )
+}
+
+function GridLines({ w, h, z }: { w: number; h: number; z: number }) {
+  const lines = useMemo(() => {
+    const out: string[] = []
+    for (let x = 0; x <= w; x++) out.push(`M${x} 0V${h}`)
+    for (let y = 0; y <= h; y++) out.push(`M0 ${y}H${w}`)
+    return out.join('')
+  }, [w, h])
+  return <path d={lines} fill="none" stroke="currentColor" className="text-ink-100/25" strokeWidth={1 / z} />
+}
+
+const line = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('')
+
+/** The shapes of one item, over the picture: thin lines, bolder when selected. */
+function Outline({ kind, item, on, z }: { kind: LayerKind; item: Item; on: boolean; z: number }) {
+  const sw = (on ? 2.5 : 1.2) / z
+  const cls = on ? 'text-ember-300' : 'text-sky-300/70'
+  const shape = (s: Shape, i: number) => {
+    if (s.kind === 'circle' && s.pts[0]) return <circle key={i} cx={s.pts[0][0]} cy={s.pts[0][1]} r={s.r ?? 1} />
+    if (s.kind === 'rect' && s.pts.length >= 2) {
+      const [[x0, y0], [x1, y1]] = s.pts
+      return <rect key={i} x={Math.min(x0, x1)} y={Math.min(y0, y1)} width={Math.abs(x1 - x0)} height={Math.abs(y1 - y0)} />
+    }
+    if (s.kind === 'stroke') return <path key={i} d={line(s.pts)} strokeWidth={s.width ?? 1} strokeOpacity={0.25} strokeLinecap="round" strokeLinejoin="round" />
+    return <path key={i} d={line(s.pts) + 'Z'} />
+  }
+  const g = (children: React.ReactNode) => (
+    <g className={cls} fill="none" stroke="currentColor" strokeWidth={sw} strokeDasharray={dash(on ? 0 : 4 / z)}>{children}</g>
+  )
+  switch (kind) {
+    case 'terrain':
+    case 'water': {
+      const sp = item as Splat
+      return g(<>{sp.shapes.map((s, i) => s.kind === 'stroke'
+        ? <g key={i}>{shape(s, i)}<path d={line(s.pts)} /></g> : shape(s, i))}</>)
+    }
+    case 'paths':
+      return g(<path d={line((item as PathItem).pts)} />)
+    case 'structures': {
+      const r = item as Room
+      return g(<>
+        <path d={line(r.pts) + 'Z'} />
+        {r.doors?.map((d, i) => <circle key={i} cx={d.at[0]} cy={d.at[1]} r={0.25} fill="currentColor" fillOpacity={0.5} />)}
+        {r.name && on && <text x={r.pts[0][0]} y={r.pts[0][1] - 0.3} fontSize={12 / z} fill="currentColor" stroke="none">{r.name}</text>}
+      </>)
+    }
+    case 'objects': {
+      if ('scatter' in item) return g(<>{(item.shapes ?? []).map(shape)}</>)
+      const st = item as Stamp
+      return g(<circle cx={st.x} cy={st.y} r={0.5 * (st.scale ?? 1)} />)
+    }
+    case 'lighting':
+      return g(<>{((item as Lighting).lights ?? []).map((l, i) => <circle key={i} cx={l.x} cy={l.y} r={l.radius ?? 4} />)}</>)
+    case 'notes': {
+      const n = item as Note
+      return g(<>
+        <circle cx={n.x} cy={n.y} r={0.3} fill="currentColor" />
+        <text x={n.x + 0.45} y={n.y + 0.15} fontSize={12 / z} fill="currentColor" stroke="none">{n.text.slice(0, 40)}</text>
+      </>)
+    }
+  }
+}
+const dash = (v: number) => (v ? `${v} ${v}` : undefined)
+
+function LayersPanel({ doc, active, cat, onPick, set }: {
+  doc: StudioDoc
+  active: number
+  cat: Catalogue | null
+  onPick: (i: number) => void
+  set: (fn: (d: StudioDoc) => StudioDoc) => void
+}) {
+  const kinds = (cat?.layers ?? Object.keys(LAYER_WORDS)) as LayerKind[]
+  const flip = (i: number, key: 'visible' | 'locked' | 'dm_only', dflt: boolean) =>
+    set((d) => ({ ...d, layers: d.layers.map((l, j) => (j === i ? { ...l, [key]: !(l[key] ?? dflt) } : l)) }))
+  const swap = (i: number, j: number) => {
+    if (j < 0 || j >= doc.layers.length) return
+    set((d) => {
+      const layers = [...d.layers];
+      [layers[i], layers[j]] = [layers[j], layers[i]]
+      return { ...d, layers }
+    })
+    onPick(j)
+  }
+  const add = (kind: LayerKind) => {
+    if (kind === 'lighting' && doc.layers.some((l) => l.kind === 'lighting')) return
+    set((d) => ({ ...d, layers: [...d.layers, newLayer(d, kind)] }))
+    onPick(doc.layers.length)
+  }
+  const rename = async (i: number) => {
+    const name = await askText({ title: 'Rename layer', value: doc.layers[i].name || LAYER_WORDS[doc.layers[i].kind], yes: 'Rename' })
+    if (name === null) return
+    set((d) => ({ ...d, layers: d.layers.map((l, j) => (j === i ? { ...l, name: name.trim().slice(0, 60) } : l)) }))
+  }
+  const remove = async (i: number) => {
+    const l = doc.layers[i]
+    if (l.items.length && !(await ask({ title: `Delete the layer ${l.name || LAYER_WORDS[l.kind]}?`, body: `Its ${l.items.length} item${l.items.length === 1 ? '' : 's'} go with it (Undo brings them back).`, yes: 'Delete', danger: true }))) return
+    set((d) => ({ ...d, layers: d.layers.filter((_, j) => j !== i) }))
+    onPick(Math.max(0, Math.min(i, doc.layers.length - 2)))
+  }
+  // top of the list = drawn last (on top), as in any paint program
+  const order = doc.layers.map((_, i) => i).reverse()
+  return (
+    <aside className="flex w-60 shrink-0 flex-col border-r border-ink-800 bg-ink-950" aria-label="Layers">
+      <div className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-ink-200"><Icon of={Layers} /> Layers</div>
+      <ul className="min-h-0 flex-1 overflow-y-auto px-1">
+        {order.map((i) => {
+          const l = doc.layers[i]
+          const visible = l.visible ?? true
+          return (
+            <li key={l.id}>
+              <div className={`group flex items-center gap-1 rounded-lg px-1 py-1 text-sm ${i === active ? 'bg-ember-500/15 ring-1 ring-ember-400/40' : 'hover:bg-ink-800'}`}>
+                <button type="button" className="min-w-0 flex-1 truncate px-1 text-left" onClick={() => onPick(i)} onDoubleClick={() => rename(i)} title="Double-click to rename">
+                  <span className={visible ? 'text-ink-100' : 'text-ink-400 line-through'}>{l.name || LAYER_WORDS[l.kind]}</span>
+                  <span className="ml-1 text-xs text-ink-400">{l.kind === 'lighting' ? '' : l.items.length}</span>
+                  {l.dm_only && <span className="ml-1 rounded bg-violet-500/20 px-1 text-[10px] text-violet-200">DM</span>}
+                </button>
+                <button type="button" className="rounded p-1 text-ink-300 hover:text-ink-100" title={visible ? 'Hide' : 'Show'} aria-label={visible ? 'Hide layer' : 'Show layer'} onClick={() => flip(i, 'visible', true)}><Icon of={visible ? Eye : EyeOff} /></button>
+                <button type="button" className="rounded p-1 text-ink-300 hover:text-ink-100" title={l.locked ? 'Unlock' : 'Lock'} aria-label={l.locked ? 'Unlock layer' : 'Lock layer'} onClick={() => flip(i, 'locked', false)}><Icon of={l.locked ? Lock : LockOpen} /></button>
+              </div>
+              {i === active && (
+                <div className="mb-1 flex flex-wrap items-center gap-1 px-2 pb-1">
+                  <Toggle checked={!!l.dm_only} onChange={() => flip(i, 'dm_only', l.kind === 'notes')} label={<span className="text-xs">DM only</span>} />
+                  <span className="ml-auto" />
+                  <button type="button" className="rounded p-1 text-ink-300 hover:text-ink-100" title="Up (drawn later)" aria-label="Move layer up" onClick={() => swap(i, i + 1)}><Icon of={ChevronUp} /></button>
+                  <button type="button" className="rounded p-1 text-ink-300 hover:text-ink-100" title="Down (drawn earlier)" aria-label="Move layer down" onClick={() => swap(i, i - 1)}><Icon of={ChevronDown} /></button>
+                  <button type="button" className="rounded p-1 text-ink-300 hover:text-rose-300" title="Delete layer" aria-label="Delete layer" onClick={() => remove(i)}><Icon of={Trash2} /></button>
+                </div>
+              )}
+            </li>
+          )
+        })}
+        {!doc.layers.length && <li className="px-2 py-1 text-xs text-ink-400">No layers yet: the map is all {doc.base ?? 'grass'}.</li>}
+      </ul>
+      <label className="border-t border-ink-800 p-2 text-xs text-ink-300">
+        <span className="mb-1 flex items-center gap-1"><Icon of={Plus} /> Add a layer</span>
+        <select className={`${inputCls} w-full`} value="" onChange={(e) => e.target.value && add(e.target.value as LayerKind)}>
+          <option value="">Choose…</option>
+          {kinds.map((k) => (
+            <option key={k} value={k} disabled={k === 'lighting' && doc.layers.some((l) => l.kind === 'lighting')}>{LAYER_WORDS[k]}</option>
+          ))}
+        </select>
+      </label>
+    </aside>
+  )
+}
+
+function Num({ label, value, onChange, min, max, step = 1 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
+  return (
+    <label className="block text-xs text-ink-300">
+      {label}
+      <input type="number" className={`${inputCls} mt-0.5 w-full`} value={value} min={min} max={max} step={step}
+        onChange={(e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) onChange(v) }} />
+    </label>
+  )
+}
+
+function Properties({ doc, cat, layerIdx, sel, set, setItem, json, setJson, onDelete, onDuplicate }: {
+  doc: StudioDoc
+  cat: Catalogue | null
+  layerIdx: number
+  sel: Sel
+  set: (fn: (d: StudioDoc) => StudioDoc, step?: boolean) => void
+  setItem: (s: NonNullable<Sel>, fn: (it: Item) => Item) => void
+  json: string | null
+  setJson: (v: string | null) => void
+  onDelete: () => void
+  onDuplicate: () => void
+}) {
+  const [jsonError, setJsonError] = useState('')
+  const layer = doc.layers[layerIdx]
+  const item = sel && doc.layers[sel.layer]?.items[sel.item]
+  const kind = sel ? doc.layers[sel.layer]?.kind : undefined
+  const locked = !!(sel && doc.layers[sel.layer]?.locked)
+  const applyJson = () => {
+    if (!sel || json === null) return
+    try {
+      const v = JSON.parse(json)
+      setItem(sel, () => v)
+      setJson(null)
+      setJsonError('')
+    } catch (e) {
+      setJsonError((e as Error).message)
+    }
+  }
+  const lighting = layer?.kind === 'lighting' ? (layer.items[0] as Lighting | undefined) : undefined
+
+  return (
+    <aside className="w-72 shrink-0 space-y-4 overflow-y-auto border-l border-ink-800 bg-ink-950 p-3 text-sm" aria-label="Properties">
+      {item && kind && sel ? (
+        <section className="space-y-2">
+          <h2 className="font-medium text-ink-200">Selected: {describe(kind, item)}</h2>
+          <div className="flex gap-1">
+            <Button variant="subtle" disabled={locked || kind === 'lighting'} onClick={onDuplicate} title="Duplicate (Ctrl+D)"><Icon of={CopyPlus} /> Duplicate</Button>
+            <Button variant="subtle" disabled={locked} onClick={onDelete} title="Delete (Del)"><Icon of={Trash2} /> Delete</Button>
+          </div>
+          {kind === 'objects' && !('scatter' in item) && (
+            <StampFields stamp={item as Stamp} stamps={cat?.stamps ?? []} disabled={locked} onChange={(st) => setItem(sel, () => st)} />
+          )}
+          {kind === 'structures' && (
+            <label className="block text-xs text-ink-300">Room name (lists it for one-click fog)
+              <input className={`${inputCls} mt-0.5 w-full`} disabled={locked} value={(item as Room).name ?? ''} maxLength={60}
+                onChange={(e) => setItem(sel, (it) => ({ ...(it as Room), name: e.target.value || null }))} />
+            </label>
+          )}
+          {json === null ? (
+            <Button disabled={locked} onClick={() => { setJson(JSON.stringify(item, null, 1)); setJsonError('') }}><Icon of={Braces} /> Edit as JSON</Button>
+          ) : (
+            <div className="space-y-1">
+              <textarea className={`${inputCls} h-64 w-full font-mono text-xs`} value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
+              {jsonError && <p className="text-xs text-rose-300">{jsonError}</p>}
+              <div className="flex gap-1">
+                <Button variant="primary" onClick={applyJson}>Apply</Button>
+                <Button variant="subtle" onClick={() => setJson(null)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        <p className="text-xs text-ink-400">
+          {layer ? <>Click a shape on <b className="text-ink-200">{layer.name || LAYER_WORDS[layer.kind]}</b> to select it; drag to move, arrows to nudge (Shift: finer).</> : 'Add a layer to start.'}
+        </p>
+      )}
+
+      {lighting && (
+        <section className="space-y-2">
+          <h2 className="font-medium text-ink-200">Light</h2>
+          <Segmented value={(['day', 'dusk', 'night'].includes(lighting.ambient ?? 'day') ? lighting.ambient ?? 'day' : 'day') as 'day' | 'dusk' | 'night'}
+            options={[{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }]}
+            onChange={(v) => set((d) => ({ ...d, layers: d.layers.map((l, j) => (j === layerIdx ? { ...l, items: [{ ...lighting, ambient: v }] } : l)) }))} />
+        </section>
+      )}
+
+      <section className="space-y-2">
+        <h2 className="font-medium text-ink-200">Map</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <Num label="Squares across" value={doc.squares_w} min={4} max={200} onChange={(v) => set((d) => ({ ...d, squares_w: Math.round(Math.max(4, Math.min(200, v))) }))} />
+          <Num label="Squares down" value={doc.squares_h} min={4} max={200} onChange={(v) => set((d) => ({ ...d, squares_h: Math.round(Math.max(4, Math.min(200, v))) }))} />
+        </div>
+        <label className="block text-xs text-ink-300">Ground under everything
+          <select className={`${inputCls} mt-0.5 w-full`} value={doc.base ?? 'grass'} onChange={(e) => set((d) => ({ ...d, base: e.target.value }))}>
+            {(cat?.materials ?? [doc.base ?? 'grass']).map((m) => <option key={m} value={m}>{words(m)}</option>)}
+          </select>
+        </label>
+        <div className="flex items-end gap-2">
+          <div className="flex-1"><Num label="Seed (the map's randomness)" value={doc.seed ?? 0} min={0} onChange={(v) => set((d) => ({ ...d, seed: Math.max(0, Math.round(v)) }))} /></div>
+          <Button title="Another seed" aria-label="Another seed" onClick={() => set((d) => ({ ...d, seed: Math.floor(Math.random() * 1e6) }))}><Icon of={Shuffle} /></Button>
+        </div>
+        <p className="text-xs text-ink-400">Saved at {doc.px_per_square ?? 140} px a square ({(doc.squares_w * (doc.px_per_square ?? 140)).toLocaleString()} px across), so the table's grid lands on its squares.</p>
+      </section>
+    </aside>
+  )
+}
+
+function StampFields({ stamp, stamps, disabled, onChange }: { stamp: Stamp; stamps: string[]; disabled: boolean; onChange: (s: Stamp) => void }) {
+  const list = stamps.includes(stamp.asset) ? stamps : [stamp.asset, ...stamps]
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <label className="col-span-2 block text-xs text-ink-300">Object
+        <select className={`${inputCls} mt-0.5 w-full`} disabled={disabled} value={stamp.asset} onChange={(e) => onChange({ ...stamp, asset: e.target.value })}>
+          {list.map((n) => <option key={n} value={n}>{words(n)}</option>)}
+        </select>
+      </label>
+      <Num label="Turn (degrees)" value={stamp.rot ?? 0} step={15} onChange={(v) => onChange({ ...stamp, rot: ((v % 360) + 360) % 360 })} />
+      <Num label="Size" value={stamp.scale ?? 1} step={0.1} min={0.1} max={10} onChange={(v) => onChange({ ...stamp, scale: Math.max(0.1, v) })} />
+      <div className="col-span-2"><Toggle checked={!!stamp.flip} onChange={(v) => onChange({ ...stamp, flip: v })} label="Mirrored" /></div>
+    </div>
+  )
+}
+
+/** `stairs.down` -> "stairs, down"; `forest_floor` -> "forest floor". */
+const words = (id: string) => id.replace(/_/g, ' ').replace(/\./g, ', ')
+
+function describe(kind: LayerKind, item: Item): string {
+  switch (kind) {
+    case 'terrain':
+    case 'water':
+      return `${words((item as Splat).material)} (${(item as Splat).shapes.length} shape${(item as Splat).shapes.length === 1 ? '' : 's'})`
+    case 'paths':
+      return `${(item as PathItem).style}, ${pointsOf(kind, item).length} points`
+    case 'structures':
+      return (item as Room).name || `a room of ${(item as Room).pts.length} corners`
+    case 'objects':
+      return 'scatter' in item ? `clutter: ${item.scatter.map(words).join(', ')}` : words((item as Stamp).asset)
+    case 'lighting':
+      return 'the light'
+    case 'notes':
+      return 'a note'
+  }
+}
