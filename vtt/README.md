@@ -178,7 +178,12 @@ a random turn; R turns the selected one, Shift+R a quarter) and **Strew clutter*
 how many a square, how clumped). Tools find a layer of the right kind, or make one; ground painted over a river goes on
 a new layer above it, so it shows. *Art from packs* in the map's settings picks the asset packs whose pictures the map
 uses (and the browser shows). Built-in pictures come from `GET /api/studio/swatch/{material|object}/{name}.webp?px=`.
-Paths, rooms, walls and doors come in part 3. A map is JSON: its size in squares (default 28 x 28,
+Part 3: **Roads, rivers and walls** (P: click along the way, double-click or Enter
+finishes, Esc drops it; road, trail, path, river, stream, or a free-standing stone wall), **Rooms** (M: drag a box,
+or click a shape's corners; floor, walls, thickness; rooms may share walls) and **Doors and windows** (D: click on a
+wall; door, double, arch, window or secret, width, standing open). A selected path or room shows its corners and doors
+as handles: drag them, Alt+click to remove one. New ground, water and road layers go under objects and rooms; only
+trees, rocks and clutter (and pack art marked turnable) get a random turn. The zoom buttons sit on the map. A map is JSON: its size in squares (default 28 x 28,
 140 px per square at export, as the AI maps), a base material, and layers drawn bottom to top:
 
 * `terrain` and `water`: splats of a material (`grass`, `meadow`, `dirt`, `mud`, `forest_floor`, `gravel`, `sand`,
