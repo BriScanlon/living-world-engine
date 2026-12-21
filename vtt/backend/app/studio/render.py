@@ -208,9 +208,12 @@ class Renderer:
         am = Image.fromarray((a * 255).astype(np.uint8), "L")
         inner = np.asarray(am.filter(ImageFilter.GaussianBlur(1.2 * self.pps)), dtype=np.float32) / 255.0
         near = np.asarray(am.filter(ImageFilter.GaussianBlur(0.25 * self.pps)), dtype=np.float32) / 255.0
-        depth = np.clip((inner - 0.5) * 2, 0, 1)  # deeper towards the middle: darker
+        shallow = splat.material == "shallows"
+        depth = np.clip((inner - 0.5) * 2, 0, 1) * (0 if shallow else 1)  # deeper towards the middle: darker
         water = tex * (1 - 0.35 * depth[..., None])
         foam = np.clip((1 - near) * 3, 0, 1) * a  # a pale band at the shore
+        if shallow:  # broken water over the stones: ripples of foam all across
+            foam = np.maximum(foam, np.clip((map_noise(box, self.pps / 3, seed + 5) - 0.62) * 3, 0, 1) * a * 0.6)
         water = water * (1 - 0.45 * foam[..., None]) + np.array([214, 228, 226], np.float32) * 0.45 * foam[..., None]
         bank = np.clip(near * 1.6, 0, 1) * (1 - a) * 0.35  # wet, darker ground just outside
         land = region * (1 - bank[..., None])
@@ -227,7 +230,7 @@ class Renderer:
         else:
             self.terrain(canvas, splat, seed)
 
-    def room(self, canvas, room: Room, seed: int, dm: bool):
+    def room(self, canvas, room: Room, seed: int, dm: bool, shared: list | None = None):
         pts = [self.px(p) for p in room.pts]
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         t = room.thickness * self.pps
@@ -248,18 +251,24 @@ class Renderer:
         for x, y in local:
             wd.ellipse([x - t / 2, y - t / 2, x + t / 2, y + t / 2], fill=255)
         leaves = []
-        for door in room.doors:
+        own = len(room.doors)
+        for k, door in enumerate(list(room.doors) + list(shared or [])):
             if door.kind == "secret" and (self.for_table or not dm):
                 continue  # a secret door is just wall on the table
-            seg = _nearest_segment(local, (door.at[0] * self.pps - x0, door.at[1] * self.pps - y0))
+            at = (door.at[0] * self.pps - x0, door.at[1] * self.pps - y0)
+            seg = _nearest_segment(local, at)
             if seg is None:
                 continue
+            if k >= own:  # another room's door: only if it sits on this room's wall, and its leaf is drawn there
+                if math.hypot(at[0] - seg[0][0], at[1] - seg[0][1]) > t * 1.5 + 2:
+                    continue
             (cx, cy), (ux, uy) = seg
             half, deep = door.width * self.pps / 2, t
             quad = [(cx - ux * half - uy * deep, cy - uy * half + ux * deep), (cx + ux * half - uy * deep, cy + uy * half + ux * deep),
                     (cx + ux * half + uy * deep, cy + uy * half - ux * deep), (cx - ux * half + uy * deep, cy - uy * half - ux * deep)]
             wd.polygon(quad, fill=0)
-            leaves.append((door, (cx, cy), (ux, uy), half, t))
+            if k < own:
+                leaves.append((door, (cx, cy), (ux, uy), half, t))
         wa = np.asarray(wall, dtype=np.float32) / 255.0
         # shading: the floor darkens into its walls' feet, and the walls throw a shadow down-right outside
         near = np.asarray(wall.filter(ImageFilter.GaussianBlur(0.3 * self.pps)), np.float32) / 255.0
@@ -442,7 +451,9 @@ class Renderer:
                 elif layer.kind == "paths":
                     self.path(canvas, item, seed)
                 elif layer.kind == "structures":
-                    self.room(canvas, item, seed, dm=not self.for_table)
+                    # a door on a wall two rooms share opens both rooms' walls (a tavern's kitchen door)
+                    shared = [d for jj, other in enumerate(layer.items) if jj != ii for d in other.doors]
+                    self.room(canvas, item, seed, dm=not self.for_table, shared=shared)
 
                 elif layer.kind == "lighting":
                     self.light(canvas, item)

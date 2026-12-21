@@ -148,3 +148,33 @@ def test_dungeon_stamps_draw_at_their_footprint():
         assert img.getchannel("A").getbbox()  # something drawn
     for name in ("bones", "altar", "bed", "statue", "pillar", "rubble", "brazier", "decal.trap", "stairs.up"):
         assert name in stamps.STAMPS and stamps.draw(name, 60, 1).getchannel("A").getbbox()
+
+
+def test_a_door_on_a_shared_wall_opens_both_rooms():
+    """#80: a tavern's common room and kitchen share a wall; the door in it must not be blocked by the kitchen's."""
+    def tavern(door: bool) -> Document:
+        hall = {"pts": [[2, 2], [8, 2], [8, 8], [2, 8]], "floor": "snow", "wall": "stone_wall"}
+        if door:
+            hall["doors"] = [{"at": [8, 5], "width": 1.2, "kind": "door", "open": True}]
+        kitchen = {"pts": [[8, 2], [12, 2], [12, 8], [8, 8]], "floor": "snow", "wall": "stone_wall"}
+        return Document.model_validate({"squares_w": 14, "squares_h": 10, "px_per_square": 40, "base": "mud",
+                                        "layers": [{"id": "b", "kind": "structures", "items": [hall, kitchen]}]})
+    pps = 40
+    shut, open_ = _lum(render(tavern(False))), _lum(render(tavern(True)))
+    at = open_[5 * pps - 2:5 * pps + 2, 8 * pps - 3:8 * pps + 3].mean()
+    wall = shut[5 * pps - 2:5 * pps + 2, 8 * pps - 3:8 * pps + 3].mean()
+    snow = open_[5 * pps, 5 * pps]
+    assert abs(at - snow) < abs(wall - snow) / 2  # the doorway shows floor, not either room's wall
+
+
+def test_fords_and_bridges():
+    """#80: shallows draw as water you can see the bed through (lighter than the river), and bridges exist."""
+    from app.studio import stamps
+    doc = Document.model_validate({"squares_w": 12, "squares_h": 12, "px_per_square": 40, "base": "grass", "layers": [
+        {"id": "r", "kind": "paths", "items": [{"style": "river", "pts": [[6, 0], [6, 12]], "width": 4}]},
+        {"id": "f", "kind": "water", "items": [{"material": "shallows", "shapes": [{"kind": "rect", "pts": [[4, 5], [8, 7]]}]}]}]})
+    lum = _lum(render(doc))
+    assert lum[6 * 40 - 10:6 * 40 + 10, 220:260].mean() > lum[2 * 40 - 10:2 * 40 + 10, 220:260].mean() + 15
+    for name in ("bridge", "bridge.stone"):
+        img = stamps.draw(name, 50, 2)
+        assert img.size == (int(50 * 2.2), int(50 * 6.2)) and img.getchannel("A").getbbox()

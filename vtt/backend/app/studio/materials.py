@@ -211,6 +211,9 @@ MATERIALS = {
     "cobbles": lambda rng: _stones(rng, 140, (78, 72, 64), [(140, 132, 120), (124, 118, 110), (156, 148, 134)], 2.4, 7.0),
     "wood_planks": _planks,
     "water": _water,
+    # a ford's or a beach's shallow water: a pebbly bed seen through it (drawn as water, without depth)
+    "shallows": lambda rng: _ground(rng, [(0, (78, 112, 116)), (0.5, (98, 128, 128)), (1, (122, 146, 140))], 2600,
+                                    [(70, 94, 98), (140, 156, 146), (108, 120, 112)], (1.6, 4.0)),
     "stone_wall": _wall,
 }
 DEFAULT_FOR_PATH = {"road": "dirt", "trail": "dirt", "path": "gravel", "river": "water", "stream": "water"}
