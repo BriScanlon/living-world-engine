@@ -6,6 +6,8 @@ export {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, Check, Cloud, CloudRain, Copy, ExternalLink, Flame, Film, Hand,
   Hexagon, Image, LayoutGrid, Link, Map as MapIcon, Palette, Pencil, Play, RotateCcw, RotateCw, Ruler, Sparkles,
   Spline, SquareDashed, Trash2, Undo2, Upload, User, Users, X, Grid3x3, House, CircleDot, Eye, EyeOff,
+  Redo2, MousePointer2, ZoomIn, ZoomOut, Maximize, Plus, Lock, LockOpen, ChevronUp, ChevronDown, Send, Shuffle, Layers,
+  Magnet, CopyPlus, Braces,
 } from 'lucide-react'
 
 export function Icon({ of: Of, className = '', label }: { of: LucideIcon; className?: string; label?: string }) {

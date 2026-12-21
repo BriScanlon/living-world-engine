@@ -161,7 +161,16 @@ Model files and node IDs are documented in [`workflows/README.md`](workflows/REA
 ## Map Studio (epic #76)
 
 Hand-painted battle maps as editable documents, rendered on the server (phase 1, #77: the document, the renderer,
-storage and export; the browser editor comes in phase 2). A map is JSON: its size in squares (default 28 x 28,
+storage and export).
+
+**The editor** (#86, `/dm/studio`, *Map Studio* in the DM screen's header): the list of Studio maps (dungeon levels
+drawn from the World atlas arrive here too) and, per map, the server's picture with the document's shapes drawn
+over it. Pan (drag empty ground, the hand tool, Space or the middle button) and zoom (wheel, + / −, F fits); a grid and
+snapping (free, ½ or 1 square); layers to add, rename, reorder, hide, lock and mark DM-only; click a shape on the
+chosen layer to select it, drag or arrow keys (Shift: finer) to move it, Ctrl+D duplicates, Del deletes; Ctrl+Z / Ctrl+Shift+Z
+undo and redo; objects' kind, turn, size and mirroring, a room's name, any item as JSON; the map's size, ground and
+seed. Every change saves itself a moment later and the picture is drawn again; *Save to library* and *Put on the
+table* export it at true scale. Painting tools (brushes, objects, paths, rooms) come in the next parts. A map is JSON: its size in squares (default 28 x 28,
 140 px per square at export, as the AI maps), a base material, and layers drawn bottom to top:
 
 * `terrain` and `water`: splats of a material (`grass`, `meadow`, `dirt`, `mud`, `forest_floor`, `gravel`, `sand`,

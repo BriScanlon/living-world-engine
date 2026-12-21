@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DmPage } from './dm/DmPage'
 import { EmbedPage } from './dm/EmbedPage'
+import { StudioPage } from './studio/StudioPage'
 import { TablePage } from './table/TablePage'
 import './index.css'
 import './looks.css'
@@ -40,8 +41,10 @@ const Page = path.startsWith('/table')
   ? TablePage
   : path.startsWith('/dm/embed')
     ? EmbedPage
-    : path.startsWith('/dm')
-      ? DmPage
+    : path.startsWith('/dm/studio')
+      ? StudioPage
+      : path.startsWith('/dm')
+        ? DmPage
       : Home
 
 createRoot(document.getElementById('root')!).render(

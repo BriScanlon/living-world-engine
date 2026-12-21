@@ -19,7 +19,7 @@ import { DEFAULT_LAYOUT, loadLayout, normalize, sameLayout, saveLayout, type Lay
 import { Button, LookPicker } from './ui'
 import { Brand } from '../brand'
 import { ask, askText } from '../dialogs'
-import { ExternalLink, Icon, LayoutGrid, Link, RotateCw } from '../icons'
+import { Brush, ExternalLink, Icon, LayoutGrid, Link, RotateCw } from '../icons'
 
 /** /dm — the Dungeon Master's control panel (laptop / tablet). */
 export function DmPage() {
@@ -128,6 +128,9 @@ export function DmPage() {
               <Icon of={LayoutGrid} /> Edit layout
             </Button>
           )}
+          <a href="/dm/studio" className="inline-flex items-center gap-1 text-sm text-ember-300 hover:text-ember-200" title="Draw battle maps by hand">
+            <Icon of={Brush} /> Map Studio
+          </a>
           <EngineLink base={engineBase(config)} scene={sync.scene} />
           <ScreenLink toast={toast} />
           <LookPicker />
