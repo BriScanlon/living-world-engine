@@ -177,3 +177,12 @@ def test_other_actions_carry_no_letter(action):
     raw = AgentIntentLLM(action=action, target_id=None, reasoning="x", message="stray", about_id="Event/fire")
     intent, _ = _validate_intent(raw, "Character/queen", w, 0)
     assert intent.message is None and intent.about_id is None
+
+
+def test_hops_read_back_from_the_store_as_text_still_count():
+    """TerminusDB returns integers as text: `normalize` must turn every schema integer back into a number (a passed-on
+    rumour's ``"hops": "1"`` broke the next round's ``onward``)."""
+    from graph.schema import INT_FIELDS, normalize
+    assert {"hops", "in_world_start", "due_day"} <= INT_FIELDS
+    rumour = normalize({"@type": "Rumor", "@id": "Rumor/r", "hops": "1", "in_world_start": "12"})
+    assert rumour["hops"] == 1 and rumour["in_world_start"] == 12

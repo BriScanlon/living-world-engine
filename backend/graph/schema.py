@@ -447,13 +447,19 @@ SCHEMA: list[dict[str, Any]] = [
     },
 ]
 
-# Fields TerminusDB returns as strings that we want as ints (xsd:integer is arbitrary precision).
-INT_FIELDS = {
-    "in_world_start", "in_world_end", "resources", "influence", "value", "threat",
-    "clock_segments", "clock_progress", "ticks_every_days", "trust_score",
-    "session_number", "start_day", "end_day", "population", "area_cells", "level", "count", "troops", "prosperity", "treasury", "other_income", "width_px", "height_px",
-    "margin_px", "today", "due_day",
-}
+def _integer_fields() -> set[str]:
+    """Every field the schema stores as ``xsd:integer`` (plain or Optional)."""
+    out = set()
+    for c in SCHEMA:
+        for k, v in c.items():
+            if not k.startswith("@") and (v == "xsd:integer" or (isinstance(v, dict) and v.get("@class") == "xsd:integer")):
+                out.add(k)
+    return out
+
+
+# Fields TerminusDB returns as strings that we want as ints (xsd:integer is arbitrary precision). Taken from the
+# schema, so a new integer field can't be left out (``hops`` was, and broke forecasts once rumours were passed on).
+INT_FIELDS = _integer_fields() | {"start_day", "end_day"}
 # Set-valued fields that TerminusDB omits when empty.
 SET_FIELDS = {"aliases", "tags", "actors", "targets"}
 # Fields holding document links (used for dependency closure / integrity).
