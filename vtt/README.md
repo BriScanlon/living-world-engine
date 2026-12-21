@@ -170,7 +170,15 @@ snapping (free, ½ or 1 square); layers to add, rename, reorder, hide, lock and 
 chosen layer to select it, drag or arrow keys (Shift: finer) to move it, Ctrl+D duplicates, Del deletes; Ctrl+Z / Ctrl+Shift+Z
 undo and redo; objects' kind, turn, size and mirroring, a room's name, any item as JSON; the map's size, ground and
 seed. Every change saves itself a moment later and the picture is drawn again; *Save to library* and *Put on the
-table* export it at true scale. Painting tools (brushes, objects, paths, rooms) come in the next parts. A map is JSON: its size in squares (default 28 x 28,
+table* export it at true scale.
+Painting (#86 part 2): **Paint ground** (B: a material, brush size, soft and ragged edge; strokes of one material go
+into one splat; water and shallows on a water layer), **Rub out** (E: cuts the chosen ground or water layer),
+**Fill a box** (X), **Place objects** (O: the object browser, with search, groups and starred favourites, size,
+a random turn; R turns the selected one, Shift+R a quarter) and **Strew clutter** (C: tick several things, brush size,
+how many a square, how clumped). Tools find a layer of the right kind, or make one; ground painted over a river goes on
+a new layer above it, so it shows. *Art from packs* in the map's settings picks the asset packs whose pictures the map
+uses (and the browser shows). Built-in pictures come from `GET /api/studio/swatch/{material|object}/{name}.webp?px=`.
+Paths, rooms, walls and doors come in part 3. A map is JSON: its size in squares (default 28 x 28,
 140 px per square at export, as the AI maps), a base material, and layers drawn bottom to top:
 
 * `terrain` and `water`: splats of a material (`grass`, `meadow`, `dirt`, `mud`, `forest_floor`, `gravel`, `sand`,

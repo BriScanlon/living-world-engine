@@ -7,14 +7,24 @@ import { ask, askText, inputCls } from '../dialogs'
 import { Button, Segmented, Toggle } from '../dm/ui'
 import {
   ArrowLeft, Braces, ChevronDown, ChevronUp, CopyPlus, Eye, EyeOff, Grid3x3, Hand, Icon, Layers, Lock, LockOpen,
-  Magnet, Maximize, MousePointer2, Plus, Redo2, Send, Shuffle, Trash2, Undo2, ZoomIn, ZoomOut,
+  Magnet, Maximize, MousePointer2, PaintBucket, Plus, Redo2, Send, Shuffle, Sprout, Stamp as StampIcon, Trash2, Undo2,
+  ZoomIn, ZoomOut, Brush, Eraser,
 } from '../icons'
+import { packsApi, type PackSummary } from '../lib/api'
+import { packIds, useAssets, useFavourites, words } from './assets'
+import { ToolOptions, TOOL_WORDS, type BrushSet, type ObjectSet, type PaintTool, type ScatterSet } from './ToolOptions'
 import {
   boxOf, LAYER_WORDS, moved, newLayer, pointsOf, studioApi, type Catalogue, type Item, type Layer, type LayerKind,
-  type Lighting, type Note, type PathItem, type Room, type Shape, type Splat, type Stamp, type StudioDoc,
+  type Lighting, type Note, type PathItem, type Pt, type Room, type Scatter, type Shape, type Splat, type Stamp,
+  type StudioDoc,
 } from '../lib/studio'
 
-type Tool = 'select' | 'pan'
+type Tool = 'select' | 'pan' | PaintTool
+const PAINTING: Tool[] = ['brush', 'erase', 'fill', 'object', 'scatter']
+const WATERY = ['water', 'shallows']
+/** a drawn stroke keeps a point every this share of the brush's width */
+const STROKE_STEP = 0.25
+const MAX_SHAPES = 480 // per splat (the document allows 500)
 type Sel = { layer: number; item: number } | null
 type View = { x: number; y: number; z: number } // screen px of the map's corner, px per square
 const HISTORY = 100
@@ -81,6 +91,11 @@ export function Editor({ id }: { id: string }) {
   const [version, setVersion] = useState(0)
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
   const [json, setJson] = useState<string | null>(null)
+  const [brush, setBrush] = useState<BrushSet>({ material: 'dirt', size: 2, soft: 0.2, edge: 0.4 })
+  const [obj, setObj] = useState<ObjectSet>({ asset: 'tree.oak', scale: 1, randomTurn: true })
+  const [scatter, setScatter] = useState<ScatterSet>({ assets: [], size: 4, density: 0.8, clump: 0.7 })
+  const [live, setLive] = useState<{ pts: Pt[]; width: number; box?: boolean } | null>(null)
+  const { fav, toggle: toggleFav } = useFavourites()
   const box = useRef<HTMLDivElement>(null)
   const loaded = useRef<StudioDoc | null>(null)
   const space = useRef(false)
@@ -125,15 +140,24 @@ export function Editor({ id }: { id: string }) {
 
   // the server's picture: fetched after each save, swapped in once loaded so the map never blinks
   const width = doc ? Math.min(2048, doc.squares_w * 64) : 0
+  const [drawing, setDrawing] = useState(false)
+  const wanted = useRef('')
   useEffect(() => {
     if (!version || !width) return
+    // fetched once into a blob: the server sends previews no-store, so an <img> given the URL would fetch (and draw)
+    // it a second time and show the old picture meanwhile
     const url = studioApi.preview(id, width, version)
-    const img = new Image()
-    img.onload = () => setShown(url)
-    img.src = url
+    wanted.current = url
+    setDrawing(true)
+    fetch(url).then((r) => (r.ok ? r.blob() : null)).catch(() => null).then((blob) => {
+      if (wanted.current !== url) return // a newer picture was asked for meanwhile
+      if (blob) setShown((old) => { if (old.startsWith('blob:')) URL.revokeObjectURL(old); return URL.createObjectURL(blob) })
+      setDrawing(false)
+    })
   }, [id, version, width])
 
   const layer: Layer | undefined = doc?.layers[layerIdx]
+  const assets = useAssets(doc, cat)
   const step = Number(snap)
   const snapTo = (v: number) => (step ? Math.round(v / step) * step : Math.round(v * 100) / 100)
 
@@ -165,7 +189,7 @@ export function Editor({ id }: { id: string }) {
     const r = box.current!.getBoundingClientRect()
     return [(e.clientX - r.left - view.x) / view.z, (e.clientY - r.top - view.y) / view.z] as [number, number]
   }
-  const pointer = useRef<{ mode: 'pan' | 'move'; sx: number; sy: number; vx: number; vy: number; mx: number; my: number } | null>(null)
+  const pointer = useRef<{ mode: 'pan' | 'move' | 'paint'; sx: number; sy: number; vx: number; vy: number; mx: number; my: number } | null>(null)
 
   const hit = (p: [number, number]): Sel => {
     if (!doc || !layer || layer.locked || !(layer.visible ?? true)) return null
@@ -179,11 +203,93 @@ export function Editor({ id }: { id: string }) {
     return best ? { layer: layerIdx, item: (best as { k: number }).k } : null
   }
 
+  /** The layer a tool paints on: the chosen one if it is of that kind and unlocked, else the topmost such layer,
+   * else a new one on top. Returns the document (maybe with the new layer) and the layer's index. */
+  const target = (d: StudioDoc, kind: LayerKind): [StudioDoc, number] => {
+    const ok = (l: Layer | undefined) => !!l && l.kind === kind && !l.locked
+    if (ok(d.layers[layerIdx])) return [d, layerIdx]
+    // ground and water stack as painted: reuse the top layer of the kind only if no ground, water or road layer lies
+    // over it, else gravel painted across a river would go under the water
+    const flat = (l: Layer) => l.kind === 'terrain' || l.kind === 'water' || l.kind === 'paths'
+    for (let i = d.layers.length - 1; i >= 0; i--) {
+      if (ok(d.layers[i])) return [d, i]
+      if ((kind === 'terrain' || kind === 'water') && flat(d.layers[i])) break
+    }
+    const layer = newLayer(d, kind)
+    // a new ground or water layer goes under the objects and rooms, so it doesn't cover them
+    let at = d.layers.length
+    if (kind === 'terrain' || kind === 'water') while (at > 0 && !flat(d.layers[at - 1])) at--
+    const layers = [...d.layers]
+    layers.splice(at, 0, layer)
+    return [{ ...d, layers }, at]
+  }
+  const addItem = (kind: LayerKind, item: Item, merge?: (l: Layer) => Layer | null) => {
+    if (!doc) return
+    const [d, i] = target(doc, kind)
+    const l = d.layers[i]
+    const next = merge?.(l) ?? { ...l, items: [...l.items, item] }
+    set({ ...d, layers: d.layers.map((x, j) => (j === i ? next : x)) })
+    setLayerIdx(i)
+    return { layer: i, item: next.items.length - 1 }
+  }
+  const commitPaint = (pts: Pt[]) => {
+    if (!doc || !pts.length) return
+    const r = () => Math.floor(Math.random() * 1e6)
+    if (tool === 'brush' || tool === 'fill') {
+      const shape: Shape = tool === 'fill'
+        ? { kind: 'rect', pts: [pts[0], pts[pts.length - 1]] }
+        : pts.length === 1 ? { kind: 'circle', pts, r: brush.size / 2 } : { kind: 'stroke', pts, width: brush.size }
+      if (shape.kind === 'rect' && (Math.abs(pts[0][0] - pts.at(-1)![0]) < 0.25 || Math.abs(pts[0][1] - pts.at(-1)![1]) < 0.25)) return
+      const kind: LayerKind = WATERY.includes(brush.material) ? 'water' : 'terrain'
+      // strokes of one material, edge and softness go into the same splat, so a map isn't hundreds of them
+      addItem(kind, { material: brush.material, shapes: [shape], soft: brush.soft, edge: brush.edge }, (l) => {
+        const last = l.items.at(-1) as Splat | undefined
+        if (!last || last.material !== brush.material || (last.soft ?? 0.15) !== brush.soft || (last.edge ?? 0.35) !== brush.edge
+          || last.mask || last.shapes.length >= MAX_SHAPES) return null
+        return { ...l, items: [...l.items.slice(0, -1), { ...last, shapes: [...last.shapes, shape] }] }
+      })
+    } else if (tool === 'erase') {
+      const cur = doc.layers[layerIdx]
+      const kind: LayerKind = cur && (cur.kind === 'terrain' || cur.kind === 'water') ? cur.kind : 'terrain'
+      const [d, i] = target(doc, kind)
+      if (d !== doc) return // nothing of that kind to rub out
+      const cut: Shape = pts.length === 1 ? { kind: 'circle', pts, r: brush.size / 2, erase: true } : { kind: 'stroke', pts, width: brush.size, erase: true }
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = brush.size / 2
+      const hits = (b: number[] | null) => !!b && b[0] <= Math.max(...xs) + pad && b[2] >= Math.min(...xs) - pad && b[1] <= Math.max(...ys) + pad && b[3] >= Math.min(...ys) - pad
+      const l = d.layers[i]
+      const items = l.items.map((it) => {
+        const sp = it as Splat
+        return hits(boxOf(l.kind, sp)) && sp.shapes.length < 500 ? { ...sp, shapes: [...sp.shapes, cut] } : sp
+      })
+      set({ ...d, layers: d.layers.map((x, j) => (j === i ? { ...l, items } : x)) })
+      setLayerIdx(i)
+    } else if (tool === 'object') {
+      const [x, y] = pts[0]
+      const st: Stamp = { asset: obj.asset, x, y, scale: obj.scale, rot: obj.randomTurn ? Math.round(Math.random() * 360) : 0, seed: r() }
+      const s2 = addItem('objects', st)
+      if (s2) setSel(s2)
+    } else if (tool === 'scatter') {
+      if (!scatter.assets.length) return
+      const shape: Shape = pts.length === 1 ? { kind: 'circle', pts, r: scatter.size / 2 } : { kind: 'stroke', pts, width: scatter.size }
+      const sc: Scatter = { scatter: scatter.assets, shapes: [shape], density: scatter.density, clump: scatter.clump, seed: r() }
+      addItem('objects', sc)
+    }
+  }
+
   const onDown = (e: ReactPointerEvent) => {
     if (!doc) return
     ;(e.target as Element).setPointerCapture?.(e.pointerId)
     const [mx, my] = toMap(e)
     const panning = tool === 'pan' || e.button === 1 || space.current
+    if (!panning && e.button === 0 && PAINTING.includes(tool)) {
+      const p: Pt = tool === 'object' || tool === 'fill' ? [snapTo(mx), snapTo(my)] : [mx, my]
+      setSel(null)
+      setJson(null)
+      if (tool === 'object') { commitPaint([p]); return }
+      pointer.current = { mode: 'paint', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
+      setLive({ pts: [p], width: tool === 'scatter' ? scatter.size : brush.size, box: tool === 'fill' })
+      return
+    }
     if (!panning && e.button === 0) {
       const s = hit([mx, my])
       setSel(s)
@@ -200,6 +306,15 @@ export function Editor({ id }: { id: string }) {
     if (!p) return
     if (p.mode === 'pan') {
       setView((v) => ({ ...v, x: p.vx + e.clientX - p.sx, y: p.vy + e.clientY - p.sy }))
+    } else if (p.mode === 'paint') {
+      const [mx, my] = toMap(e)
+      setLive((lv) => {
+        if (!lv) return lv
+        if (lv.box) return { ...lv, pts: [lv.pts[0], [snapTo(mx), snapTo(my)]] }
+        const last = lv.pts.at(-1)!
+        if (Math.hypot(mx - last[0], my - last[1]) < Math.max(0.1, lv.width * STROKE_STEP)) return lv
+        return lv.pts.length >= 3900 ? lv : { ...lv, pts: [...lv.pts, [Math.round(mx * 100) / 100, Math.round(my * 100) / 100]] }
+      })
     } else {
       const [mx, my] = toMap(e)
       setDrag({ dx: snapTo(mx - p.mx), dy: snapTo(my - p.my) })
@@ -208,6 +323,11 @@ export function Editor({ id }: { id: string }) {
   const onUp = () => {
     const p = pointer.current
     pointer.current = null
+    if (p?.mode === 'paint') {
+      if (live) commitPaint(live.pts)
+      setLive(null)
+      return
+    }
     if (p?.mode === 'move' && drag && sel && (drag.dx || drag.dy)) nudge(drag.dx, drag.dy)
     setDrag(null)
   }
@@ -248,6 +368,14 @@ export function Editor({ id }: { id: string }) {
       if (k === 'escape') { setSel(null); setJson(null); return }
       if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
+      else if (k === 'b') setTool('brush')
+      else if (k === 'e') setTool('erase')
+      else if (k === 'x') setTool('fill')
+      else if (k === 'o') setTool('object')
+      else if (k === 'c') setTool('scatter')
+      else if (k === 'r' && sel && doc?.layers[sel.layer]?.kind === 'objects' && !doc.layers[sel.layer].locked) {
+        setItem(sel, (it) => ('scatter' in it ? it : { ...(it as Stamp), rot: (((it as Stamp).rot ?? 0) + (e.shiftKey ? 90 : 15)) % 360 }))
+      }
       else if (k === 'g') setGrid((g) => !g)
       else if (k === 'f' || k === '0') fit()
       else if (k === '+' || k === '=') zoomAt(1.25)
@@ -304,6 +432,10 @@ export function Editor({ id }: { id: string }) {
         <div className="flex items-center gap-1">
           <Button title="Select and move (V)" aria-label="Select" active={tool === 'select'} onClick={() => setTool('select')}><Icon of={MousePointer2} /></Button>
           <Button title="Pan (H, or hold Space)" aria-label="Pan" active={tool === 'pan'} onClick={() => setTool('pan')}><Icon of={Hand} /></Button>
+          <span className="mx-1 h-5 w-px bg-ink-700" />
+          {([['brush', Brush, 'B'], ['erase', Eraser, 'E'], ['fill', PaintBucket, 'X'], ['object', StampIcon, 'O'], ['scatter', Sprout, 'C']] as const).map(([t, of, key]) => (
+            <Button key={t} title={`${TOOL_WORDS[t]} (${key})`} aria-label={TOOL_WORDS[t]} active={tool === t} onClick={() => setTool(t)}><Icon of={of} /></Button>
+          ))}
         </div>
         <div className="flex items-center gap-1">
           <Button title="Grid (G)" aria-label="Grid" active={grid} onClick={() => setGrid(!grid)}><Icon of={Grid3x3} /></Button>
@@ -330,13 +462,20 @@ export function Editor({ id }: { id: string }) {
         <LayersPanel doc={doc} active={layerIdx} cat={cat}
           onPick={(i) => { setLayerIdx(i); setSel(null); setJson(null) }}
           set={set} />
-        <div ref={box} className={`relative min-w-0 flex-1 touch-none overflow-hidden bg-ink-900 ${tool === 'pan' || drag === null && pointer.current?.mode === 'pan' ? 'cursor-grab' : 'cursor-default'}`}
+        <div ref={box} className={`relative min-w-0 flex-1 touch-none overflow-hidden bg-ink-900 ${tool === 'pan' ? 'cursor-grab' : PAINTING.includes(tool) ? 'cursor-crosshair' : 'cursor-default'}`}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px)`, width: W * view.z, height: H * view.z }}>
             {shown ? <img src={shown} alt="" draggable={false} className="h-full w-full select-none" />
               : <div className="h-full w-full animate-pulse bg-ink-800" />}
             <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
               {grid && <GridLines w={W} h={H} z={view.z} />}
+              {live && (live.box && live.pts.length > 1
+                ? <rect x={Math.min(live.pts[0][0], live.pts[1][0])} y={Math.min(live.pts[0][1], live.pts[1][1])}
+                    width={Math.abs(live.pts[1][0] - live.pts[0][0])} height={Math.abs(live.pts[1][1] - live.pts[0][1])}
+                    className="text-ember-300" fill="currentColor" fillOpacity={0.3} stroke="currentColor" strokeWidth={2 / view.z} />
+                : <path d={live.pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('') + (live.pts.length === 1 ? 'l0.001 0' : '')}
+                    className={tool === 'erase' ? 'text-rose-300' : 'text-ember-300'} fill="none" stroke="currentColor" strokeOpacity={0.45}
+                    strokeWidth={live.width} strokeLinecap="round" strokeLinejoin="round" />)}
               {layer && (layer.visible ?? true) && layer.items.map((it, k) => {
                 const on = sel?.layer === layerIdx && sel.item === k
                 const off = on && drag ? drag : { dx: 0, dy: 0 }
@@ -348,9 +487,16 @@ export function Editor({ id }: { id: string }) {
               })}
             </svg>
           </div>
+          {(drawing || status === 'dirty' || status === 'saving') && (
+            <p className="absolute top-2 right-2 rounded bg-ink-950/80 px-2 py-1 text-xs text-ink-300" role="status">Drawing…</p>
+          )}
           {layer?.locked && <p className="absolute bottom-2 left-2 rounded bg-ink-950/80 px-2 py-1 text-xs text-ink-300">This layer is locked.</p>}
         </div>
         <Properties doc={doc} cat={cat} layerIdx={layerIdx} sel={sel} set={set} setItem={setItem}
+          tools={PAINTING.includes(tool) ? (
+            <ToolOptions tool={tool as PaintTool} materials={assets.materials} objects={assets.objects} brush={brush} setBrush={setBrush}
+              obj={obj} setObj={setObj} scatter={scatter} setScatter={setScatter} fav={fav} onFav={toggleFav} />
+          ) : null}
           json={json} setJson={setJson} onDelete={removeSel} onDuplicate={duplicateSel} />
       </div>
     </div>
@@ -390,7 +536,7 @@ function Outline({ kind, item, on, z }: { kind: LayerKind; item: Item; on: boole
       const [[x0, y0], [x1, y1]] = s.pts
       return <rect key={i} x={Math.min(x0, x1)} y={Math.min(y0, y1)} width={Math.abs(x1 - x0)} height={Math.abs(y1 - y0)} />
     }
-    if (s.kind === 'stroke') return <path key={i} d={line(s.pts)} strokeWidth={s.width ?? 1} strokeOpacity={0.25} strokeLinecap="round" strokeLinejoin="round" />
+    if (s.kind === 'stroke') return <path key={i} d={line(s.pts)} strokeWidth={s.width ?? 1} strokeOpacity={on ? 0.2 : 0.08} strokeLinecap="round" strokeLinejoin="round" />
     return <path key={i} d={line(s.pts) + 'Z'} />
   }
   const g = (children: React.ReactNode) => (
@@ -523,7 +669,8 @@ function Num({ label, value, onChange, min, max, step = 1 }: { label: string; va
   )
 }
 
-function Properties({ doc, cat, layerIdx, sel, set, setItem, json, setJson, onDelete, onDuplicate }: {
+function Properties({ doc, cat, layerIdx, sel, set, setItem, json, setJson, onDelete, onDuplicate, tools }: {
+  tools: React.ReactNode
   doc: StudioDoc
   cat: Catalogue | null
   layerIdx: number
@@ -555,6 +702,7 @@ function Properties({ doc, cat, layerIdx, sel, set, setItem, json, setJson, onDe
 
   return (
     <aside className="w-72 shrink-0 space-y-4 overflow-y-auto border-l border-ink-800 bg-ink-950 p-3 text-sm" aria-label="Properties">
+      {tools}
       {item && kind && sel ? (
         <section className="space-y-2">
           <h2 className="font-medium text-ink-200">Selected: {describe(kind, item)}</h2>
@@ -614,6 +762,7 @@ function Properties({ doc, cat, layerIdx, sel, set, setItem, json, setJson, onDe
           <div className="flex-1"><Num label="Seed (the map's randomness)" value={doc.seed ?? 0} min={0} onChange={(v) => set((d) => ({ ...d, seed: Math.max(0, Math.round(v)) }))} /></div>
           <Button title="Another seed" aria-label="Another seed" onClick={() => set((d) => ({ ...d, seed: Math.floor(Math.random() * 1e6) }))}><Icon of={Shuffle} /></Button>
         </div>
+        <PackPicker doc={doc} set={set} />
         <p className="text-xs text-ink-400">Saved at {doc.px_per_square ?? 140} px a square ({(doc.squares_w * (doc.px_per_square ?? 140)).toLocaleString()} px across), so the table's grid lands on its squares.</p>
       </section>
     </aside>
@@ -636,8 +785,6 @@ function StampFields({ stamp, stamps, disabled, onChange }: { stamp: Stamp; stam
   )
 }
 
-/** `stairs.down` -> "stairs, down"; `forest_floor` -> "forest floor". */
-const words = (id: string) => id.replace(/_/g, ' ').replace(/\./g, ', ')
 
 function describe(kind: LayerKind, item: Item): string {
   switch (kind) {
@@ -655,4 +802,27 @@ function describe(kind: LayerKind, item: Item): string {
     case 'notes':
       return 'a note'
   }
+}
+
+/** The asset packs whose art the map is drawn with: the first pack that has a thing wins, built-in art fills in. */
+function PackPicker({ doc, set }: { doc: StudioDoc; set: (fn: (d: StudioDoc) => StudioDoc) => void }) {
+  const [packs, setPacks] = useState<PackSummary[] | null>(null)
+  useEffect(() => { packsApi.list().then(setPacks, () => setPacks([])) }, [])
+  const on = packIds(doc)
+  if (!packs?.length && !on.length) return null
+  const toggle = (id: string) => {
+    const next = on.includes(id) ? on.filter((x) => x !== id) : [...on, id]
+    set((d) => ({ ...d, pack: next.length === 0 ? null : next.length === 1 ? next[0] : next }))
+  }
+  return (
+    <fieldset className="space-y-1">
+      <legend className="text-xs text-ink-300">Art from packs (first ticked wins)</legend>
+      {(packs ?? []).map((p) => (
+        <label key={p.id} className="flex items-center gap-2 text-xs text-ink-200">
+          <input type="checkbox" checked={on.includes(p.id)} onChange={() => toggle(p.id)} />
+          {p.title} <span className="text-ink-400">({p.counts.kept} kept)</span>
+        </label>
+      ))}
+    </fieldset>
+  )
 }

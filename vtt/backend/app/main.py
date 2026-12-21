@@ -776,6 +776,21 @@ async def studio_catalogue() -> dict:
     return catalogue()
 
 
+@app.get("/api/studio/swatch/{kind}/{name}.webp")
+async def studio_swatch(kind: str, name: str, px: int = 96):
+    """A small picture of a built-in material (a square of its tile at the maps' scale) or object (its stamp), for
+    the editor's browser. Pack art has its own files (``/api/studio/packs/{id}/files/...``)."""
+    from fastapi.responses import Response
+
+    from .studio.service import swatch
+    px = max(16, min(256, px))
+    try:
+        data = await asyncio.to_thread(swatch, kind, name, px)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/api/studio")
 async def studio_list() -> list[dict]:
     return svc.db.list_studio()
