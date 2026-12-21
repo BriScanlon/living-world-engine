@@ -792,7 +792,10 @@ container needs `docker compose restart vtt` before the running server sees it. 
 Editor (#86): `vtt/frontend/src/studio/` (`StudioPage` = `/dm/studio` list and `/dm/studio/<id>`, `Editor.tsx`: history of
 whole documents, autosave `SAVE_MS` after the last change, the server's `preview.webp` swapped in once loaded, an SVG of
 the document's shapes over it in square units), `lib/studio.ts` (types, `studioApi`, `pointsOf`/`moved`/`boxOf` per
-layer kind). `/dm/...` pages are DM-only: the gateway's screen listener redirects them to the table. Routes
+layer kind). `/dm/...` pages are DM-only: the gateway's screen listener redirects them to the table. Part 2: `ToolOptions.tsx` (brush, erase, fill, object, scatter settings and
+`ObjectBrowser`), `assets.ts` (`useAssets`: built-ins via `/api/studio/swatch/...`, then the doc's packs' art);
+`Editor.target` picks the layer a tool paints on (new ground/water layers stack above the last flat layer); previews are
+fetched once into a blob URL (they're no-store: an `<img>` fetched them twice and showed the old one meanwhile). Routes
 `/api/studio/themes|packs...` are declared before `/api/studio/{doc_id}`. DM panel `dm/StudioPacks.tsx` (panel id
 `packs`; sync message `studio_pack` bumps `packsVersion`).
 

@@ -148,3 +148,13 @@ def test_dungeon_stamps_draw_at_their_footprint():
         assert img.getchannel("A").getbbox()  # something drawn
     for name in ("bones", "altar", "bed", "statue", "pillar", "rubble", "brazier", "decal.trap", "stairs.up"):
         assert name in stamps.STAMPS and stamps.draw(name, 60, 1).getchannel("A").getbbox()
+
+
+def test_swatches_for_the_editor(client):
+    """#86: the editor's browser shows built-in materials and objects as small pictures."""
+    for kind, name in (("material", "cobbles"), ("object", "stairs.down"), ("object", "tree.oak")):
+        r = client.get(f"/api/studio/swatch/{kind}/{name}.webp?px=64")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+        assert Image.open(io.BytesIO(r.content)).size == (64, 64)
+    assert client.get("/api/studio/swatch/object/no-such.webp").status_code == 404
+    assert client.get("/api/studio/swatch/pack/x.webp").status_code == 404

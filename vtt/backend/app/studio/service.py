@@ -59,6 +59,27 @@ def catalogue() -> dict[str, Any]:
             "door_kinds": ["door", "double", "secret", "arch", "window"], "ambient": ["day", "dusk", "night"]}
 
 
+def swatch(kind: str, name: str, px: int) -> bytes:
+    """A material's look over two squares, or an object's stamp, ``px`` square (WebP, objects with alpha)."""
+    if kind == "material":
+        if name not in materials.MATERIALS:
+            raise KeyError(f"No material {name!r}")
+        img = materials.tiled(name, (px, px), px // 2, settings.data_dir)
+    elif kind == "object":
+        if name not in stamps.STAMPS:
+            raise KeyError(f"No object {name!r}")
+        img = stamps.draw(name, 140, 1)
+        img.thumbnail((px, px), Image.LANCZOS)
+        pad = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        pad.paste(img, ((px - img.width) // 2, (px - img.height) // 2), img)
+        img = pad
+    else:
+        raise KeyError(f"No kind {kind!r}")
+    buf = io.BytesIO()
+    img.save(buf, "WEBP", quality=85)
+    return buf.getvalue()
+
+
 def save_mask(doc_id: str, mask_id: str, data: bytes) -> str:
     """Store a painted mask (any image; kept as greyscale PNG). Returns its name for the document."""
     p = mask_path(doc_id, mask_id)
