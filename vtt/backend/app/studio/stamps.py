@@ -138,6 +138,41 @@ def stairs(pps: int, seed: int, down: bool = True) -> Image.Image:
     return img
 
 
+def bridge(pps: int, seed: int, stone: bool = False) -> Image.Image:
+    """A bridge two squares wide and six long, running top to bottom (turn it to lie across a river; ``scale``
+    lengthens it): planks across between rails and posts, or a stone deck between parapets."""
+    r = random.Random(seed)
+    img, d, x0, y0, w, h = _rect_canvas(pps, 2, 6)
+    lw = max(1, pps // 45)
+    if stone:
+        d.rectangle([x0, y0, x0 + w, y0 + h], fill=(132, 126, 116, 255), outline=INK, width=lw)
+        rows = 18
+        for k in range(rows):
+            yy = y0 + h * k / rows
+            off = (k % 2) * w / 6
+            for j in range(4):
+                xx = x0 + off + w * j / 3 - w / 6
+                if xx >= x0 + w:
+                    continue
+                g = r.randint(118, 150)
+                d.rectangle([max(x0, xx), yy, min(x0 + w, xx + w / 3), yy + h / rows], fill=(g, g - 4, g - 12, 255), outline=(70, 66, 60, 255))
+        for side in (x0, x0 + w - w * 0.14):
+            d.rectangle([side, y0, side + w * 0.14, y0 + h], fill=(104, 100, 94, 255), outline=INK, width=lw)
+        return img
+    planks = 22
+    for k in range(planks):
+        g = r.randint(-14, 14)
+        jog = r.uniform(-0.04, 0.04) * w
+        d.rectangle([x0 + jog, y0 + h * k / planks, x0 + w + jog, y0 + h * (k + 1) / planks - lw],
+                    fill=(138 + g, 98 + g, 58 + g, 255), outline=(70, 48, 28, 255), width=lw)
+    for side in (x0 + w * 0.04, x0 + w * 0.88):
+        d.rectangle([side, y0, side + w * 0.08, y0 + h], fill=(104, 72, 42, 255), outline=INK, width=lw)
+        for k in range(4):
+            py = y0 + h * k / 3
+            d.rectangle([side - w * 0.03, py - w * 0.07, side + w * 0.11, py + w * 0.07], fill=(86, 60, 36, 255), outline=INK, width=lw)
+    return img
+
+
 def chest(pps: int, seed: int) -> Image.Image:
     r = random.Random(seed)
     img, d, x0, y0, w, h = _rect_canvas(pps, 0.9, 0.6)
@@ -283,6 +318,8 @@ STAMPS: dict[str, Callable[[int, int], Image.Image]] = {
     "stairs.down": lambda pps, s: stairs(pps, s, True),
     "stairs.up": lambda pps, s: stairs(pps, s, False),
     "chest": chest,
+    "bridge": bridge,
+    "bridge.stone": lambda pps, seed: bridge(pps, seed, stone=True),
     "bones": bones,
     "table": table,
     "bed": bed,

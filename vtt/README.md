@@ -165,15 +165,18 @@ storage and export; the browser editor comes in phase 2). A map is JSON: its siz
 140 px per square at export, as the AI maps), a base material, and layers drawn bottom to top:
 
 * `terrain` and `water`: splats of a material (`grass`, `meadow`, `dirt`, `mud`, `forest_floor`, `gravel`, `sand`,
-  `snow`, `stone`, `flagstone`, `cobbles`, `wood_planks`, `water`, `stone_wall`) over shapes (`poly`, `circle`,
+  `snow`, `stone`, `flagstone`, `cobbles`, `wood_planks`, `water`, `shallows`, `stone_wall`) over shapes (`poly`, `circle`,
   `rect`, `stroke`, any of them `erase`) and/or a painted mask PNG, with a soft and a noise-broken edge (`soft`, `edge`
-  in squares / 0-1). Water gets depth and a foam line.
+  in squares / 0-1). Water gets depth and a foam line; `shallows` (a ford, a beach) is water with its pebbly bed
+  showing and broken water all across, no depth.
 * `paths`: `road`, `trail`, `path`, `river`, `stream` along points, `width` squares wide.
 * `structures`: rooms: a floor polygon, walls `thickness` thick, `doors` (`door`, `double`, `secret`, `arch`,
-  `window`) on the nearest wall. A secret door is wall on the table's copy. An optional `name` ("3. Guard post") lists
+  `window`) on the nearest wall. Rooms may share a wall (a tavern's hall and kitchen): a door on it opens both rooms'
+  walls of the same layer. A secret door is wall on the table's copy. An optional `name` ("3. Guard post") lists
   the room in the DM's **Rooms** panel: reveal, hide or frame a whole room in one click (`GET /api/maps/{id}/rooms`:
   named rooms if any are named, else every room of the visible layers; rooms on DM-only layers are marked secret).
-* `objects`: stamps (`tree.oak`, `tree.pine`, `tree.birch`, `bush`, `rock`, `crate`, `barrel` for now) at a point,
+* `objects`: stamps (trees, `bush`, `rock`, `crate`, `barrel`, `bridge` and `bridge.stone` (2 x 6 squares, turn them
+  across a river), stairs, dungeon furniture: `stamps.names()`) at a point,
   turned, scaled, flipped, tinted, with a soft shadow; `seed` varies each one.
 * `lighting`: ambient `day` / `dusk` / `night` / `#rrggbb` and point lights.
 * `notes`: DM-only pins.
