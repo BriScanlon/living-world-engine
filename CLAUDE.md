@@ -912,6 +912,12 @@ cd frontend && npx tsc --noEmit -p .            # and the same in vtt/frontend; 
   Note `transform_apply(scale=True)` also applies location and rotation (they default to on), so the old `box` baked
   its place and turn into the mesh with the object at the origin; the bmesh `box` does the same, and textures in object
   space depend on it.
+- **TerminusDB reads back** integers as text (`schema.normalize` converts every `xsd:integer` field, taken from the
+  schema: `hops` was missed once and failed forecasts) and a lone `@inherits` as a string, not a list (`_schema_eq`
+  allows for it; before, every start-up re-committed the schema, moving canon). A merge onto a moved canon is
+  `store.three_way` in Python, one commit (TerminusDB's `apply` took 199 s for a 2,466-document forecast; this ~2 s);
+  merge, cherry-pick and discard routes go through `routes._closing`: 409 while one is under way, 410 once the branch
+  is gone ("already merged" when canon's log has its merge), which the Briefing shows as done.
 - Git Bash rewrites `/app/...` in `docker compose exec backend python /app/...`: prefix `MSYS_NO_PATHCONV=1`.
 - Generated worlds (wizard and the demo, `DEMO_REGION`) are **regions** (`generate(..., region_km=, cell_km=,
   max_towns=, mesh="voronoi")`): ~20k km2 provinces, towns a day or two apart. `generate(seed)` with no region is the
