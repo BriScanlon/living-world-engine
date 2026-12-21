@@ -8,19 +8,23 @@ import { Button, Segmented, Toggle } from '../dm/ui'
 import {
   ArrowLeft, Braces, ChevronDown, ChevronUp, CopyPlus, Eye, EyeOff, Grid3x3, Hand, Icon, Layers, Lock, LockOpen,
   Magnet, Maximize, MousePointer2, PaintBucket, Plus, Redo2, Send, Shuffle, Sprout, Stamp as StampIcon, Trash2, Undo2,
-  ZoomIn, ZoomOut, Brush, Eraser,
+  ZoomIn, ZoomOut, Brush, Eraser, Route, BrickWall, DoorOpen,
 } from '../icons'
 import { packsApi, type PackSummary } from '../lib/api'
 import { packIds, useAssets, useFavourites, words } from './assets'
-import { ToolOptions, TOOL_WORDS, type BrushSet, type ObjectSet, type PaintTool, type ScatterSet } from './ToolOptions'
+import {
+  PATH_WIDTH, ToolOptions, TOOL_WORDS, type BrushSet, type DoorSet, type ObjectSet, type PaintTool, type PathSet, type RoomSet,
+  type ScatterSet,
+} from './ToolOptions'
 import {
   boxOf, LAYER_WORDS, moved, newLayer, pointsOf, studioApi, type Catalogue, type Item, type Layer, type LayerKind,
-  type Lighting, type Note, type PathItem, type Pt, type Room, type Scatter, type Shape, type Splat, type Stamp,
+  type Door, type Lighting, type Note, type PathItem, type Pt, type Room, type Scatter, type Shape, type Splat, type Stamp,
   type StudioDoc,
 } from '../lib/studio'
 
 type Tool = 'select' | 'pan' | PaintTool
-const PAINTING: Tool[] = ['brush', 'erase', 'fill', 'object', 'scatter']
+const PAINTING: Tool[] = ['brush', 'erase', 'fill', 'object', 'scatter', 'path', 'room', 'door']
+const DOOR_REACH = 1 // squares from a wall a click may be to put a door in it
 const WATERY = ['water', 'shallows']
 /** a drawn stroke keeps a point every this share of the brush's width */
 const STROKE_STEP = 0.25
@@ -96,6 +100,12 @@ export function Editor({ id }: { id: string }) {
   const [scatter, setScatter] = useState<ScatterSet>({ assets: [], size: 4, density: 0.8, clump: 0.7 })
   const [live, setLive] = useState<{ pts: Pt[]; width: number; box?: boolean } | null>(null)
   const { fav, toggle: toggleFav } = useFavourites()
+  const [path, setPath] = useState<PathSet>({ style: 'road', width: PATH_WIDTH.road })
+  const [room, setRoom] = useState<RoomSet>({ shape: 'box', floor: 'wood_planks', wall: 'stone_wall', thickness: 0.35 })
+  const [door, setDoor] = useState<DoorSet>({ kind: 'door', width: 1, open: false })
+  const [draft, setDraft] = useState<Pt[] | null>(null) // a path or room being clicked out, corner by corner
+  const [hover, setHover] = useState<Pt | null>(null)
+  const [vdrag, setVdrag] = useState<{ i: number; door: boolean; p: Pt } | null>(null) // a corner or door being dragged
   const box = useRef<HTMLDivElement>(null)
   const loaded = useRef<StudioDoc | null>(null)
   const space = useRef(false)
@@ -189,7 +199,7 @@ export function Editor({ id }: { id: string }) {
     const r = box.current!.getBoundingClientRect()
     return [(e.clientX - r.left - view.x) / view.z, (e.clientY - r.top - view.y) / view.z] as [number, number]
   }
-  const pointer = useRef<{ mode: 'pan' | 'move' | 'paint'; sx: number; sy: number; vx: number; vy: number; mx: number; my: number } | null>(null)
+  const pointer = useRef<{ mode: 'pan' | 'move' | 'paint' | 'vertex'; sx: number; sy: number; vx: number; vy: number; mx: number; my: number } | null>(null)
 
   const hit = (p: [number, number]): Sel => {
     if (!doc || !layer || layer.locked || !(layer.visible ?? true)) return null
@@ -216,9 +226,9 @@ export function Editor({ id }: { id: string }) {
       if ((kind === 'terrain' || kind === 'water') && flat(d.layers[i])) break
     }
     const layer = newLayer(d, kind)
-    // a new ground or water layer goes under the objects and rooms, so it doesn't cover them
+    // a new ground, water or road layer goes under the objects and rooms, so it doesn't cover them
     let at = d.layers.length
-    if (kind === 'terrain' || kind === 'water') while (at > 0 && !flat(d.layers[at - 1])) at--
+    if (flat(layer)) while (at > 0 && !flat(d.layers[at - 1])) at--
     const layers = [...d.layers]
     layers.splice(at, 0, layer)
     return [{ ...d, layers }, at]
@@ -248,6 +258,12 @@ export function Editor({ id }: { id: string }) {
           || last.mask || last.shapes.length >= MAX_SHAPES) return null
         return { ...l, items: [...l.items.slice(0, -1), { ...last, shapes: [...last.shapes, shape] }] }
       })
+    } else if (tool === 'room') {
+      const [[x0, y0], [x1, y1]] = [pts[0], pts.at(-1)!]
+      if (Math.abs(x1 - x0) < 1 || Math.abs(y1 - y0) < 1) return
+      const [l, t, r, b] = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]
+      const s2 = addItem('structures', { pts: [[l, t], [r, t], [r, b], [l, b]], floor: room.floor, wall: room.wall, thickness: room.thickness, doors: [] })
+      if (s2) setSel(s2)
     } else if (tool === 'erase') {
       const cur = doc.layers[layerIdx]
       const kind: LayerKind = cur && (cur.kind === 'terrain' || cur.kind === 'water') ? cur.kind : 'terrain'
@@ -265,7 +281,9 @@ export function Editor({ id }: { id: string }) {
       setLayerIdx(i)
     } else if (tool === 'object') {
       const [x, y] = pts[0]
-      const st: Stamp = { asset: obj.asset, x, y, scale: obj.scale, rot: obj.randomTurn ? Math.round(Math.random() * 360) : 0, seed: r() }
+      // trees, rocks and clutter get a turn of their own; stairs and furniture stay square to the map
+      const turns = obj.randomTurn && assets.objects.find((a) => a.name === obj.asset)?.turn
+      const st: Stamp = { asset: obj.asset, x, y, scale: obj.scale, rot: turns ? Math.round(Math.random() * 360) : 0, seed: r() }
       const s2 = addItem('objects', st)
       if (s2) setSel(s2)
     } else if (tool === 'scatter') {
@@ -276,19 +294,93 @@ export function Editor({ id }: { id: string }) {
     }
   }
 
+  const finishDraft = () => {
+    const pts = draft
+    setDraft(null)
+    setHover(null)
+    if (!pts) return
+    if (tool === 'path' && pts.length >= 2) {
+      if (path.style === 'wall') {
+        addItem('terrain', { material: 'stone_wall', shapes: [{ kind: 'stroke', pts, width: path.width }], soft: 0.03, edge: 0.1, fringe: 0 })
+      } else {
+        const s2 = addItem('paths', { style: path.style, pts, width: path.width })
+        if (s2) setSel(s2)
+      }
+    } else if (tool === 'room' && pts.length >= 3) {
+      const s2 = addItem('structures', { pts, floor: room.floor, wall: room.wall, thickness: room.thickness, doors: [] })
+      if (s2) setSel(s2)
+    }
+  }
+  /** A door on the room wall nearest the click (within DOOR_REACH), on the chosen layer if it holds rooms, else any. */
+  const placeDoor = ([mx, my]: Pt) => {
+    if (!doc) return
+    let best: { li: number; ri: number; at: Pt; d: number } | null = null
+    doc.layers.forEach((l, li) => {
+      if (l.kind !== 'structures' || l.locked || !(l.visible ?? true)) return
+      ;(l.items as Room[]).forEach((r, ri) => {
+        r.pts.forEach((a, k) => {
+          const b = r.pts[(k + 1) % r.pts.length]
+          const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy
+          if (!len2) return
+          const t = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / len2))
+          let at: Pt = [a[0] + dx * t, a[1] + dy * t]
+          // keep it on the wall, snapped along it (straight walls only)
+          if (Math.abs(dy) < 1e-9) at = [snapTo(at[0]), at[1]]
+          else if (Math.abs(dx) < 1e-9) at = [at[0], snapTo(at[1])]
+          const d = Math.hypot(mx - at[0], my - at[1]) - (li === layerIdx ? 0.01 : 0)
+          if (d <= DOOR_REACH && (!best || d < best.d)) best = { li, ri, at, d }
+        })
+      })
+    })
+    if (!best) return
+    const { li, ri, at } = best as { li: number; ri: number; at: Pt }
+    const d: Door = { at, width: door.width, kind: door.kind, open: door.open }
+    setLayer(li, (l) => ({ ...l, items: l.items.map((it, k) => (k === ri ? { ...(it as Room), doors: [...((it as Room).doors ?? []), d] } : it)) }))
+    setLayerIdx(li)
+    setSel({ layer: li, item: ri })
+  }
+
   const onDown = (e: ReactPointerEvent) => {
     if (!doc) return
     ;(e.target as Element).setPointerCapture?.(e.pointerId)
     const [mx, my] = toMap(e)
     const panning = tool === 'pan' || e.button === 1 || space.current
     if (!panning && e.button === 0 && PAINTING.includes(tool)) {
-      const p: Pt = tool === 'object' || tool === 'fill' ? [snapTo(mx), snapTo(my)] : [mx, my]
-      setSel(null)
+      const snapped = ['object', 'fill', 'path', 'room'].includes(tool)
+      const p: Pt = snapped ? [snapTo(mx), snapTo(my)] : [mx, my]
+      if (tool === 'door') { placeDoor([mx, my]); return }
       setJson(null)
+      if (tool === 'path' || (tool === 'room' && room.shape === 'shape')) {
+        // click by click; the second click of a double-click finishes
+        if (e.detail >= 2) { finishDraft(); return }
+        setSel(null)
+        setDraft((d) => (d && d.length >= 1 && d.at(-1)![0] === p[0] && d.at(-1)![1] === p[1] ? d : [...(d ?? []), p]))
+        return
+      }
+      setSel(null)
       if (tool === 'object') { commitPaint([p]); return }
       pointer.current = { mode: 'paint', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
-      setLive({ pts: [p], width: tool === 'scatter' ? scatter.size : brush.size, box: tool === 'fill' })
+      setLive({ pts: [p], width: tool === 'scatter' ? scatter.size : brush.size, box: tool === 'fill' || tool === 'room' })
       return
+    }
+    const handle = (e.target as Element).getAttribute?.('data-handle')
+    if (!panning && e.button === 0 && handle && sel) {
+      const [kind, n] = handle.split(':')
+      const i = Number(n)
+      const it = doc.layers[sel.layer]?.items[sel.item] as Room | PathItem | undefined
+      if (it && !doc.layers[sel.layer].locked) {
+        if (e.altKey && kind === 'pt') { // Alt+click drops a corner (a path keeps 2, a room 3)
+          if (it.pts.length > ('style' in it ? 2 : 3)) setItem(sel, (x) => ({ ...(x as Room), pts: (x as Room).pts.filter((_, k) => k !== i) }))
+          return
+        }
+        if (e.altKey && kind === 'door') {
+          setItem(sel, (x) => ({ ...(x as Room), doors: ((x as Room).doors ?? []).filter((_, k) => k !== i) }))
+          return
+        }
+        pointer.current = { mode: 'vertex', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
+        setVdrag({ i, door: kind === 'door', p: kind === 'door' ? (it as Room).doors![i].at : it.pts[i] })
+        return
+      }
     }
     if (!panning && e.button === 0) {
       const s = hit([mx, my])
@@ -302,8 +394,14 @@ export function Editor({ id }: { id: string }) {
     pointer.current = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, mx, my }
   }
   const onMove = (e: ReactPointerEvent) => {
+    if (draft) { const [mx, my] = toMap(e); setHover([snapTo(mx), snapTo(my)]) }
     const p = pointer.current
     if (!p) return
+    if (p.mode === 'vertex') {
+      const [mx, my] = toMap(e)
+      setVdrag((v) => (v ? { ...v, p: [snapTo(mx), snapTo(my)] } : v))
+      return
+    }
     if (p.mode === 'pan') {
       setView((v) => ({ ...v, x: p.vx + e.clientX - p.sx, y: p.vy + e.clientY - p.sy }))
     } else if (p.mode === 'paint') {
@@ -326,6 +424,12 @@ export function Editor({ id }: { id: string }) {
     if (p?.mode === 'paint') {
       if (live) commitPaint(live.pts)
       setLive(null)
+      return
+    }
+    if (p?.mode === 'vertex') {
+      const v = vdrag
+      setVdrag(null)
+      if (v && sel) setItem(sel, (it) => withHandle(it, v))
       return
     }
     if (p?.mode === 'move' && drag && sel && (drag.dx || drag.dy)) nudge(drag.dx, drag.dy)
@@ -365,7 +469,8 @@ export function Editor({ id }: { id: string }) {
       if (mod) return
       if (k === ' ') { space.current = true; e.preventDefault(); return }
       if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSel(); return }
-      if (k === 'escape') { setSel(null); setJson(null); return }
+      if (k === 'escape') { if (draft) { setDraft(null); setHover(null) } else { setSel(null); setJson(null) } return }
+      if (k === 'enter' && draft) { e.preventDefault(); finishDraft(); return }
       if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
       else if (k === 'b') setTool('brush')
@@ -373,6 +478,9 @@ export function Editor({ id }: { id: string }) {
       else if (k === 'x') setTool('fill')
       else if (k === 'o') setTool('object')
       else if (k === 'c') setTool('scatter')
+      else if (k === 'p') setTool('path')
+      else if (k === 'm') setTool('room')
+      else if (k === 'd') setTool('door')
       else if (k === 'r' && sel && doc?.layers[sel.layer]?.kind === 'objects' && !doc.layers[sel.layer].locked) {
         setItem(sel, (it) => ('scatter' in it ? it : { ...(it as Stamp), rot: (((it as Stamp).rot ?? 0) + (e.shiftKey ? 90 : 15)) % 360 }))
       }
@@ -433,7 +541,8 @@ export function Editor({ id }: { id: string }) {
           <Button title="Select and move (V)" aria-label="Select" active={tool === 'select'} onClick={() => setTool('select')}><Icon of={MousePointer2} /></Button>
           <Button title="Pan (H, or hold Space)" aria-label="Pan" active={tool === 'pan'} onClick={() => setTool('pan')}><Icon of={Hand} /></Button>
           <span className="mx-1 h-5 w-px bg-ink-700" />
-          {([['brush', Brush, 'B'], ['erase', Eraser, 'E'], ['fill', PaintBucket, 'X'], ['object', StampIcon, 'O'], ['scatter', Sprout, 'C']] as const).map(([t, of, key]) => (
+          {([['brush', Brush, 'B'], ['erase', Eraser, 'E'], ['fill', PaintBucket, 'X'], ['object', StampIcon, 'O'], ['scatter', Sprout, 'C'],
+            ['path', Route, 'P'], ['room', BrickWall, 'M'], ['door', DoorOpen, 'D']] as const).map(([t, of, key]) => (
             <Button key={t} title={`${TOOL_WORDS[t]} (${key})`} aria-label={TOOL_WORDS[t]} active={tool === t} onClick={() => setTool(t)}><Icon of={of} /></Button>
           ))}
         </div>
@@ -445,9 +554,6 @@ export function Editor({ id }: { id: string }) {
               <option value="0">Free</option><option value="0.5">½ square</option><option value="1">1 square</option>
             </select>
           </label>
-          <Button title="Zoom out (−)" aria-label="Zoom out" onClick={() => zoomAt(0.8)}><Icon of={ZoomOut} /></Button>
-          <Button title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomAt(1.25)}><Icon of={ZoomIn} /></Button>
-          <Button title="Fit (F)" aria-label="Fit the map" onClick={fit}><Icon of={Maximize} /></Button>
         </div>
         <div className="ml-auto flex items-center gap-2">
           {saveError && status !== 'error' && <span className="text-xs text-ink-300">{saveError}</span>}
@@ -469,6 +575,12 @@ export function Editor({ id }: { id: string }) {
               : <div className="h-full w-full animate-pulse bg-ink-800" />}
             <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
               {grid && <GridLines w={W} h={H} z={view.z} />}
+              {draft && (
+                <path d={[...draft, ...(hover ? [hover] : [])].map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('') + (tool === 'room' && draft.length > 1 ? 'Z' : '')}
+                  className="text-ember-300" fill={tool === 'room' ? 'currentColor' : 'none'} fillOpacity={0.15} stroke="currentColor"
+                  strokeOpacity={tool === 'path' && path.style !== 'wall' ? 0.45 : 0.9}
+                  strokeWidth={tool === 'path' ? path.width : 2 / view.z} strokeLinecap="round" strokeLinejoin="round" />
+              )}
               {live && (live.box && live.pts.length > 1
                 ? <rect x={Math.min(live.pts[0][0], live.pts[1][0])} y={Math.min(live.pts[0][1], live.pts[1][1])}
                     width={Math.abs(live.pts[1][0] - live.pts[0][0])} height={Math.abs(live.pts[1][1] - live.pts[0][1])}
@@ -481,11 +593,27 @@ export function Editor({ id }: { id: string }) {
                 const off = on && drag ? drag : { dx: 0, dy: 0 }
                 return (
                   <g key={k} transform={`translate(${off.dx} ${off.dy})`}>
-                    <Outline kind={layer.kind} item={it} on={on} z={view.z} />
+                    <Outline kind={layer.kind} item={on && vdrag ? withHandle(it, vdrag) : it} on={on} z={view.z} />
                   </g>
                 )
               })}
             </svg>
+          </div>
+          {sel && tool === 'select' && layer && sel.layer === layerIdx && (layer.kind === 'paths' || layer.kind === 'structures') && !layer.locked && (() => {
+            const it = layer.items[sel.item] as Room | PathItem | undefined
+            if (!it) return null
+            const shown = vdrag ? withHandle(it, vdrag) as Room | PathItem : it
+            const dot = (p: Pt, h: string, round: boolean) => (
+              <div key={h} data-handle={h} title={h.startsWith('door') ? 'Drag along the wall; Alt+click removes it' : 'Drag the corner; Alt+click removes it'}
+                className={`absolute size-3 -translate-1/2 cursor-move border-2 border-ink-950 ${round ? 'rounded-full bg-violet-300' : 'bg-ember-300'}`}
+                style={{ left: view.x + p[0] * view.z, top: view.y + p[1] * view.z }} />
+            )
+            return <>{shown.pts.map((p, i) => dot(p, `pt:${i}`, false))}{('doors' in shown ? shown.doors ?? [] : []).map((d, i) => dot(d.at, `door:${i}`, true))}</>
+          })()}
+          <div className="absolute right-2 bottom-2 flex flex-col gap-1 rounded-lg bg-ink-950/80 p-1 ring-1 ring-ink-700" onPointerDown={(e) => e.stopPropagation()}>
+            <Button title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomAt(1.25)}><Icon of={ZoomIn} /></Button>
+            <Button title="Zoom out (−)" aria-label="Zoom out" onClick={() => zoomAt(0.8)}><Icon of={ZoomOut} /></Button>
+            <Button title="Fit (F)" aria-label="Fit the map" onClick={fit}><Icon of={Maximize} /></Button>
           </div>
           {(drawing || status === 'dirty' || status === 'saving') && (
             <p className="absolute top-2 right-2 rounded bg-ink-950/80 px-2 py-1 text-xs text-ink-300" role="status">Drawing…</p>
@@ -495,6 +623,7 @@ export function Editor({ id }: { id: string }) {
         <Properties doc={doc} cat={cat} layerIdx={layerIdx} sel={sel} set={set} setItem={setItem}
           tools={PAINTING.includes(tool) ? (
             <ToolOptions tool={tool as PaintTool} materials={assets.materials} objects={assets.objects} brush={brush} setBrush={setBrush}
+              path={path} setPath={setPath} room={room} setRoom={setRoom} door={door} setDoor={setDoor}
               obj={obj} setObj={setObj} scatter={scatter} setScatter={setScatter} fav={fav} onFav={toggleFav} />
           ) : null}
           json={json} setJson={setJson} onDelete={removeSel} onDuplicate={duplicateSel} />
@@ -825,4 +954,14 @@ function PackPicker({ doc, set }: { doc: StudioDoc; set: (fn: (d: StudioDoc) => 
       ))}
     </fieldset>
   )
+}
+
+/** A path's or room's corner, or a room's door, moved to where it was dragged. */
+function withHandle(it: Item, v: { i: number; door: boolean; p: Pt }): Item {
+  if (v.door) {
+    const r = it as Room
+    return { ...r, doors: (r.doors ?? []).map((d, k) => (k === v.i ? { ...d, at: v.p } : d)) }
+  }
+  const x = it as Room | PathItem
+  return { ...x, pts: x.pts.map((p, k) => (k === v.i ? v.p : p)) } as Item
 }
