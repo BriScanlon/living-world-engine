@@ -795,7 +795,10 @@ the document's shapes over it in square units), `lib/studio.ts` (types, `studioA
 layer kind). `/dm/...` pages are DM-only: the gateway's screen listener redirects them to the table. Part 2: `ToolOptions.tsx` (brush, erase, fill, object, scatter settings and
 `ObjectBrowser`), `assets.ts` (`useAssets`: built-ins via `/api/studio/swatch/...`, then the doc's packs' art);
 `Editor.target` picks the layer a tool paints on (new ground/water layers stack above the last flat layer); previews are
-fetched once into a blob URL (they're no-store: an `<img>` fetched them twice and showed the old one meanwhile). Routes
+fetched once into a blob URL (they're no-store: an `<img>` fetched them twice and showed the old one meanwhile). Part 3: tools `path` (a `draft` of clicked
+points; style `wall` = a `stone_wall` terrain stroke), `room` (a box via the live box, or a draft shape), `door`
+(`placeDoor`: the nearest wall within `DOOR_REACH` of any visible unlocked structures layer); corner and door handles are
+`data-handle="pt:i|door:i"` divs, and `withHandle` applies a drag. Routes
 `/api/studio/themes|packs...` are declared before `/api/studio/{doc_id}`. DM panel `dm/StudioPacks.tsx` (panel id
 `packs`; sync message `studio_pack` bumps `packsVersion`).
 
