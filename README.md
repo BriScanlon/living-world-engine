@@ -407,6 +407,23 @@ which runs **self-hosted** as the `fmg` service (http://localhost:8070, a pinned
 *Burgs number*): Azgaar's default map spans the globe with ~900 burgs, the same year-long journeys and too many
 documents for the engine.
 
+**A world from a picture of a map.** `scripts/world_from_picture.py map.jpg spec.json out.json` turns a painted
+map (a published setting's, a hand-drawn one) into the same Full JSON: its colours are read as sea, ice, desert,
+scrub, hills, grass, forest and mountains (`--kinds kinds.png` shows the guess), heights, rain and land cover follow
+them, and `spec.json` names the realms (capital, reach in km) and places (where they are in the picture) and rivers by
+their mouths (`atlas/picture.py`). Upload the result with *Use my Azgaar export*.
+
+**Your own setting.** *My own setting* builds only what the map has (its realms, provinces and towns): no invented
+rulers, faiths, gods, starting town, party, history or dungeons, so a published setting's people and lore can come in
+through Ingest and the Codex. *Calendar* starts the world on the first day of a year (*a plain year*, or *the
+Calendar of Harptos* with Dalereckoning years; *Year of the first day*).
+
+**The party leaves for another world.** `graph/crossing.py` `cross(src, dst, party, going=, arriving=, at=)` ends the
+party, those who left and what they own in the world they left (an event says where they were last seen; that
+world's forecasts go on without them) and puts copies in the new world at `at` from its today: the party, those who
+came through, their things, their ties to one another, what they knew of each other, their wants and goals, and any
+new `items` they bring. What they knew of the old world stays there; ids stay the same.
+
 **Scale.** A generated world is a region, not a planet: provinces of about 20,000 km² (10–40k), towns 45–65 km
 apart (a day or two on foot), highways between neighbouring capitals (one to three weeks), up to 100 / 200 / 320
 towns and 60 wilds, so even a large region stays within about 1,500 graph documents. The rest of the globe is sea

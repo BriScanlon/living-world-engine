@@ -100,7 +100,7 @@ def defaults(focus: str = "classic-realms") -> dict[str, Any]:
     return {
         "approach": "planet-in", "focus": focus,
         "world": {"name": "", "seed": None, "climate": f["climate"], "size": "medium", "source": "generate", "upload_id": None,
-                  "lore": ""},
+                  "lore": "", "own_setting": False, "calendar": "none", "year": None},
         "continents": {"land": f["land"]},
         "kingdoms": {"n_states": f["n_states"], "hostility": f["hostility"], "n_cultures": 6, "culture_style": "high-fantasy",
                      "species_mix": "mixed", "n_religions": 4},
@@ -130,6 +130,12 @@ def spec() -> dict[str, Any]:
                 {"key": "source", "label": "Map source", "type": "select",
                  "options": {"generate": "Generate a region", "azgaar": "Use my Azgaar export (Full JSON)"}},
                 {"key": "lore", "label": "One-line pitch", "type": "text"},
+                {"key": "own_setting", "label": "My own setting: only the map's realms, provinces and towns", "type": "checkbox",
+                 "hint": "No invented rulers, faiths, starting town, party, history or dungeons: bring your own (Ingest, Codex)"},
+                {"key": "calendar", "label": "Calendar", "type": "select",
+                 "options": {"none": "Day numbers", "plain": "A plain year of twelve months",
+                             "harptos": "The Calendar of Harptos (Forgotten Realms, DR)"}},
+                {"key": "year", "label": "Year of the first day", "type": "number", "hint": "Blank = years not counted"},
             ]},
             "continents": {"title": "Continents", "guide": "Continents and geography", "fields": [
                 {"key": "land", "label": "Shape of the land", "type": "select",

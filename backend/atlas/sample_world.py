@@ -92,7 +92,8 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
              province_km2: float = PROVINCE_KM2, town_spacing_km: float = TOWN_SPACING_KM,
              river_threshold: float | None = None, edge_falloff: float | None = None,
              noise_scale: float = 1.0, sea_share: float | None = None, adjust_rain: Any = None,
-             adjust_world: Any = None) -> dict[str, Any]:
+             adjust_world: Any = None, adjust_biomes: Any = None, adjust_polities: Any = None,
+             lake_min_cells: int | None = None) -> dict[str, Any]:
     """A world in Azgaar Full JSON shape.
 
     Planet mode (default): the hex grid spans most of an Earth-sized planet (the demo and the tests).
@@ -112,8 +113,11 @@ def generate(seed: int = 1795, *, width: int = 1500, height: int = 700, radius: 
     edges (a planet has none: its edges are the poles); ``noise_scale`` how much finer the terrain's noise is than the
     map's size suggests (see ``worldgen.terrain.heightmap``); ``sea_share`` how much of the map is sea (else the land
     shape's own); ``adjust_rain(lon, lat, rain) -> rain`` (voronoi only) changes the rain before rivers and biomes, and
-``adjust_world(raw)`` may rename what was made in the finished world (``atlas.shaped``). Leaving them out changes
-nothing."""
+``adjust_world(raw)`` may rename what was made in the finished world (``atlas.shaped``). For a world drawn from a
+picture (``atlas.picture``, voronoi only): ``adjust_biomes(lon, lat, biome) -> biome`` sets the land's cover after the
+climate's, and ``adjust_polities(pol, lon, lat, nbrs=, h=) -> pol`` replaces the realms, towns and provinces
+(``worldgen.polities.Polities``; as many realms as ``n_states``); ``lake_min_cells`` (voronoi only) the smallest hollow
+that becomes a lake (a picture's lakes are its own water: none). Leaving them out changes nothing."""
     rng = random.Random(seed)
     nm = (lambda r, c, parts=None: _name(r, c, parts, syllables)) if syllables else _name
     region = region_km is not None
@@ -223,7 +227,8 @@ nothing."""
         if adjust_rain is not None:  # the caller's own lands: dry sides, wet valleys
             cx = np.array([c[0] for c in centers], dtype=float)
             rain = np.asarray(adjust_rain(coords["lonW"] + cx / width * coords["lonT"], cell_lat, rain), dtype=float)
-        hydro = wg_water.hydrology(h, nbrs, edge, precip=[float(x) for x in rain], threshold=river_threshold)
+        hydro = wg_water.hydrology(h, nbrs, edge, precip=[float(x) for x in rain], threshold=river_threshold,
+                                    **({} if lake_min_cells is None else {"lake_min_cells": lake_min_cells}))
         h = hydro.h
         temp = wg_climate.temperature(cell_lat, np.asarray(h, dtype=float))
     else:
@@ -243,6 +248,9 @@ nothing."""
     lat_cooling = 0.45 if region else 0.6
     moist = [noise(width - x, height - y) for (x, y) in centers]
     biome = wg_climate.biomes(temp, rain, h, hydro.flux) if mesh == "voronoi" else []
+    if adjust_biomes is not None and mesh == "voronoi":
+        cx = np.array([c[0] for c in centers], dtype=float)
+        biome = [int(v) for v in adjust_biomes(coords["lonW"] + cx / width * coords["lonT"], cell_lat, np.asarray(biome))]
     for i, (x, y) in enumerate(centers if mesh != "voronoi" else []):
         if not land[i]:
             biome.append(0)
@@ -333,6 +341,9 @@ nothing."""
                            n_cultures=len(culture_list), n_states=n_states, expansionism=expansion,
                            spacing_px=town_spacing_km / km_px if region else 5 * radius,
                            max_towns=max_towns if region else 60, province_cells=province_km2 / cell_km2)
+        if adjust_polities is not None:  # realms, towns and provinces where the caller's map has them
+            cx = np.array([c[0] for c in centers], dtype=float)
+            pol = adjust_polities(pol, coords["lonW"] + cx / width * coords["lonT"], np.asarray(cell_lat), nbrs=nbrs, h=h)
         cult_centers, culture = pol.culture_centers, pol.culture
         while len(cult_centers) < len(culture_list):  # fewer habitable spots than peoples: share a homeland
             cult_centers = cult_centers + cult_centers[:1]
