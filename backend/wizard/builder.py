@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 import auth
 from atlas.azgaar import AzgaarWorld
+from graph import calendar as calmod
 from atlas.sample_world import SYLLABLES, generate
 from atlas.service import atlas_root, build_tiles
 from config import get_settings
@@ -206,6 +207,24 @@ def _build_world(answers: dict[str, Any], emit: Callable[..., None] | None, hb_e
     atlas["name"] = name
     commit(1, "world", [atlas], f"World: {name} ({a['world']['climate'].replace('-', ' ')}, seed {seed})"
            + (f" — {a['world']['lore']}" if a["world"].get("lore") else ""))
+
+    if a["world"].get("calendar") in calmod.PRESETS:  # day 0 is the first day of the year
+        cal = calmod.PRESETS[a["world"]["calendar"]].model_copy(update={"year_start_day": 0,
+                                                                         "year": a["world"].get("year")})
+        calmod.save(store, cal, "[setup] Calendar")
+    if a["world"].get("own_setting"):  # the DM's own setting: the map's realms, provinces and towns, nothing made up
+        docs = world.graph_docs(layers)
+        for d in docs:
+            d.setdefault("source_session", "setup/kingdoms")
+        for step in ("continents", "local", "history"):
+            emit(step, "done", "Left for you to fill in", {"documents": 0})
+        n_states = sum(d["@type"] == "Faction" for d in docs)
+        n_prov = sum(d["@type"] == "Province" for d in docs)
+        n_towns = sum(d["@type"] == "Location" for d in docs)
+        commit(3, "kingdoms", docs, f"Realms, provinces and towns of the map: {n_states} realms, {n_prov} provinces, "
+                                    f"{n_towns} places")
+        summary["own_setting"] = True
+        return summary
 
     # ------------------------------------------------------------------ 2. continents
     emit("continents", "start", "Naming the continents")

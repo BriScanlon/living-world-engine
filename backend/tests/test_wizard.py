@@ -94,3 +94,79 @@ def test_wizard_builds_a_separate_campaign_one_commit_per_step(built):
     # the new campaign is listed, and the default campaign is untouched
     ids = [c["id"] for c in store.list_campaigns()]
     assert res["campaign"] in ids
+
+
+def _picture_world():
+    """A small world drawn from a made-up picture: sea to the west, a range, a wood, two realms."""
+    import numpy as np
+
+    from atlas.picture import FOREST, GRASS, MOUNTAINS, WATER, Picture
+    from atlas.sample_world import generate
+    k = np.full((120, 200), GRASS, np.uint8)
+    k[:, :60] = WATER
+    k[20:100, 120:130] = MOUNTAINS
+    k[60:90, 80:110] = FOREST
+    realms = [{"name": "Westmarch", "capital": "Saltgate", "reach_km": 600},
+              {"name": "Eastholt", "capital": "Highfold", "reach_km": 500}]
+    places = [{"name": "Saltgate", "at": [58, 60], "pop": 20, "realm": "Westmarch"},
+              {"name": "Briar", "at": [95, 40], "pop": 2, "realm": "Westmarch"},
+              {"name": "Highfold", "at": [170, 60], "pop": 10, "realm": "Eastholt"},
+              {"name": "Lone Inn", "at": [100, 110], "pop": 0.2}]
+    pic = Picture(k, 10.0, realms=realms, places=places)
+    return pic, generate(5, name="Picture Land", n_cultures=2, max_towns=4, **pic.generate_args(cell_km=40))
+
+
+def test_a_picture_puts_sea_mountains_and_named_towns_where_it_has_them():
+    pic, raw = _picture_world()
+    pack = raw["pack"]
+    towns = {b["name"]: b for b in pack["burgs"] if isinstance(b, dict)}
+    assert set(towns) == {"Saltgate", "Briar", "Highfold", "Lone Inn"}
+    states = {s["name"]: s for s in pack["states"] if isinstance(s, dict) and s.get("i")}
+    assert set(states) == {"Westmarch", "Eastholt"}
+    assert towns["Saltgate"]["capital"] and towns["Saltgate"]["state"] == states["Westmarch"]["i"]
+    assert towns["Highfold"]["state"] == states["Eastholt"]["i"] and towns["Saltgate"]["port"]
+    W = raw["info"]["width"]
+    cells = pack["cells"]
+    west = [c for c in cells if c["p"][0] < W * 0.25]
+    assert all(c["h"] < 20 for c in west)  # the picture's sea
+    ridge = [c["h"] for c in cells if abs(c["p"][0] / W - 0.625) < 0.02 and c["h"] >= 20]
+    plain = [c["h"] for c in cells if 0.85 < c["p"][0] / W < 0.95 and c["h"] >= 20]
+    assert sum(ridge) / len(ridge) > sum(plain) / len(plain) + 15
+    assert not any(isinstance(f, dict) and f.get("type") == "lake" for f in pack["features"])  # no made-up lakes
+    names = {p["name"] for p in pack["provinces"] if isinstance(p, dict)}
+    assert {"Saltgate", "Highfold"} <= names
+
+
+def test_own_setting_keeps_the_map_and_makes_nothing_up(tmp_path, monkeypatch):
+    import json
+    import uuid
+
+    from config import get_settings
+    from graph import calendar as calmod
+    from graph import store as store_mod
+    monkeypatch.setenv("ATLAS_DIR", str(tmp_path / "atlas"))
+    get_settings.cache_clear()
+    store_mod._store = None
+    root = store_mod.get_store()
+    try:
+        root.ping()
+    except Exception:
+        pytest.skip("TerminusDB not reachable")
+    from wizard.builder import build_world, upload_dir
+    _, raw = _picture_world()
+    up = uuid.uuid4().hex
+    (upload_dir() / f"{up}.json").write_text(json.dumps(raw), encoding="utf-8")
+    res = build_world({"world": {"name": "Pytest Own", "seed": random.randrange(10**6), "source": "azgaar",
+                                 "upload_id": up, "own_setting": True, "calendar": "harptos", "year": 1492}})
+    store = store_mod.GraphStore(root.s, res["campaign"])
+    try:
+        types = {}
+        for d in store.all_documents("main"):
+            types[d["@type"]] = types.get(d["@type"], 0) + 1
+        assert types.get("Faction") == 2 and types.get("Location") == 4 and types.get("Province")
+        assert not types.get("Character") and not types.get("Event") and not types.get("Monster")
+        assert calmod.date_of(calmod.load(store), 0)["text"] == "1 Hammer, 1492 DR"
+    finally:
+        root.delete_campaign(res["campaign"])
+        store_mod._store = None
+        get_settings.cache_clear()

@@ -57,6 +57,8 @@ backend/
             would write, `dry_run`; never revives what the DM ended, `put_new`), catalogue_link.py (mentions ->
             SRD/homebrew srd_ref, challenge, species)
   atlas/    azgaar.py (Full JSON importer -> GeoJSON + PMTiles), sample_world.py (generated planet or region; `mesh="voronoi"` uses `atlas/worldgen/`),
+            picture.py (a region from a picture of a map: terrain kinds -> generate's hooks `adjust_heights/_rain/_biomes/_polities`,
+            `lake_min_cells`; named realms/places/rivers; `scripts/world_from_picture.py` reads painted maps' colours),
             worldgen/ (native generation, epic #45: mesh.py Voronoi cells, terrain.py heightmap + plates,
             water.py priority-flood lakes, drainage, rivers + tributaries, harbours, climate.py temperature,
             wind-borne rain with rain shadows, Whittaker biomes, polities.py habitability, cultures, realms,
@@ -67,6 +69,8 @@ backend/
             batch.py (battle maps of a whole area in waves across the farm, #160)
   wizard/   spec.py, builder.py (World Builder's Guidebook-style new-world wizard, one commit per step),
             prose.py (real model rewrites template descriptions in a 6th `[setup] prose` commit; public facts only)
+            own setting (`world.own_setting`): only the map's realms/provinces/towns, no invented people or history;
+            `world.calendar` `plain`|`harptos` (`calendar.PRESETS`) + `year`: day 0 is the year's first day
   srd/      rules/*.md (SRD 5.2.1 as Markdown, one file a chapter, made by scripts/build_srd_rules.py from the PDF) +
             rules.py (split at every heading into `RuleSection` docs in their own database `RULES_DB`; `ensure` at
             start-up in a thread, reloading only when the files' hash differs from the `RuleBook`'s; `search` = BM25
@@ -86,6 +90,8 @@ backend/
             AssistantTurn, kind="assistant")` calls of tool calls or a reply (a JSON loop, not server tool calling),
             changes become `proposals`; `save` runs the chosen ones in order, one [dm] commit each, stops at the first
             that fails, 409 if main's head moved unless `force`); mock twin `llm.mock.assistant` (find + look only)
+  graph/crossing.py the party crosses to another world (campaign): `leave` ends them there, `arrive` copies them in
+            (their things, ties, knowledge of each other, wants, goals), `cross` does both, new world first
   jobs.py   the job tray: long jobs per user (in memory), each watched in its own thread until it ends
   agents.py helper machines (epic #137): join codes, keys (hashed, `<data>/agents.json`), offers and leases;
             helper/ the helper itself (`python -m helper`: lease, build in spawned processes, send back)

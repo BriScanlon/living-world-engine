@@ -89,6 +89,21 @@ PRESET = Calendar(
                Festival(name="Autumn Equinox", after=8)],
 )
 
+# The Forgotten Realms' year (Dalereckoning): twelve months of thirty days, five festivals, 365 days. Shieldmeet, the
+# leap day after Midsummer every fourth year, isn't kept (this calendar has no leap years).
+HARPTOS = Calendar(
+    months=[Month(name=n, days=30, folk=f) for n, f in (
+        ("Hammer", "Deepwinter"), ("Alturiak", "The Claw of Winter"), ("Ches", "The Claw of the Sunsets"),
+        ("Tarsakh", "The Claw of the Storms"), ("Mirtul", "The Melting"), ("Kythorn", "The Time of Flowers"),
+        ("Flamerule", "Summertide"), ("Eleasis", "Highsun"), ("Eleint", "The Fading"), ("Marpenoth", "Leaffall"),
+        ("Uktar", "The Rotting"), ("Nightal", "The Drawing Down"))],
+    festivals=[Festival(name="Midwinter", after=0), Festival(name="Greengrass", after=3),
+               Festival(name="Midsummer", after=6), Festival(name="Highharvestide", after=8),
+               Festival(name="The Feast of the Moon", after=10)],
+    era="DR",
+)
+PRESETS = {"plain": PRESET, "harptos": HARPTOS}
+
 
 def date_of(cal: Calendar, day: int, realm: str | None = None) -> dict[str, Any]:
     """Engine ``day`` as a date: ``year`` (None if uncounted), ``month`` index and ``date`` (1-based) or
