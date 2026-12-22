@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, Branch, Campaign, Health, Me } from "./api";
 import { JobTray, StatusMenu } from "./JobTray";
 import { QuickCapture } from "./views/QuickCapture";
@@ -125,7 +125,7 @@ export default function App() {
   return (
     <div className="min-h-full">
       {/* Phones: a compact header that scrolls away (the atlas needs the height); wide screens: sticky */}
-      <header className="z-10 border-b border-ink-800 bg-ink-950/90 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:top-0">
+      <header className="relative z-30 border-b border-ink-800 bg-ink-950/90 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:top-0">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-[max(0.75rem,env(safe-area-inset-left))] py-2 sm:gap-x-6 sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="text-xl text-ember-300" aria-hidden><GameIcon name="lantern-flame" /></span>
@@ -249,6 +249,9 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
   onSwitch: (id: string) => void; onCopy: () => void; onShare: () => void; onCalendar: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // phones: the menu spans the screen under the button. The header's blur makes it the box a fixed menu is placed
+  // in, so the top is measured from the header; the room is what's left above the tab bar.
+  const [place, setPlace] = useState({ below: 0, room: 0 });
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -262,14 +265,21 @@ function CampaignMenu({ campaigns, health, me, active, copying, onSwitch, onCopy
   const item = "block w-full rounded-md px-2.5 py-1.5 text-left text-sm text-ink-200 hover:bg-ink-800 hover:text-ink-100";
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu"
+      <button type="button" aria-expanded={open} aria-haspopup="menu"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const top = e.currentTarget.closest("header")?.getBoundingClientRect().top ?? 0;
+          setPlace({ below: r.bottom - top + 8, room: window.innerHeight - r.bottom - 88 });
+          setOpen(!open);
+        }}
         title="Your world: switch, start a new one, copy, share, canon's history"
         className="flex max-w-[16rem] items-center gap-1.5 rounded-md border border-ink-600 bg-ink-900 px-2.5 py-1 text-xs text-ink-100 hover:border-ink-500">
         <span className="truncate">{active ? campaignName(active, health, me) : "Choose a world"}</span>
         <Icon of={ChevronDown} className="text-ink-400" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-ink-700 bg-ink-900 p-1.5 shadow-2xl shadow-black/60">
+        <div role="menu" style={{ "--below": `${place.below}px`, "--room": `${Math.max(place.room, 160)}px` } as CSSProperties}
+          className="fixed inset-x-3 top-[var(--below)] z-40 max-h-[var(--room)] overflow-y-auto rounded-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-[19rem] sm:overflow-visible border border-ink-700 bg-ink-900 p-1.5 shadow-2xl shadow-black/60">
           <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">Worlds</div>
           <div className="max-h-64 overflow-y-auto">
             {campaigns.map((c) => (
