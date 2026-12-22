@@ -397,15 +397,24 @@ def detailed_coast(land_ll, *, seed: int, cell_km: float, relief_ll: list[tuple[
     return MultiPolygon([p for p in polys(g) if p.area > 0])
 
 
-def allocate(shapes: dict, land_detail, land_cells) -> dict:
+def allocate(shapes: dict, land_detail, land_cells, cells: int = 0) -> dict:
     """Fit shapes made of cells (provinces, biomes) to the detailed coast: clip each to it, then give every piece of
-    land none of them covers (new headlands, slivers) to the nearest shape, so they tile the land exactly."""
+    land none of them covers (new headlands, slivers) to the nearest shape, so they tile the land exactly. Land whose
+    cells none of the shapes hold (wilds no province takes: ``cells`` = how many land cells, for their size) stays
+    out: given to the nearest province, one wild desert made a province reach across the whole map."""
     out = {k: g.intersection(land_detail) for k, g in shapes.items()}
     keys = [k for k, g in out.items() if not g.is_empty]
     if not keys:
         return out
     covered = shapely.unary_union([out[k] for k in keys])
-    gaps = [p for p in polys(land_detail.difference(covered)) if p.area > 0]
+    rest = land_detail.difference(covered)
+    if cells and not getattr(land_cells, "is_empty", True):
+        cell = land_cells.area / cells
+        wild = [p for p in polys(land_cells.difference(shapely.unary_union([shapes[k] for k in keys])))
+                if p.area > 2 * cell]
+        if wild:  # with the coast's slivers along them (within a cell)
+            rest = rest.difference(shapely.unary_union(wild).buffer(cell ** 0.5))
+    gaps = [p for p in polys(rest) if p.area > 0]
     if gaps:
         # nearest by the plain cell shapes (few vertices), from a point inside each gap: same owner, far quicker
         tree = shapely.STRtree([shapes[k] for k in keys])

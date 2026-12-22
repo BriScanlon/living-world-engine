@@ -19,25 +19,30 @@ import numpy as np
 
 from atlas.sample_world import KM_PER_DEG_LAT
 
-KINDS = ["water", "ice", "desert", "scrub", "hills", "grass", "forest", "mountains"]
-WATER, ICE, DESERT, SCRUB, HILLS, GRASS, FOREST, MOUNTAINS = range(len(KINDS))
+KINDS = ["water", "ice", "desert", "scrub", "hills", "grass", "forest", "mountains", "swamp", "jungle"]
+WATER, ICE, DESERT, SCRUB, HILLS, GRASS, FOREST, MOUNTAINS, SWAMP, JUNGLE = range(len(KINDS))
 # height (Azgaar 0-100, sea below 20) of each kind's land, and how far the generated terrain may move it
-BASE = {ICE: 52, DESERT: 30, SCRUB: 28, HILLS: 44, GRASS: 26, FOREST: 30, MOUNTAINS: 62}
-SWING = {ICE: 8, DESERT: 6, SCRUB: 5, HILLS: 8, GRASS: 5, FOREST: 6, MOUNTAINS: 14}
-RAIN = {DESERT: 0.25, SCRUB: 0.6, FOREST: 1.6, GRASS: 1.1}
-# Azgaar biomes: 1 hot desert, 2 cold desert, 4 grassland, 6 temperate deciduous forest, 9 taiga, 10 tundra, 11 glacier
+BASE = {ICE: 52, DESERT: 30, SCRUB: 28, HILLS: 44, GRASS: 26, FOREST: 30, MOUNTAINS: 62, SWAMP: 22, JUNGLE: 28}
+SWING = {ICE: 8, DESERT: 6, SCRUB: 5, HILLS: 8, GRASS: 5, FOREST: 6, MOUNTAINS: 14, SWAMP: 1, JUNGLE: 5}
+RAIN = {DESERT: 0.25, SCRUB: 0.6, FOREST: 1.6, GRASS: 1.1, SWAMP: 1.5, JUNGLE: 2.2}
+# Azgaar biomes: 1 hot desert, 2 cold desert, 4 grassland, 6 temperate deciduous forest, 7 tropical rainforest,
+# 9 taiga, 10 tundra, 11 glacier, 12 wetland
 COLD_LAT = 50.0
 SHORE_PX = 2          # water this close to land in the picture still reads as land's edge, not sea
 DEEP_KM = 120.0       # sea depth grows over this distance from the coast
+CHANNEL_SHARE = 0.3   # land on a picture's river keeps this share of its height above the sea: a valley to follow
+RIVER_NEAR_KM = 60.0  # a river named by a point it passes (``at``) passes within this of it
 
 
 class Picture:
     def __init__(self, kinds: np.ndarray, km_px: float, *, centre_lat: float = 44.0, centre_lon: float = 0.0,
                  realms: list[dict[str, Any]] | None = None, places: list[dict[str, Any]] | None = None,
-                 rivers: list[dict[str, Any]] | None = None) -> None:
+                 rivers: list[dict[str, Any]] | None = None, channels: np.ndarray | None = None) -> None:
         """``kinds``: the map's inner frame as a grid of ``KINDS`` indices; ``km_px``: its scale. ``realms``:
         ``{name, fullName?, form?, capital (a place's name), reach_km, color?}``; ``places``: ``{name, at: [x, y]
-        (pixels of the grid), pop (thousands), realm?}``; ``rivers``: ``{name, mouth: [x, y]}``."""
+        (pixels of the grid), pop (thousands), realm?}``; ``rivers``: ``{name, mouth: [x, y]}`` or ``{name, at: [x, y]}``
+        (a point it passes); ``channels``: the picture's rivers, a grid of booleans like ``kinds``: the land along
+        them is lowered into valleys, so the generated rivers run there."""
         from scipy import ndimage as ndi
         self.kinds = kinds.astype(np.uint8)
         self.h_px, self.w_px = kinds.shape
@@ -53,9 +58,13 @@ class Picture:
         self.mount = ndi.gaussian_filter((self.kinds == MOUNTAINS).astype(float), 25 / km_px)  # range's mass
         self.realms, self.places, self.rivers = realms or [], places or [], rivers or []
         self._town_cells: dict[int, dict[str, Any]] = {}
+        self.channel_km = (ndi.distance_transform_edt(~channels.astype(bool)) * km_px
+                           if channels is not None and channels.any() else None)
+        self.cell_km = 20.0
 
     # ------------------------------------------------------------------ frame
     def generate_args(self, cell_km: float = 20.0) -> dict[str, Any]:
+        self.cell_km = cell_km
         return {"region_km": (self.wkm, self.hkm), "cell_km": cell_km, "centre": (self.lon0, self.lat0),
                 "mesh": "voronoi", "n_states": max(1, len(self.realms)), "adjust_heights": self.heights,
                 "adjust_rain": self.rain, "adjust_biomes": self.biomes, "lake_min_cells": 10**9,
@@ -89,6 +98,9 @@ class Picture:
         depth = np.clip(self.sea_km[y[sea], x[sea]] / DEEP_KM, 0, 1)
         out[sea] = 18 - 14 * depth
         out[~sea] = np.maximum(out[~sea], 21)
+        if self.channel_km is not None:  # valleys along the picture's rivers
+            on = ~sea & (self.channel_km[y, x] <= self.cell_km * 0.6)
+            out[on] = 21 + (out[on] - 21) * CHANNEL_SHARE
         return np.clip(np.round(out), 0, 100)
 
     def rain(self, lon, lat, rain) -> np.ndarray:
@@ -108,8 +120,13 @@ class Picture:
         out[land & (k == ICE)] = 11
         out[land & (k == DESERT)] = np.where(cold, 2, 1)[land & (k == DESERT)]
         out[land & (k == SCRUB)] = 4
-        out[land & (k == GRASS) & ~np.isin(out, (4, 6, 8, 12))] = 4
+        # open land: forests only where the picture paints them (taiga in the far north is tundra)
+        grass = land & (k == GRASS)
+        out[grass & ~np.isin(out, (3, 4, 10, 12))] = 4
+        out[grass & (np.asarray(biome) == 9) & cold] = 10
         out[land & (k == FOREST)] = np.where(cold, 9, 6)[land & (k == FOREST)]
+        out[land & (k == SWAMP)] = 12
+        out[land & (k == JUNGLE)] = 7
         return out
 
     def polities(self, pol, lon, lat, *, nbrs, h):
@@ -224,15 +241,26 @@ class Picture:
             for rv in pack.get("rivers") or []:
                 if isinstance(rv, dict):
                     rv["name"] = ""
+            kx = math.cos(math.radians(self.lat0))
+
+            def km(c, wlon, wlat):
+                x, y = cells[c]["p"]
+                rlon, rlat = self.lon_w + x / W * self.lon_t, self.lat_n - y / H * self.lat_t
+                return math.hypot((rlon - wlon) * kx, rlat - wlat) * KM_PER_DEG_LAT
+
             for want in self.rivers:
-                wlon, wlat = self.lonlat(*want["mouth"])
-                best, bd = None, 80.0
+                passes = "at" in want
+                wlon, wlat = self.lonlat(*(want["at"] if passes else want["mouth"]))
+                best, bd = None, RIVER_NEAR_KM if passes else 80.0
                 for rv in pack.get("rivers") or []:
-                    if not isinstance(rv, dict) or not rv.get("cells") or rv.get("parent"):
+                    if not isinstance(rv, dict) or not rv.get("cells") or rv.get("named"):
                         continue
-                    x, y = cells[rv["cells"][-1]]["p"]
-                    rlon, rlat = self.lon_w + x / W * self.lon_t, self.lat_n - y / H * self.lat_t
-                    d = math.hypot((rlon - wlon) * math.cos(math.radians(self.lat0)), rlat - wlat) * KM_PER_DEG_LAT
+                    if passes:  # any river, a tributary too, by how near it runs
+                        d = min(km(c, wlon, wlat) for c in rv["cells"] if 0 <= c < len(cells))
+                    elif rv.get("parent"):
+                        continue
+                    else:
+                        d = km(rv["cells"][-1], wlon, wlat)
                     if d < bd:
                         best, bd = rv, d
                 if best is not None:

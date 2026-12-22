@@ -137,6 +137,33 @@ def test_a_picture_puts_sea_mountains_and_named_towns_where_it_has_them():
     assert {"Saltgate", "Highfold"} <= names
 
 
+def test_a_picture_has_its_swamps_jungles_and_rivers():
+    import numpy as np
+
+    from atlas.picture import GRASS, HILLS, JUNGLE, SWAMP, WATER, Picture
+    from atlas.sample_world import generate
+    k = np.full((120, 200), HILLS, np.uint8)
+    k[:, :40] = WATER
+    k[90:, 40:120] = SWAMP
+    k[90:, 120:] = JUNGLE
+    k[40:80, 40:200] = GRASS
+    ch = np.zeros(k.shape, bool)
+    ch[58:61, 40:190] = True  # a river along the middle, into the sea in the west
+    pic = Picture(k, 10.0, rivers=[{"name": "The Long", "at": [150, 60]}], channels=ch)
+    raw = generate(7, name="Rivers", n_cultures=1, max_towns=3, **pic.generate_args(cell_km=40))
+    pack, W, H = raw["pack"], raw["info"]["width"], raw["info"]["height"]
+    cells = pack["cells"]
+    def inside(x0, x1, y0):
+        return [c.get("biome") for c in cells if c["h"] >= 20 and x0 < c["p"][0] / W < x1 and c["p"][1] / H > y0]
+    swamp, jungle = inside(0.22, 0.58, 0.8), inside(0.62, 1.0, 0.8)
+    assert swamp and all(b == 12 for b in swamp)  # wetland where the swamp is
+    assert jungle and all(b == 7 for b in jungle)  # rainforest in the jungle
+    long = [r for r in pack["rivers"] if isinstance(r, dict) and r.get("name") == "The Long"]
+    assert len(long) == 1 and long[0]["named"]
+    ys = [cells[c]["p"][1] / H for c in long[0]["cells"] if 0 <= c < len(cells)]
+    assert abs(sum(ys) / len(ys) - 0.5) < 0.12  # it runs down the valley the picture drew
+
+
 def test_own_setting_keeps_the_map_and_makes_nothing_up(tmp_path, monkeypatch):
     import json
     import uuid
