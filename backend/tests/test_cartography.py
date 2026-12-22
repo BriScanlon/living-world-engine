@@ -70,3 +70,14 @@ def test_drawing_is_seeded():
 def test_the_serif_face_is_a_real_font():
     f = carto.serif(24)
     assert f.getbbox("Thessaly Reach")[2] > 100
+
+
+def test_wild_land_no_province_holds_stays_out_of_them():
+    # land of 10 x 4 cells of 1 x 1: a province on the west 3 columns, the east 7 wild; the detailed coast bulges a
+    # little everywhere, so its slivers along the province go to it, but the wilds stay nobody's
+    land_cells = box(0, 0, 10, 4)
+    coast = box(-0.2, -0.2, 10.2, 4.2)
+    out = carto.allocate({1: box(0, 0, 3, 4)}, coast, land_cells, cells=40)
+    assert out[1].bounds[2] < 3.5 and out[1].area > 12
+    old = carto.allocate({1: box(0, 0, 3, 4)}, coast, land_cells)
+    assert old[1].bounds[2] > 10  # without the count, as before: everything uncovered goes to the nearest

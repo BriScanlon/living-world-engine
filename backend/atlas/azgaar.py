@@ -147,7 +147,7 @@ class AzgaarWorld:
                 towns_ll=[self.lonlat(bg["x"], bg["y"]) for bg in burg_list],
                 ports_ll=[self.lonlat(bg["x"], bg["y"]) for bg in burg_list if bg.get("port")], land_cells=len(land),
                 max_points=coast_points)
-            prov_geom = carto.allocate(prov_geom, coast, land_cells)
+            prov_geom = carto.allocate(prov_geom, coast, land_cells, cells=len(land))
             biome_geom = carto.allocate(biome_geom, coast, land_cells)
             river_lines = [(r, carto.river_to_coast(g, coast)) for r, g in river_lines]
             land_props = {"detail": "fractal"}

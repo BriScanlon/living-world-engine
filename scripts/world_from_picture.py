@@ -1,12 +1,15 @@
 """A campaign region from a picture of a map (atlas.picture), as an Azgaar Full JSON for the New World wizard.
 
     python scripts/world_from_picture.py map.jpg spec.json out.json [--seed N] [--kinds kinds.png]
+    python scripts/world_from_picture.py - spec.json out.json --read kinds.npy [--channels rivers.npy]
 
 ``spec.json``: ``frame`` [x0, y0, x1, y1] (the map's inner frame in the picture's pixels), ``km_px`` (from its scale
 bar), ``centre_lat``, ``cell_km``, ``name``, ``cultures`` / ``religions`` (names), and ``realms``, ``places``
 (``at`` in the picture's pixels) and ``rivers`` as ``atlas.picture.Picture`` takes them. The reader here suits
 painted atlas maps (blue sea, green grass, dark green woods, grey hatched mountains, tan desert, white ice); check its
-guess with ``--kinds`` before trusting a new style of map.
+guess with ``--kinds`` before trusting a new style of map. A map in another style can be read by a reader of its own:
+``--read`` takes its grid of kinds (a ``.npy`` of ``atlas.picture.KINDS`` indices, the frame already cut out, so
+``km_px`` and the places' ``at`` are in its pixels) and ``--channels`` the map's rivers (a ``.npy`` of booleans).
 """
 from __future__ import annotations
 
@@ -54,29 +57,37 @@ def read_kinds(picture: Path, frame: list[int]) -> np.ndarray:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("picture", type=Path)
+    ap.add_argument("picture", help="the map's picture, or - with --read")
     ap.add_argument("spec", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--seed", type=int, default=1372)
     ap.add_argument("--kinds", type=Path, help="also save the terrain guess as a picture")
+    ap.add_argument("--read", type=Path, help="the terrain already read: a .npy grid of kinds")
+    ap.add_argument("--channels", type=Path, help="the map's rivers: a .npy grid of booleans")
     a = ap.parse_args(argv)
     from atlas.picture import Picture
     from atlas.sample_world import generate
     spec = json.loads(a.spec.read_text(encoding="utf-8"))
-    x0, y0 = spec["frame"][:2]
-    kinds = read_kinds(a.picture, spec["frame"])
+    if a.read:
+        x0 = y0 = 0
+        kinds = np.load(a.read)
+    else:
+        x0, y0 = spec["frame"][:2]
+        kinds = read_kinds(Path(a.picture), spec["frame"])
+    channels = np.load(a.channels) if a.channels else None
     if a.kinds:
         from PIL import Image
         pal = np.array([[40, 90, 170], [250, 250, 250], [230, 180, 80], [225, 220, 130], [200, 180, 130],
-                        [140, 200, 100], [20, 110, 40], [100, 85, 75]], dtype=np.uint8)
+                        [140, 200, 100], [20, 110, 40], [100, 85, 75], [90, 140, 120], [20, 170, 60]], dtype=np.uint8)
         Image.fromarray(pal[kinds]).save(a.kinds)
     places = [{**p, "at": [p["at"][0] - x0, p["at"][1] - y0]} for p in spec.get("places", [])]
-    rivers = [{**r, "mouth": [r["mouth"][0] - x0, r["mouth"][1] - y0]} for r in spec.get("rivers", [])]
+    rivers = [{**r, **{k: [r[k][0] - x0, r[k][1] - y0] for k in ("mouth", "at") if k in r}}
+              for r in spec.get("rivers", [])]
     pic = Picture(kinds, spec["km_px"], centre_lat=spec.get("centre_lat", 45.0), realms=spec.get("realms"),
-                  places=places, rivers=rivers)
+                  places=places, rivers=rivers, channels=channels)
     cultures = spec.get("cultures") or ["Northfolk", "Southfolk", "Eastfolk"]
     religions = [(r, "Organized") for r in spec.get("religions") or ["The Old Faith"]]
-    raw = generate(a.seed, name=spec.get("name", a.picture.stem), n_cultures=len(cultures), culture_names=cultures,
+    raw = generate(a.seed, name=spec.get("name", Path(a.picture).stem), n_cultures=len(cultures), culture_names=cultures,
                    n_religions=len(religions), religion_names=religions, max_towns=len(places) or 200,
                    **pic.generate_args(spec.get("cell_km", 20.0)))
     a.out.write_text(json.dumps(raw), encoding="utf-8")
