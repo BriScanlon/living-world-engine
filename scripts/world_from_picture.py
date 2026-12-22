@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.kinds:
         from PIL import Image
         pal = np.array([[40, 90, 170], [250, 250, 250], [230, 180, 80], [225, 220, 130], [200, 180, 130],
-                        [140, 200, 100], [20, 110, 40], [100, 85, 75], [90, 140, 120], [20, 170, 60]], dtype=np.uint8)
+                        [140, 200, 100], [20, 110, 40], [100, 85, 75], [90, 140, 120], [20, 170, 60], [175, 185, 165]], dtype=np.uint8)
         Image.fromarray(pal[kinds]).save(a.kinds)
     places = [{**p, "at": [p["at"][0] - x0, p["at"][1] - y0]} for p in spec.get("places", [])]
     rivers = [{**r, **{k: [r[k][0] - x0, r[k][1] - y0] for k in ("mouth", "at") if k in r}}
