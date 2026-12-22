@@ -19,15 +19,17 @@ import numpy as np
 
 from atlas.sample_world import KM_PER_DEG_LAT
 
-KINDS = ["water", "ice", "desert", "scrub", "hills", "grass", "forest", "mountains", "swamp", "jungle"]
-WATER, ICE, DESERT, SCRUB, HILLS, GRASS, FOREST, MOUNTAINS, SWAMP, JUNGLE = range(len(KINDS))
+KINDS = ["water", "ice", "desert", "scrub", "hills", "grass", "forest", "mountains", "swamp", "jungle", "tundra"]
+WATER, ICE, DESERT, SCRUB, HILLS, GRASS, FOREST, MOUNTAINS, SWAMP, JUNGLE, TUNDRA = range(len(KINDS))
 # height (Azgaar 0-100, sea below 20) of each kind's land, and how far the generated terrain may move it
-BASE = {ICE: 52, DESERT: 30, SCRUB: 28, HILLS: 44, GRASS: 26, FOREST: 30, MOUNTAINS: 62, SWAMP: 22, JUNGLE: 28}
-SWING = {ICE: 8, DESERT: 6, SCRUB: 5, HILLS: 8, GRASS: 5, FOREST: 6, MOUNTAINS: 14, SWAMP: 1, JUNGLE: 5}
-RAIN = {DESERT: 0.25, SCRUB: 0.6, FOREST: 1.6, GRASS: 1.1, SWAMP: 1.5, JUNGLE: 2.2}
+BASE = {ICE: 52, DESERT: 30, SCRUB: 28, HILLS: 44, GRASS: 26, FOREST: 30, MOUNTAINS: 62, SWAMP: 22, JUNGLE: 28, TUNDRA: 30}
+SWING = {ICE: 8, DESERT: 6, SCRUB: 5, HILLS: 8, GRASS: 5, FOREST: 6, MOUNTAINS: 14, SWAMP: 1, JUNGLE: 5, TUNDRA: 4}
+RAIN = {DESERT: 0.25, SCRUB: 0.6, FOREST: 1.6, GRASS: 1.1, SWAMP: 1.5, JUNGLE: 2.2, TUNDRA: 0.5}
 # Azgaar biomes: 1 hot desert, 2 cold desert, 4 grassland, 6 temperate deciduous forest, 7 tropical rainforest,
 # 9 taiga, 10 tundra, 11 glacier, 12 wetland
 COLD_LAT = 50.0
+WOODS = (5, 6, 7, 8, 9)  # the forest biomes
+DESERT_NEAR_KM = 40.0  # hills and mountains this near the picture's desert may be desert
 SHORE_PX = 2          # water this close to land in the picture still reads as land's edge, not sea
 DEEP_KM = 120.0       # sea depth grows over this distance from the coast
 CHANNEL_SHARE = 0.3   # land on a picture's river keeps this share of its height above the sea: a valley to follow
@@ -79,6 +81,14 @@ class Picture:
     def lonlat(self, x: float, y: float) -> tuple[float, float]:
         return self.lon_w + x / self.w_px * self.lon_t, self.lat_n - y / self.h_px * self.lat_t
 
+    def near_desert(self) -> np.ndarray:
+        """Where the picture has desert within ``DESERT_NEAR_KM``."""
+        if getattr(self, "_near_desert", None) is None:
+            from scipy import ndimage as ndi
+            far = ndi.distance_transform_edt(self.kinds != DESERT) * self.km_px
+            self._near_desert = far <= DESERT_NEAR_KM
+        return self._near_desert
+
     def kind(self, lon, lat) -> np.ndarray:
         x, y = self.px(lon, lat)
         return self.kinds[y, x]
@@ -124,9 +134,15 @@ class Picture:
         grass = land & (k == GRASS)
         out[grass & ~np.isin(out, (3, 4, 10, 12))] = 4
         out[grass & (np.asarray(biome) == 9) & cold] = 10
+        # bare heights, as the picture draws them: no woods, and desert only beside the picture's own
+        x, y = self.px(lon, lat)
+        dry = self.near_desert()[y, x]
+        high = land & np.isin(k, (HILLS, MOUNTAINS)) & (np.isin(out, WOODS) | (np.isin(out, (1, 2)) & ~dry))
+        out[high] = np.where(cold, 10, 4)[high]
         out[land & (k == FOREST)] = np.where(cold, 9, 6)[land & (k == FOREST)]
         out[land & (k == SWAMP)] = 12
         out[land & (k == JUNGLE)] = 7
+        out[land & (k == TUNDRA)] = 10
         return out
 
     def polities(self, pol, lon, lat, *, nbrs, h):

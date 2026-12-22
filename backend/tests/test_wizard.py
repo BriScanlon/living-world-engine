@@ -137,16 +137,17 @@ def test_a_picture_puts_sea_mountains_and_named_towns_where_it_has_them():
     assert {"Saltgate", "Highfold"} <= names
 
 
-def test_a_picture_has_its_swamps_jungles_and_rivers():
+def test_a_picture_has_its_swamps_jungles_tundra_and_rivers():
     import numpy as np
 
-    from atlas.picture import GRASS, HILLS, JUNGLE, SWAMP, WATER, Picture
+    from atlas.picture import GRASS, HILLS, JUNGLE, SWAMP, TUNDRA, WATER, Picture
     from atlas.sample_world import generate
     k = np.full((120, 200), HILLS, np.uint8)
     k[:, :40] = WATER
     k[90:, 40:120] = SWAMP
     k[90:, 120:] = JUNGLE
     k[40:80, 40:200] = GRASS
+    k[:30, 60:200] = TUNDRA
     ch = np.zeros(k.shape, bool)
     ch[58:61, 40:190] = True  # a river along the middle, into the sea in the west
     pic = Picture(k, 10.0, rivers=[{"name": "The Long", "at": [150, 60]}], channels=ch)
@@ -156,6 +157,10 @@ def test_a_picture_has_its_swamps_jungles_and_rivers():
     def inside(x0, x1, y0):
         return [c.get("biome") for c in cells if c["h"] >= 20 and x0 < c["p"][0] / W < x1 and c["p"][1] / H > y0]
     swamp, jungle = inside(0.22, 0.58, 0.8), inside(0.62, 1.0, 0.8)
+    tundra = [c.get("biome") for c in cells if c["h"] >= 20 and 0.35 < c["p"][0] / W and c["p"][1] / H < 0.2]
+    assert tundra and all(b == 10 for b in tundra)  # tundra where the picture has it, whatever the climate
+    hills = [c.get("biome") for c in cells if c["h"] >= 20 and 0.2 < c["p"][0] / W and 0.27 < c["p"][1] / H < 0.31]
+    assert hills and not any(b in (5, 6, 7, 8, 9) for b in hills)  # no woods on the bare hills
     assert swamp and all(b == 12 for b in swamp)  # wetland where the swamp is
     assert jungle and all(b == 7 for b in jungle)  # rainforest in the jungle
     long = [r for r in pack["rivers"] if isinstance(r, dict) and r.get("name") == "The Long"]
