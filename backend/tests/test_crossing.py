@@ -1,6 +1,6 @@
 """The party crossing to another world (graph.crossing): pure, no database."""
 from graph import builders as b
-from graph.crossing import arrive, leave
+from graph.crossing import arrive, cross, leave
 from graph.world import WorldView
 
 P = "Faction/the-company"
@@ -78,3 +78,26 @@ def test_only_the_party_crosses():
     import pytest
     with pytest.raises(ValueError):
         leave(_world(), P, ["Character/aleric"], 10)
+
+
+class _Store:
+    def __init__(self, docs):
+        self.docs, self.writes = docs, []
+
+    def all_documents(self, branch, commit=None):
+        return list(self.docs)
+
+    def upsert(self, docs, branch, message):
+        self.writes.append(message)
+
+
+def test_a_refused_crossing_writes_neither_world():
+    import pytest
+    src = _Store(list(_world().all.values()))
+    dst = _Store([b.entity("Location", "Neverwinter", uid="neverwinter")])
+    with pytest.raises(ValueError):  # Aleric isn't in the party: nothing may arrive before that's found out
+        cross(src, dst, P, going=["Character/kit", "Character/aleric"], arriving=["Character/kit"],
+              at="Location/neverwinter")
+    assert src.writes == [] and dst.writes == []
+    cross(src, dst, P, going=["Character/kit"], arriving=["Character/kit"], at="Location/neverwinter")
+    assert len(src.writes) == 1 and len(dst.writes) == 1

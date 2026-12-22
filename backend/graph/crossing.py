@@ -149,8 +149,8 @@ def cross(src, dst, party: str, *, going: list[str], arriving: list[str], at: st
     if dw.party is not None and dw.party["@id"] != party:
         raise ValueError(f"The new world has a party already: {dw.party['name']}")
     new, arrival = arrive(w, party, arriving, at, dst_day, items=items, note=note)
+    old, left = leave(w, party, going, src_day, place=place, note=note)  # both checked before either is written
     dst.upsert(new, branch, f"[dm] {arrival['name']}")
-    old, left = leave(w, party, going, src_day, place=place, note=note)
     src.upsert(old, branch, f"[dm] {left['name']}")
     return {"arrived": len(new), "ended": len(old), "arrival": arrival["@id"], "left": left["@id"],
             "src_day": src_day, "dst_day": dst_day}
