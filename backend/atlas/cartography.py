@@ -397,6 +397,9 @@ def detailed_coast(land_ll, *, seed: int, cell_km: float, relief_ll: list[tuple[
     return MultiPolygon([p for p in polys(g) if p.area > 0])
 
 
+GAP_CELLS = 6  # a piece of uncovered coast larger than this many cells is wild land, not a sliver
+
+
 def allocate(shapes: dict, land_detail, land_cells, cells: int = 0) -> dict:
     """Fit shapes made of cells (provinces, biomes) to the detailed coast: clip each to it, then give every piece of
     land none of them covers (new headlands, slivers) to the nearest shape, so they tile the land exactly. Land whose
@@ -415,6 +418,8 @@ def allocate(shapes: dict, land_detail, land_cells, cells: int = 0) -> dict:
         if wild:  # with the coast's slivers along them (within a cell)
             rest = rest.difference(shapely.unary_union(wild).buffer(cell ** 0.5))
     gaps = [p for p in polys(rest) if p.area > 0]
+    if cells and not getattr(land_cells, "is_empty", True):  # slivers and headlands, never a stretch of wilds
+        gaps = [p for p in gaps if p.area <= GAP_CELLS * land_cells.area / cells]
     if gaps:
         # nearest by the plain cell shapes (few vertices), from a point inside each gap: same owner, far quicker
         tree = shapely.STRtree([shapes[k] for k in keys])
