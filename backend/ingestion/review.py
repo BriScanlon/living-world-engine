@@ -4,6 +4,7 @@ A dry run keeps the documents it would write (``Job.plans``). Before saving them
 
 * **skip** any of them: a skipped new thing takes with it everything that only makes sense with it (edges to or from
   it, events it acted in when it was their only actor, aliases of it) and is dropped from other new things' fields;
+  a skipped new event takes the knowledge of it, and other events stop naming it as their cause;
 * **rename** a new thing (the name as read stays on it as an alias, so the next notes that spell it so find it);
 * **retype** a new thing (the model read a tavern as a person): it gets an id of its new type, keeps the fields that
   type has, and references to it move with it (a field that must point at another type is dropped);
@@ -65,6 +66,7 @@ def apply(docs: list[dict[str, Any]], world: WorldView, skip: list[str] | None =
 
     # where each new thing ends up: gone (None), another id (retyped / merged), or itself
     moved: dict[str, str | None] = {i: None for i in skip if i in new_nodes}
+    moved.update({i: None for i in skip if planned.get(i, {}).get("@type") == "Event" and i not in world.all})
     for i, target in merge.items():
         if i not in moved:
             moved[i] = target

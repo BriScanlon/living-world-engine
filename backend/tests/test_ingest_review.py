@@ -97,3 +97,15 @@ def test_bad_reviews_are_refused(store):
     with pytest.raises(ValueError):
         apply([doc], w, merge={"Character/zed": "Location/nowhere"})
     assert apply([doc], w, retype={"Character/zed": "Faction"})[0]["@id"] == "Faction/zed"
+
+
+def test_skipping_a_new_event_takes_the_knowledge_of_it():
+    """Knowledge of a skipped event pointed at nothing, and the save failed the schema check (The North, Faerûn)."""
+    from ingestion.review import apply
+    ev = {"@type": "Event", "@id": "Event/e1", "uid": "e1", "name": "The fall", "in_world_start": 0}
+    later = {"@type": "Event", "@id": "Event/e2", "uid": "e2", "name": "After", "in_world_start": 1, "caused_by": "Event/e1"}
+    knows = {"@type": "EpistemicEdge", "@id": "EpistemicEdge/k1", "uid": "k1", "agent_id": "Character/wenna-tull",
+             "fact_or_event_id": "Event/e1", "mode": "KNOWS", "in_world_start": 0}
+    wenna = {"@type": "Character", "@id": "Character/wenna-tull", "uid": "wenna-tull", "name": "Wenna Tull", "in_world_start": 0}
+    out = {d["@id"]: d for d in apply([ev, later, knows], WorldView([wenna], 0), skip=["Event/e1"])}
+    assert set(out) == {"Event/e2"} and "caused_by" not in out["Event/e2"]
