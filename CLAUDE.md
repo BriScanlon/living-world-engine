@@ -52,7 +52,7 @@ backend/
             strength.py (battle strength from challenge ratings: Forces.side/lair/contest)
   llm/      client.py (OpenAI-compatible structured client), mock.py (deterministic stand-ins for every call)
   ingestion/ markdown (Obsidian), documents (pypdf/docling), audio (whisper), extract.py (LLM -> graph: nodes, edges,
-            events; `ground` drops roles, ideas and sheet abilities), review.py (a preview as the DM corrected it), resolution.py (aliases, realms, short names
+            events; `ground` drops roles, ideas and sheet abilities), review.py (a preview as the DM corrected it), describe.py (descriptions rewritten from every source paragraph naming a thing, kind `prose`, `[dm] Descriptions from sources`; `scripts/describe_from_sources.py`; `pipeline.add_description` appends what later passages add; agent prompts `world.clip` them to `BRIEF_CHARS`/`SELF_CHARS`), resolution.py (aliases, realms, short names
             and titles among the note's own entities via `near`), pipeline.py (`plan_source` = everything a note
             would write, `dry_run`; never revives what the DM ended, `put_new`), catalogue_link.py (mentions ->
             SRD/homebrew srd_ref, challenge, species)

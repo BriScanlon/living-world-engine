@@ -68,6 +68,37 @@ class Job:
 JOBS: dict[str, Job] = {}
 
 
+
+DESCRIPTION_MAX = 6000  # characters: a description past this keeps what it had (agent prompts see a clip anyway)
+
+
+def _sentences(text: str) -> list[str]:
+    return [t.strip() for t in re.split(r"(?<=[.!?])\s+", text.strip()) if t.strip()]
+
+
+def _key(sentence: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", sentence.lower()).strip()
+
+
+def add_description(old: str | None, new: str | None) -> str | None:
+    """A description with what a later passage adds: its sentences not already there (a new description that only
+    repeats the old one changes nothing), appended as a new paragraph, while the whole stays under
+    ``DESCRIPTION_MAX``. Before, a later passage's description was dropped whenever one was already saved."""
+    old, new = (old or "").strip(), (new or "").strip()
+    if not new:
+        return old or None
+    if not old:
+        return new[:DESCRIPTION_MAX]
+    have = {_key(t) for t in _sentences(old)}
+    if _key(new) in _key(old):
+        return old
+    extra = [t for t in _sentences(new) if _key(t) not in have and _key(t) not in _key(old)]
+    if not extra:
+        return old
+    out = old + "\n\n" + " ".join(extra)
+    return out if len(out) <= DESCRIPTION_MAX else old
+
+
 class GraphBuilder:
     """Accumulates node/edge upserts with entity resolution against an existing branch."""
 
@@ -142,8 +173,9 @@ class GraphBuilder:
                     self.put({"@type": "Alias", "@id": f"Alias/{uid}", "uid": uid, "surface": a, "canonical": hit})
                     self.merged.append({"surface": a, "canonical": d.get("name", hit)})
                 self.resolver.add_entity(hit, d["name"], d["@type"], new_aliases)
-            if description and not d.get("description"):
-                d["description"] = description
+            fuller = add_description(d.get("description"), description)
+            if fuller != (d.get("description") or None):
+                d["description"] = fuller
                 changed = True
             for k, v in (props or {}).items():
                 if v is not None and d.get(k) != v and not (fill_only and d.get(k) not in (None, "", [])):

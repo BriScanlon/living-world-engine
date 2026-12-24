@@ -18,7 +18,9 @@ class ExtractedNode(BaseModel):
     name: str
     type: NodeType
     aliases: list[str] = Field(default_factory=list)
-    description: str | None = None
+    description: str | None = Field(default=None, description=(
+        "Everything the TEXT says about it, in a few plain sentences of your own: what it is, looks like, its "
+        "history, character, people and what is there. Not one line when the TEXT says more"))
     role: str | None = None
     location_type: str | None = None
     species: str | None = Field(default=None, description="A Character's people (e.g. Elf, or one from CATALOGUE)")
@@ -69,7 +71,8 @@ Edges (source and target are node names from the TEXT or NAMES):
 - RELATIONSHIP (agent -> agent) with trust -100..100 and a short label (ally, rival, debt, family, employer...)
 - KNOWS / BELIEVES (agent -> node it is aware of) with confidence 0..1
 - MEMBER_OF (character -> faction), LOCATED_IN (character/item/location -> location)
-An agent is a Character or Faction. Do not guess motives or knowledge the TEXT does not give, and leave out what
+Give every node a description of all the TEXT tells about it (a few sentences when it says that much), not a
+one-line label; leave out what other nodes and edges already say. An agent is a Character or Faction. Do not guess motives or knowledge the TEXT does not give, and leave out what
 it only suggests or speculates ("likely", "could", "may", "might", "perhaps", "potentially").
 events: things that already HAPPENED at a point in time (a bridge burned, a murder, a battle, a deal struck), named
 like a headline ("The burning of Millford Bridge"); never plans, plots, threats, possibilities or ongoing states.
