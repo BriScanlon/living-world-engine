@@ -136,7 +136,14 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
             {Object.entries(spec.approaches).map(([id, ap]) => (
               <button
                 key={id}
-                onClick={() => setAnswers({ ...answers, approach: id })}
+                onClick={() => {
+                  setAnswers({ ...answers, approach: id });
+                  // bringing your own map: show where it goes (a picture unless an Azgaar export is already chosen)
+                  if (id === "literary") {
+                    if (answers.world.source === "generate") set("world", "source", "sketch");
+                    setTimeout(() => go("world"), 50);
+                  }
+                }}
                 className={cx("rounded-lg border p-3 text-left transition", answers.approach === id ? "border-ember-500 bg-ember-500/10" : "border-ink-700 hover:border-ink-600")}
               >
                 <div className="text-sm font-medium text-ink-100">{ap.label}</div>
@@ -144,6 +151,18 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
               </button>
             ))}
           </div>
+          {answers.approach === "literary" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-ember-500/40 bg-ember-500/5 p-3 text-sm text-ink-200">
+              <span>Your map:</span>
+              {([["sketch", "A picture of my own map"], ["azgaar", "An Azgaar export"]] as const).map(([v, label]) => (
+                <button key={v} type="button" onClick={() => { set("world", "source", v); setTimeout(() => go("world"), 50); }}
+                  className={cx("tap rounded-full border px-3 text-sm", answers.world.source === v ? "border-ember-500 bg-ember-500/15 text-ink-100" : "border-ink-700 text-ink-300 hover:border-ink-500")}>
+                  {label}
+                </button>
+              ))}
+              <span className="text-xs text-ink-400">You upload it in step 1, World.</span>
+            </div>
+          )}
           <div className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr]">
             <Field label="Campaign focus" hint="Sets sensible defaults for every step; what you've set yourself stays">
               <select className={inputCls} value={answers.focus} onChange={(e) => chooseFocus(e.target.value)}>
