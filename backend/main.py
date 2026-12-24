@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from contextlib import asynccontextmanager
 
@@ -48,6 +49,7 @@ def _bootstrap() -> None:
     if store.db != settings.terminusdb_db:  # a wizard-made campaign: only keep its schema current
         log.info("Active campaign: %s", store.db)
         _warm_parchment(store)
+        _warm_travel()
         _world_blocks()
         return
     if settings.seed_on_startup and (created or not store.all_documents("main", doc_type="Character")):
@@ -62,6 +64,29 @@ def _bootstrap() -> None:
             log.exception("Sample atlas import failed")
     _warm_parchment(store)
     _world_blocks()
+
+
+def _warm_travel() -> None:
+    """Build the travel caches (roads, land, ground) of the most recently changed atlases in the background: a card
+    asks how far it is from the party, and building them on the first card after a restart took seconds."""
+    def run() -> None:
+        try:
+            from atlas.service import atlas_root
+            from atlas.terrain import ground
+            from atlas.travel import land, road_net
+            root = atlas_root()
+            folders = sorted((f for f in root.iterdir() if (f / "roads.geojson").exists()),
+                             key=lambda f: (f / "roads.geojson").stat().st_mtime, reverse=True) if root.exists() else []
+            for f in folders[:WARM_TRAVEL]:
+                road_net(f), land(f), ground(f)
+            if folders:
+                log.info("Travel ready for %s", ", ".join(f.name for f in folders[:WARM_TRAVEL]))
+        except Exception:  # noqa: BLE001 - cards build what they need when asked
+            log.exception("Could not get travel ready ahead")
+    threading.Thread(target=run, name="warm-travel", daemon=True).start()
+
+
+WARM_TRAVEL = 6  # atlases whose travel is built at start-up (the caches keep 8)
 
 
 def _world_blocks() -> None:

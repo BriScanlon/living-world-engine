@@ -137,3 +137,53 @@ def test_water_is_crossed_by_ship():
     assert r.days("army") == pytest.approx(r.sea_km / SHIP_KM_PER_DAY + 2 * land_legs)  # same ship, slower on land
     walking = route((1.0, 0.0), (19.0, 0.0))  # no coastline known: all overland
     assert r.days("foot") < walking.days("foot") / 2
+
+
+def test_road_junctions_snap_as_a_full_scan_would(tmp_path):
+    """Road ends within SNAP_KM join the first junction seen near them: the grid finds the same ones a scan of every
+    point would, near the poles and across the date line too."""
+    import json
+    import random
+
+    from atlas import travel
+
+    rng = random.Random(7)
+    lines = []
+    for _ in range(300):
+        lon, lat = rng.uniform(-180, 180), rng.uniform(-89, 89)
+        line = []
+        for _ in range(rng.randint(2, 6)):
+            line.append([((lon + 180) % 360) - 180, max(-89.9, min(89.9, lat))])
+            lon += rng.uniform(-0.08, 0.08)
+            lat += rng.uniform(-0.08, 0.08)
+        lines.append(line)
+    lines += [[[179.99, 10.0], [179.999, 10.01]], [[-179.995, 10.0], [-179.99, 10.02]]]  # either side of 180
+    p = tmp_path / "roads.geojson"
+    p.write_text(json.dumps({"features": [{"geometry": {"type": "LineString", "coordinates": c}} for c in lines]}))
+
+    def scanned(path: str) -> travel.RoadNet:  # the old way: every point seen, in order
+        net, index = travel.RoadNet(), {}
+
+        def node(c):
+            q = (round(c[0], 4), round(c[1], 4))
+            if q not in index:
+                for r, i in index.items():
+                    if travel.haversine_km(q, r) < travel.SNAP_KM:
+                        index[q] = i
+                        return i
+                index[q] = len(net.nodes)
+                net.nodes.append(q)
+            return index[q]
+
+        for f in json.loads(open(path).read())["features"]:
+            ids = [node(c) for c in f["geometry"]["coordinates"]]
+            for a, b in zip(ids, ids[1:]):
+                if a != b:
+                    w = travel.haversine_km(net.nodes[a], net.nodes[b])
+                    net.edges.setdefault(a, []).append((b, w, False))
+                    net.edges.setdefault(b, []).append((a, w, False))
+        return net
+
+    want, got = scanned(str(p)), travel._roads.__wrapped__(str(p), 0)
+    assert got.nodes == want.nodes and got.edges == want.edges
+    assert len(got.nodes) < sum(len(c) for c in lines)  # some did snap
