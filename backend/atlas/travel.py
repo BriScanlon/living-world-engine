@@ -98,16 +98,30 @@ class RoadNet:
 def _roads(path: str, mtime: float) -> RoadNet:  # mtime: reload when the atlas is re-imported
     net = RoadNet()
     index: dict[tuple[float, float], int] = {}
+    # Points already seen, bucketed in SNAP_KM cubes of 3D space: anything within SNAP_KM along the ground is within
+    # SNAP_KM in a straight line, so it is in this cube or a neighbour. Scanning every point seen instead was
+    # quadratic: Faerûn's roads took 4.4 million distance sums (6-20 s for the first card after a restart).
+    cubes: dict[tuple[int, int, int], list[tuple[int, tuple[float, float]]]] = {}
+
+    def cube(p: tuple[float, float]) -> tuple[int, int, int]:
+        lon, lat = math.radians(p[0]), math.radians(p[1])
+        x, y, z = math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)
+        return int(math.floor(x * EARTH_KM / SNAP_KM)), int(math.floor(y * EARTH_KM / SNAP_KM)), int(math.floor(z * EARTH_KM / SNAP_KM))
 
     def node(c: list[float]) -> int:
         p = (round(c[0], 4), round(c[1], 4))
         if p not in index:
-            for q, i in index.items():  # snap to a junction already there
+            k = cube(p)
+            near = [(seq, q) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                    for seq, q in cubes.get((k[0] + dx, k[1] + dy, k[2] + dz), ())]
+            for _, q in sorted(near):  # snap to a junction already there: the first seen, as the full scan did
                 if haversine_km(p, q) < SNAP_KM:
-                    index[p] = i
-                    return i
+                    index[p] = index[q]
+                    cubes.setdefault(k, []).append((len(index), p))
+                    return index[p]
             index[p] = len(net.nodes)
             net.nodes.append(p)
+            cubes.setdefault(k, []).append((len(index), p))
         return index[p]
 
     for f in json.loads(Path(path).read_text(encoding="utf-8")).get("features", []):
