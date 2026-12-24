@@ -18,7 +18,7 @@ APPROACHES: dict[str, dict[str, Any]] = {
     "local-out": {"label": "Local-out (start with one town)", "order": ["local", "kingdoms", "history", "continents", "world"],
                   "blurb": "Start with the town the party begins in, then build outwards. Fastest to the table."},
     "literary": {"label": "Literary (bring your own map)", "order": ["world", "kingdoms", "local", "history", "continents"],
-                 "blurb": "Start from an Azgaar export or notes you already have, then fill the gaps."},
+                 "blurb": "Start from a picture of your own map or an Azgaar export, then fill the gaps."},
 }
 
 FOCUSES: dict[str, dict[str, Any]] = {
