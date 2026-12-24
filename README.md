@@ -367,7 +367,7 @@ AD&D *World Builder's Guidebook* (the order only; wording, options and tables ar
 | Step | You choose | The engine creates (one `[setup]` commit each) |
 | --- | --- | --- |
 | Approach & focus | Planet-in, Kingdom-first, Local-out or Literary; a campaign focus (seafaring, court intrigue, frontier, dying world, holy war…) that pre-fills every step | — |
-| 1 World | name, seed, climate band, detail (small / medium / large region), or *use my Azgaar export* | a **campaign region** on the globe (about 1,500, 2,500 or 4,000 km across, placed at a latitude that fits the climate) and its atlas layers (PMTiles in Docker) |
+| 1 World | name, seed, climate band, detail (small / medium / large region), or *use my Azgaar export*, or *from a picture of my own map* | a **campaign region** on the globe (about 1,500, 2,500 or 4,000 km across, placed at a latitude that fits the climate) and its atlas layers (PMTiles in Docker) |
 | 2 Continents | shape of the land | named continents and islands |
 | 3 Kingdoms | realms, how hostile, cultures and naming style, peoples (SRD species), religions | realms, provinces, towns, diplomacy, border claims and war goals; a ruler per realm; churches, cults and their gods |
 | 4 Local area | starting town, tavern, the local power struggle, notable NPCs, party name, rarity of a contested magic item | two rival local factions, NPCs with conflicting WANTS / NEEDS / FEARS, debts and secrets, goal clocks, an SRD magic item both sides want, the party, opening rumors |
@@ -407,7 +407,24 @@ which runs **self-hosted** as the `fmg` service (http://localhost:8070, a pinned
 *Burgs number*): Azgaar's default map spans the globe with ~900 burgs, the same year-long journeys and too many
 documents for the engine.
 
-**A world from a picture of a map.** `scripts/world_from_picture.py map.jpg spec.json out.json` turns a painted
+**Your own drawn map.** *Map source: From a picture of my own map* takes a photo or scan of a map you drew or
+painted (coloured pencil, paint or ink) and makes the region from it, in four steps on the wizard's World card:
+
+1. **Upload** the picture. The wizard finds the page on the desk and puts a handle on each of its corners.
+2. **Corners**: drag them onto your map's corners, leaving out the desk and any binding; *Read the map* squares the
+   page up and makes a first guess at its ground (about ten seconds): sea from blue strokes, tundra from pale cyan,
+   grassland, sand, forest from drawn trees, mountains from grey shading, rivers from dark blue ink.
+3. **Paint**: the guess lies over your drawing (a slider fades between them). Fix it with the brushes (sea, ice,
+   desert, scrub, hills, grassland, forest, mountains, swamp, jungle, tundra), draw or rub out rivers, and with *Add
+   places* tap where each capital, city, town or castle is and name it. Add your realms, each with a colour and a
+   capital among the places; every place is a town whose lands become its province. With no realms the generator
+   makes its own.
+4. **Make the map** with its height top to bottom (miles or km): the region is generated (heights, rain, rivers along
+   yours, climate) and drawn so you can check it, then *Build this world* runs the other steps as usual.
+
+No model is needed: the reading is image processing (`atlas/sketch.py`), the land is `atlas/picture.py`'s.
+
+**A world from a picture of a map, by hand.** `scripts/world_from_picture.py map.jpg spec.json out.json` turns a painted
 map (a published setting's, a hand-drawn one) into the same Full JSON: its colours are read as sea, ice, desert,
 scrub, hills, grass, forest and mountains (`--kinds kinds.png` shows the guess), heights, rain and land cover follow
 them, and `spec.json` names the realms (capital, reach in km) and places (where they are in the picture) and rivers by
@@ -1304,6 +1321,7 @@ Interactive docs at `/docs`. Highlights:
 | GET | `/api/atlas/place/{id}` · `/api/atlas/files/{slug}/{file}` | place detail · static layers (GeoJSON / PMTiles; `villages.geojson` and `outer.geojson` are made on first ask) |
 | POST | `/api/atlas/import` | import an Azgaar Full JSON export |
 | GET · POST | `/api/wizard/spec` · `/api/wizard/build` · `/api/wizard/jobs/{id}` · `/api/wizard/upload` | new-world wizard |
+| POST · GET | `/api/wizard/sketch` (a picture) · `/api/wizard/sketch/{id}/read` (`corners`) · `/api/wizard/sketch/{id}/build` · `/api/wizard/sketch/{id}/{photo.jpg,flat.jpg,preview.png}` | the wizard's map from a picture of the DM's own map: page corners, first reading (grid of kinds), the region made from the corrected grid (an `upload_id`) |
 | GET · POST · DELETE | `/api/campaigns` · `/api/campaigns/active` · `/api/campaigns/{id}` | campaigns (one database per world) |
 | POST · PUT | `/api/campaigns/{id}/copy` · `/api/campaigns/{id}/share` | your own copy of a world (opened) · co-DMs `{users}` (owner or admin) |
 | GET | `/api/me` · `/api/users` | the signed-in user · people who have signed in (to share with) |
@@ -1482,7 +1500,7 @@ backend/
                 session.py (world-aware map briefs, portrait tokens, session log -> forecast)
   api/routes.py · main.py · config.py · tests/
 frontend/src/   App.tsx · api.ts · ui.tsx · route.ts · JobTray.tsx ·
-                views/{Play,Forecaster,Briefing,Atlas,History,Ingest,Homebrew,NewWorld}.tsx
+                views/{Play,Forecaster,Briefing,Atlas,History,Ingest,Homebrew,NewWorld,SketchMap}.tsx
 scripts/seed_demo_world.py · scripts/import_azgaar.py · scripts/build_srd_catalogue.py
 scripts/llm_smoke.py (each model call once) · scripts/forecast_check.py (a whole forecast on the real model)
 vtt/            the virtual tabletop (backend/ FastAPI + SQLite, frontend/ React DM screen and table)

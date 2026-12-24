@@ -59,6 +59,12 @@ backend/
   atlas/    azgaar.py (Full JSON importer -> GeoJSON + PMTiles), sample_world.py (generated planet or region; `mesh="voronoi"` uses `atlas/worldgen/`),
             picture.py (a region from a picture of a map: terrain kinds -> generate's hooks `adjust_heights/_rain/_biomes/_polities`,
             `lake_min_cells`; named realms/places/rivers; `scripts/world_from_picture.py` reads painted maps' colours),
+            sketch.py (the wizard's "From a picture of my own map", source `sketch`: `guess_corners` (plain paper, then
+            what's unlike the desk inside its bounds; a scan = the whole picture), `flatten` (QUAD warp, `FLAT_PX`), `read`
+            (`paper_white` evens out the light, stroke hues `HUES` -> kinds, grey shading density -> mountains, dark blue
+            ink -> rivers, specks dropped; a `GRID_PX` grid), `build` (Picture + generate; every named place a town, its
+            lands a province), `preview`; routes `/api/wizard/sketch...` keep files in `uploads/sketches/<id>/`, the made
+            region is an ordinary `uploads/<upload_id>.json` (`wizard.builder.UPLOADED`); editor `views/SketchMap.tsx`),
             worldgen/ (native generation, epic #45: mesh.py Voronoi cells, terrain.py heightmap + plates,
             water.py priority-flood lakes, drainage, rivers + tributaries, harbours, climate.py temperature,
             wind-borne rain with rain shadows, Whittaker biomes, polities.py habitability, cultures, realms,

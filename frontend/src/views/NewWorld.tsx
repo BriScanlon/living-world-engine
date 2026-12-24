@@ -3,6 +3,7 @@ import { api, WizardAnswers, WizardField, WizardJob, WizardSpec } from "../api";
 import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Spinner } from "../ui";
 import { Check, GameIcon, Icon, Sparkles } from "../icons";
 import { Steps, SummaryRow } from "../wizard";
+import SketchMap from "./SketchMap";
 
 const STEP_GUIDE_ORDER = ["world", "continents", "kingdoms", "local", "history"];
 
@@ -12,6 +13,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<WizardJob | null>(null);
   const [upload, setUpload] = useState<{ name: string; states: number } | null>(null);
+  const [sketch, setSketch] = useState<{ name: string; states: number; towns: number } | null>(null);
   const [switching, setSwitching] = useState(false);
   // what the DM set (typed, picked or rolled), as "step.key": a new focus keeps these and changes only the rest
   const touched = useRef(new Set<string>());
@@ -43,7 +45,16 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
   const set = (step: string, key: string, value: any) => {
     touched.current.add(`${step}.${key}`);
     bump((n) => n + 1);
-    setAnswers((a) => (a ? { ...a, [step]: { ...a[step], [key]: value } } : a));
+    setAnswers((a) => {
+      if (!a) return a;
+      // another map source: the map uploaded or made for the last one doesn't come with it
+      const extra = step === "world" && key === "source" && value !== a.world.source ? { upload_id: null } : {};
+      return { ...a, [step]: { ...a[step], [key]: value, ...extra } };
+    });
+    if (step === "world" && key === "source") {
+      setUpload(null);
+      setSketch(null);
+    }
   };
   // every step is on the page at once: the step bar and the summary scroll to one
   const go = (step: string) => document.getElementById(`step-${step}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -195,6 +206,19 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
                   <Field label="One-line pitch" hint="Recorded in the World commit">
                     <input className={inputCls} value={vals.lore ?? ""} placeholder="A drowned empire's heirs squabble over its islands…" onChange={(e) => set("world", "lore", e.target.value)} />
                   </Field>
+                  {vals.source === "sketch" && (
+                    <div className="rounded-lg border border-dashed border-ink-600 p-3 text-sm text-ink-300">
+                      <SketchMap
+                        context={{ name: answers.world.name ?? "", seed: answers.world.seed ?? null, climate: answers.world.climate,
+                          n_states: answers.kingdoms.n_states, n_cultures: answers.kingdoms.n_cultures,
+                          culture_style: answers.kingdoms.culture_style ?? null }}
+                        onMade={(m) => {
+                          setSketch(m ? { name: m.name, states: m.states, towns: m.towns } : null);
+                          setAnswers((a) => (a ? { ...a, world: { ...a.world, upload_id: m?.upload_id ?? null } } : a));
+                        }} />
+                      <p className="mt-2 text-xs text-ink-400">Land, climate, realms and towns come from your map; the other steps still apply.</p>
+                    </div>
+                  )}
                   {vals.source === "azgaar" && (
                     <div className="rounded-lg border border-dashed border-ink-600 p-3 text-sm text-ink-300">
                       {(spec.fmg_url || spec.fmg_port) && (
@@ -229,7 +253,9 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
             <Row k="Name" v={answers.world.name || "rolled at build time"} onEdit={() => go("world")} />
             <Row k="Approach" v={spec.approaches[answers.approach].label} />
             <Row k="Focus" v={spec.focuses[answers.focus].label} />
-            <Row k="Land" v={answers.world.source === "azgaar" ? (upload ? `Azgaar: ${upload.name}` : "Azgaar export (not uploaded)") : `${answers.continents.land}, ${answers.world.climate}`} onEdit={() => go("continents")} />
+            <Row k="Land" v={answers.world.source === "azgaar" ? (upload ? `Azgaar: ${upload.name}` : "Azgaar export (not uploaded)")
+              : answers.world.source === "sketch" ? (sketch ? `Your map: ${sketch.states} realms, ${sketch.towns} towns` : "Your map (not made yet)")
+              : `${answers.continents.land}, ${answers.world.climate}`} onEdit={() => go(answers.world.source === "generate" ? "continents" : "world")} />
             <Row k="Realms" v={`${answers.kingdoms.n_states} · ${answers.kingdoms.hostility}`} onEdit={() => go("kingdoms")} />
             <Row k="Peoples" v={`${answers.kingdoms.n_cultures} cultures · ${answers.kingdoms.species_mix}`} onEdit={() => go("kingdoms")} />
             <Row k="Faiths" v={String(answers.kingdoms.n_religions)} onEdit={() => go("kingdoms")} />
@@ -238,7 +264,7 @@ export default function NewWorld({ onSwitched }: { onSwitched: () => void }) {
             <Row k="Monsters" v={`${answers.history.monster_density} · levels ${answers.history.level_band}`} onEdit={() => go("history")} />
           </dl>
           <div className="mt-4">
-            <Button variant="primary" className="w-full" onClick={build} disabled={!!building || (answers.world.source === "azgaar" && !answers.world.upload_id)}>
+            <Button variant="primary" className="w-full" onClick={build} disabled={!!building || (answers.world.source !== "generate" && !answers.world.upload_id)}>
               {building ? <Spinner className="border-t-ink-950" /> : <Icon of={Sparkles} />} Build this world
             </Button>
           </div>

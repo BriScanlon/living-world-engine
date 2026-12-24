@@ -1983,6 +1983,164 @@ def wizard_upload(file: UploadFile = File(...)) -> dict[str, Any]:
     return {"upload_id": uid, "name": w.name, "states": len(w.live(w.raw["pack"].get("states", [])))}
 
 
+SKETCH_ID = re.compile(r"^[0-9a-f]{12}$")
+SKETCH_MAX_BYTES = 30 * 1024 * 1024
+SKETCH_FILES = {"photo.jpg": "image/jpeg", "flat.jpg": "image/jpeg", "preview.png": "image/png"}
+SKETCH_LAT = {"northern": 58.0, "temperate": 45.0, "tropical": 12.0, "southern": -45.0, "whole-world": 45.0}
+
+
+def _sketch_dir(sketch_id: str) -> Path:
+    from wizard.builder import upload_dir
+    if not SKETCH_ID.match(sketch_id):
+        raise HTTPException(404, "Unknown map picture")
+    d = upload_dir() / "sketches" / sketch_id
+    if not d.is_dir():
+        raise HTTPException(404, "That map picture is gone: upload it again")
+    return d
+
+
+@router.post("/wizard/sketch")
+def wizard_sketch(file: UploadFile = File(...)) -> dict[str, Any]:
+    """A photo or scan of the DM's own map for the wizard's "From a picture of my map": kept the right way up, with a
+    guess at the page's corners."""
+    import uuid as _uuid
+
+    from PIL import UnidentifiedImageError
+
+    from atlas import sketch
+    from wizard.builder import upload_dir
+    data = file.file.read(SKETCH_MAX_BYTES + 1)
+    if len(data) > SKETCH_MAX_BYTES:
+        raise HTTPException(413, "That picture is over 30 MB")
+    try:
+        im = sketch.open_photo(data)
+    except (UnidentifiedImageError, OSError, ValueError) as e:
+        raise HTTPException(400, "That file isn't a picture we can read (try a JPEG or PNG)") from e
+    sid = _uuid.uuid4().hex[:12]
+    d = upload_dir() / "sketches" / sid
+    d.mkdir(parents=True)
+    im.save(d / "photo.jpg", quality=90)
+    return {"id": sid, "width": im.width, "height": im.height, "corners": sketch.guess_corners(im)}
+
+
+@router.get("/wizard/sketch/{sketch_id}/{name}")
+def wizard_sketch_file(sketch_id: str, name: str) -> FileResponse:
+    if name not in SKETCH_FILES:
+        raise HTTPException(404, "Unknown file")
+    path = _sketch_dir(sketch_id) / name
+    if not path.exists():
+        raise HTTPException(404, "Not made yet")
+    return FileResponse(path, media_type=SKETCH_FILES[name], headers={"Cache-Control": "no-store"})
+
+
+class SketchRead(BaseModel):
+    corners: list[list[float]] = Field(min_length=4, max_length=4)
+
+
+@router.post("/wizard/sketch/{sketch_id}/read")
+def wizard_sketch_read(sketch_id: str, body: SketchRead) -> dict[str, Any]:
+    """Square up the page between ``corners`` and make a first guess at its ground and rivers, for the editor."""
+    import base64
+
+    import numpy as np
+    from PIL import Image
+
+    from atlas import picture, sketch
+    d = _sketch_dir(sketch_id)
+    if any(len(c) != 2 for c in body.corners):
+        raise HTTPException(400, "Each corner is [x, y]")
+    try:
+        flat = sketch.flatten(Image.open(d / "photo.jpg").convert("RGB"), body.corners)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    flat.save(d / "flat.jpg", quality=88)
+    grid, rivers = sketch.read(flat)
+    h, w = grid.shape
+    return {"width": w, "height": h, "kinds": picture.KINDS, "palette": sketch.PALETTE,
+            "grid": base64.b64encode(grid.astype(np.uint8).tobytes()).decode(),
+            "rivers": base64.b64encode(rivers.astype(np.uint8).tobytes()).decode()}
+
+
+class SketchPlace(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    kind: str = "town"
+    realm: str | None = None
+
+
+class SketchRealm(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    capital: str
+    form: str | None = None
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class SketchBuild(BaseModel):
+    width: int = Field(gt=0, le=2000)
+    height: int = Field(gt=0, le=2000)
+    grid: str
+    rivers: str = ""
+    km_tall: float = Field(gt=0, le=20000)
+    places: list[SketchPlace] = []
+    realms: list[SketchRealm] = []
+    name: str = ""
+    seed: int | None = None
+    climate: str = "temperate"
+    n_states: int = Field(default=6, ge=1, le=14)
+    n_cultures: int = Field(default=4, ge=1, le=10)
+    culture_style: str | None = None
+
+
+@router.post("/wizard/sketch/{sketch_id}/build")
+def wizard_sketch_build(sketch_id: str, body: SketchBuild) -> dict[str, Any]:
+    """The DM's corrected map as a region, stashed like an uploaded Azgaar export (its ``upload_id`` goes into the
+    wizard's answers), with a picture of it."""
+    import base64
+    import binascii
+    import random
+    import uuid as _uuid
+
+    import numpy as np
+
+    from atlas import picture, sketch
+    from wizard import spec as wspec
+    from wizard.builder import upload_dir
+    d = _sketch_dir(sketch_id)
+    try:
+        grid = np.frombuffer(base64.b64decode(body.grid), dtype=np.uint8)
+        rivers = np.frombuffer(base64.b64decode(body.rivers), dtype=np.uint8) if body.rivers else None
+    except (binascii.Error, ValueError) as e:
+        raise HTTPException(400, "The painted map couldn't be read") from e
+    n = body.width * body.height
+    if grid.size != n or (rivers is not None and rivers.size != n) or grid.max(initial=0) >= len(picture.KINDS):
+        raise HTTPException(400, "The painted map doesn't match its size")
+    grid = grid.reshape(body.height, body.width)
+    rivers = rivers.reshape(body.height, body.width).astype(bool) if rivers is not None else None
+    names = [p.name.strip() for p in body.places]
+    if len(set(names)) != len(names):
+        raise HTTPException(400, "Two places have the same name")
+    seed = body.seed if body.seed is not None else random.randrange(1, 10**9)
+    style = wspec.CULTURE_STYLES.get(body.culture_style or "", None)
+    name = body.name.strip() or "My map"
+    try:
+        raw = sketch.build(grid, rivers, km_tall=body.km_tall, name=name, seed=seed,
+                           places=[{**p.model_dump(), "name": p.name.strip()} for p in body.places],
+                           realms=[r.model_dump() for r in body.realms],
+                           centre_lat=SKETCH_LAT.get(body.climate, 45.0), n_states=body.n_states,
+                           n_cultures=body.n_cultures, culture_names=style[:body.n_cultures] if style else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    uid = _uuid.uuid4().hex[:12]
+    (upload_dir() / f"{uid}.json").write_text(json.dumps(raw), encoding="utf-8")
+    sketch.preview(raw).save(d / "preview.png")
+    pack = raw["pack"]
+    return {"upload_id": uid, "name": name, "seed": seed,
+            "states": sum(1 for s in pack["states"] if isinstance(s, dict) and s.get("i")),
+            "towns": sum(1 for b in pack["burgs"] if isinstance(b, dict) and b.get("i")),
+            "cells": len(pack["cells"])}
+
+
 @router.post("/wizard/build")
 def wizard_build(answers: dict[str, Any]) -> dict[str, Any]:
     from wizard.builder import start_build
