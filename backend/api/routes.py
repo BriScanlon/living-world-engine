@@ -2212,7 +2212,7 @@ def homebrew_list() -> dict[str, Any]:
     return {"entries": [{**e, "in_world": e["uid"] in own} for e in lib],
             "in_world_only": [e for e in world if e["uid"] not in in_lib],
             "kinds": list(homebrew.KINDS), "fields": homebrew.FIELDS, "sizes": list(homebrew.SIZES),
-            "rarities": list(homebrew.RARITIES), "biomes": homebrew.BIOMES, "campaign": _store().db}
+            "rarities": list(homebrew.RARITIES), "schools": list(homebrew.SCHOOLS), "biomes": homebrew.BIOMES, "campaign": _store().db}
 
 
 class HomebrewBody(BaseModel):

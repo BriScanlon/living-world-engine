@@ -227,6 +227,25 @@ def _days(d: float) -> str:
     return f"{round(d, 1):g} days"
 
 
+def spell(text: str, exact: bool = False) -> dict[str, Any] | None:
+    """A homebrew spell (the SRD's own spells are in the rules): level and school, how it's cast, what it does."""
+    from srd import catalogue
+    name = re.sub(r"^(?:the |an? )?(?:spell )?", "", text.strip(), flags=re.I)
+    e = catalogue.spell(name)
+    if not e or (exact and e["name"].lower() != name.lower()):
+        return None
+    how = " · ".join(f"{label} {e[k]}" for k, label in (("casting_time", "Casting time"), ("range", "Range"),
+                                                       ("components", "Components"), ("duration", "Duration"))
+                     if e.get(k))
+    lines = [_line(catalogue.spell_line(e) + (", concentration" if e.get("concentration") else ""))]
+    if how:
+        lines.append(_line(how))
+    if e.get("classes"):
+        lines.append(_line("Spell lists: " + ", ".join(e["classes"])))
+    lines += [_line(p.strip()) for p in (e.get("description") or "").split("\n\n") if p.strip()]
+    return {"kind": "spell", "title": e["name"], "about": None, "lines": lines, "catalogue": e["id"]}
+
+
 def rule(text: str, least: float = 0.0) -> dict[str, Any] | None:
     """The SRD rules section that best answers ``text`` (srd.rules), with the next best as ``also``."""
     from srd import rules
@@ -268,8 +287,10 @@ def answer(w: WorldView, q: str, place: str | None = None) -> dict[str, Any]:
                 break
     if out is None:
         for rx in _RULES:
-            if (m := rx.match(t)) and (out := rule(m.group(1))):
+            if (m := rx.match(t)) and (out := spell(m.group(1)) or rule(m.group(1))):
                 break
+    if out is None:
+        out = spell(t, exact=True)
     if out is None:
         name = (m.group(1) if (m := _WHO.match(t)) else t)
         d = find(w, name)

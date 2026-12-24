@@ -1,4 +1,4 @@
-"""Homebrew: the DM's own creatures, peoples and items, beside the SRD.
+"""Homebrew: the DM's own creatures, peoples, items and spells, beside the SRD.
 
 Entries are ``CatalogueEntry`` documents shaped like SRD entries (ids ``home:<uid>``) and live in TerminusDB, so
 they are versioned like everything else:
@@ -9,7 +9,8 @@ they are versioned like everything else:
 
 ``kind`` is ``monster`` (stat block: size, type, ac, hp, speed, cr, traits, actions, ``biomes`` = Azgaar biome
 ids it lives in, none meaning anywhere), ``species`` (a playable people: size, speed, creature_type, traits) or
-``item`` (a treasure: category, rarity, attunement). Entries started from an SRD entry keep its CC-BY attribution.
+``item`` (a treasure: category, rarity, attunement) or ``spell`` (level 0-9, 0 = cantrip; school, casting_time,
+range, components, duration, concentration, ritual, classes; the description is what it does). Entries started from an SRD entry keep its CC-BY attribution.
 """
 from __future__ import annotations
 
@@ -23,17 +24,21 @@ from graph.schema import doc_id
 from graph.store import GraphStore
 from srd import catalogue
 
-KINDS = ("monster", "species", "item")
+KINDS = ("monster", "species", "item", "spell")
 # Azgaar's biome ids, for a creature's "lives in" list
 BIOMES = {1: "Hot desert", 2: "Cold desert", 3: "Savanna", 4: "Grassland", 5: "Tropical seasonal forest",
           6: "Temperate deciduous forest", 7: "Tropical rainforest", 8: "Temperate rainforest", 9: "Taiga",
           10: "Tundra", 11: "Glacier", 12: "Wetland"}
 SIZES = ("Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan")
+SCHOOLS = ("Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy",
+           "Transmutation")
 RARITIES = ("Common", "Uncommon", "Rare", "Very Rare", "Legendary", "Artifact")
 FIELDS = {  # editable fields per kind, beyond name/kind/tags/overrides/description
     "monster": ("size", "type", "alignment", "ac", "hp", "speed", "cr", "traits", "actions", "biomes"),
     "species": ("size", "speed", "creature_type", "traits"),
     "item": ("category", "rarity", "attunement"),
+    "spell": ("level", "school", "casting_time", "range", "components", "duration", "concentration", "ritual",
+              "classes"),
 }
 _CR_FRACTIONS = {"1/8": 0.125, "1/4": 0.25, "1/2": 0.5}
 
@@ -95,9 +100,25 @@ def clean(entry: dict[str, Any]) -> dict[str, Any]:
     if kind == "item":
         out["rarity"] = out.get("rarity") or "Uncommon"
         out["attunement"] = bool(out.get("attunement"))
+    if kind == "spell":
+        try:
+            out["level"] = int(out.get("level") or 0)
+        except (TypeError, ValueError) as e:
+            raise HomebrewError("A spell's level must be a whole number, 0 for a cantrip") from e
+        if not 0 <= out["level"] <= 9:
+            raise HomebrewError("A spell's level must be between 0 (a cantrip) and 9")
+        school = str(out.get("school") or "Evocation").strip().title()
+        if school not in SCHOOLS:
+            raise HomebrewError(f"school must be one of {', '.join(SCHOOLS)}")
+        out["school"] = school
+        for f in ("concentration", "ritual"):
+            out[f] = bool(out.get(f))
+        v = out.get("classes") or []
+        out["classes"] = sorted({c.strip().title() for c in (v.split(",") if isinstance(v, str) else v)
+                                 if str(c).strip()})[:12]
     if out.get("size") and out["size"].split()[0] not in SIZES:
         raise HomebrewError(f"size must start with one of {', '.join(SIZES)}")
-    out["description"] = (entry.get("description") or "").strip()[:2000] or None
+    out["description"] = (entry.get("description") or "").strip()[:4000 if kind == "spell" else 2000] or None
     out["tags"] = sorted({str(t).strip() for t in entry.get("tags") or [] if str(t).strip()})[:20]
     ov = entry.get("overrides") or None
     if ov and not (str(ov).startswith("srd:") and _srd_entry(ov)):

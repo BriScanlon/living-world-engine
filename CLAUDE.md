@@ -81,7 +81,8 @@ backend/
             rules.py (split at every heading into `RuleSection` docs in their own database `RULES_DB`; `ensure` at
             start-up in a thread, reloading only when the files' hash differs from the `RuleBook`'s; `search` = BM25
             on rough stems, kept per commit; never creates the database), srd_5_2_1.json (generated, CC-BY-4.0) + catalogue.py (lookups, biome bestiary, NPC templates,
-            homebrew layer) + homebrew.py (DM's own creatures/peoples/items: library, import/export, world copies)
+            homebrew layer) + homebrew.py (DM's own creatures/peoples/items/spells: library, import/export, world copies; spells:
+            `catalogue.spell`/`spell_line`, Ask's `ask.spell` before the rules)
   vtt_link/ client.py (HTTP to the VTT), scene.py (Map links, footprints, DM scenes), session.py (map briefs,
             paint jobs, portrait tokens, session log -> forecast)
   simulation/economy.py prosperity, taxes, per-day upkeep, caravans, selling loot (docs/economy.md); atlas/shops.py shop sheets;

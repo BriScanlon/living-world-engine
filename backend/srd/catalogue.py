@@ -65,7 +65,7 @@ def load() -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------------------ homebrew layer
-KIND_KEYS = {"monster": "monsters", "species": "species", "item": "magic_items"}
+KIND_KEYS = {"monster": "monsters", "species": "species", "item": "magic_items", "spell": "spells"}  # no SRD spells: the rules hold them
 _homebrew: ContextVar[dict[str, Any] | None] = ContextVar("homebrew", default=None)
 
 
@@ -101,7 +101,7 @@ def data() -> dict[str, Any]:
 
 
 def homebrew_names(kind: str) -> list[str]:
-    """Names of the active homebrew entries of one kind (monster | species | item)."""
+    """Names of the active homebrew entries of one kind (monster | species | item | spell)."""
     layer = _homebrew.get()
     return [e["name"] for e in (layer or {}).get("entries", []) if e.get("kind") == kind]
 
@@ -112,7 +112,7 @@ def attribution() -> str:
 
 def by_id(entry_id: str) -> dict[str, Any] | None:
     cat = data()
-    for key in ("monsters", "magic_items", "species", "classes", "backgrounds"):
+    for key in ("monsters", "magic_items", "species", "spells", "classes", "backgrounds"):
         for e in cat.get(key, []):
             if e["id"] == entry_id:
                 return e
@@ -130,11 +130,29 @@ def search(q: str = "", kind: str | None = None, limit: int = 20) -> list[dict[s
         for e in data().get(key, []):
             if q in e["name"].lower():
                 detail = (f"CR {e.get('cr')} {e.get('size', '')} {e.get('type', '')}" if k == "monster"
-                          else e.get("rarity") or e.get("size") or "")
+                          else spell_line(e) if k == "spell" else e.get("rarity") or e.get("size") or "")
                 out.append({"id": e["id"], "name": e["name"], "kind": k, "detail": " ".join(detail.split()),
                             "cr": e.get("cr") if k == "monster" else None, "rarity": e.get("rarity"),
                             "homebrew": e["id"].startswith("home:")})
     return sorted(out, key=lambda e: (not e["name"].lower().startswith(q), not e["homebrew"], e["name"]))[:limit]
+
+
+def spell_line(e: dict[str, Any]) -> str:
+    """'3rd-level evocation' / 'Evocation cantrip', with (ritual)."""
+    lv, school = int(e.get("level") or 0), (e.get("school") or "").lower()
+    if not lv:
+        return f"{school.title()} cantrip".strip()
+    nth = {1: "1st", 2: "2nd", 3: "3rd"}.get(lv, f"{lv}th")
+    return f"{nth}-level {school}" + (" (ritual)" if e.get("ritual") else "")
+
+
+def spell(name: str) -> dict[str, Any] | None:
+    """A homebrew spell by name (exact, else the first whose name starts with or contains it)."""
+    n = name.strip().lower()
+    spells = data().get("spells", [])
+    return (next((s for s in spells if s["name"].lower() == n), None)
+            or next((s for s in spells if s["name"].lower().startswith(n)), None)
+            or next((s for s in spells if n and n in s["name"].lower()), None))
 
 
 def monster(name: str) -> dict[str, Any] | None:

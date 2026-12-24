@@ -356,7 +356,7 @@ export interface RunSummary {
 }
 
 /** A homebrew catalogue entry (shaped like an SRD entry, id home:<uid>). */
-export type HomebrewKind = "monster" | "species" | "item";
+export type HomebrewKind = "monster" | "species" | "item" | "spell";
 export interface HomebrewEntry {
   id?: string;
   uid?: string;
@@ -377,6 +377,7 @@ export interface HomebrewState {
   fields: Record<HomebrewKind, string[]>;
   sizes: string[];
   rarities: string[];
+  schools: string[];
   biomes: Record<string, string>;
   campaign: string;
 }
@@ -796,7 +797,7 @@ export type AtlasLook = "data" | "colour" | "ink";
 /** A quick answer at the table (assistant.ask): no AI. */
 export interface AskAnswer {
   q: string;
-  kind: "who" | "knows" | "stats" | "price" | "far" | "rule" | "none";
+  kind: "who" | "knows" | "stats" | "spell" | "price" | "far" | "rule" | "none";
   title: string;
   about: { id: string; name: string; type: string } | null;
   lines: { text: string; tone: "fact" | "belief" | "secret"; ref: { id: string; name: string; type: string } | null }[];

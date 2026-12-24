@@ -467,7 +467,7 @@ into their own database (`RULES_DB`, default `srd_rules`, shared by every world 
 about 2,000 sections, one per heading. The Session screen's **Ask** searches them: *rules for cover*, *how does
 grappling work*, *what does fireball do*, or a spell or condition's name.
 
-**Homebrew** (`backend/srd/homebrew.py`, the **Homebrew** tab): your own creatures, peoples and treasures, shaped like
+**Homebrew** (`backend/srd/homebrew.py`, the **Homebrew** tab): your own creatures, peoples, treasures and spells, shaped like
 SRD entries (ids `home:<name>`). Make one from blank or start from an SRD entry (search, pick, rename, change);
 export and import the library as JSON to share it. Entries live in a homebrew library database (`HOMEBREW_DB`) and are
 layered over the SRD: every lookup sees them first, and one can **replace** an SRD entry outright. The wizard builds
@@ -476,6 +476,11 @@ with them and gives each new world its own copy:
 * a creature appears in the wilds of the biomes it lists (any biome if none), ahead of SRD fauna;
 * every homebrew people joins at least one culture, and lives in the starting town (unless the world is human-led);
 * a treasure can become the contested item (homebrew first, at the chosen rarity).
+
+A **spell** has a level (0 for a cantrip), school, casting time, range, components, duration, concentration, ritual,
+the classes whose lists hold it, and what it does (a blank line between paragraphs). The SRD's own spells are in the
+rules, so there is nothing to start from; **Ask** on the Session screen answers with your spells first ("spell
+moon blade", "how does moon blade work", or just its name), then the rules.
 
 Worlds keep the homebrew they were built with; *Copy the library into this world* refreshes the current campaign's
 copies. Scenes sent to the VTT show homebrew stat lines, and zoom-in map briefs name homebrew fauna. Entries started
@@ -1305,7 +1310,7 @@ Interactive docs at `/docs`. Highlights:
 | POST | `/api/world/desire` | a person/faction wants, needs or fears something from a day: `{agent, kind, target, text, priority, replace, branch, day}`; `{end: <desire id>}` ends one |
 | POST | `/api/world/goal` | a new goal with a clock, or a change to one (`goal`): `{owner, name, target, segments, progress, every, priority, description}`; `{goal, end: achieved\|failed\|abandoned}` ends it |
 | POST | `/api/world/knows` | an agent knows / believes something from a day, or forgets it (`kind: null`): `{agent, fact, kind, branch, day}` |
-| GET | `/api/catalogue/search?q=&kind=monster\|species\|item` | SRD and this campaign's homebrew entries by name, homebrew first (with `cr`, `rarity`) |
+| GET | `/api/catalogue/search?q=&kind=monster\|species\|item\|spell` | SRD and this campaign's homebrew entries by name, homebrew first (with `cr`, `rarity`) |
 | GET | `/api/atlas/spot?lon=&lat=&branch=&day=` | where a new place there would be: province, town, district, the building under it, what it could be inside |
 | POST | `/api/world/edit/{id}` | the DM's edit: `{changes, branch, day}` (fields; `controller` from the day) |
 | POST | `/api/places/{id}/own-plan` | draw the town with our own generator: `{branch, day, layout, push}` -> `{job}` |
