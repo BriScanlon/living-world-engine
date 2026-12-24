@@ -103,8 +103,8 @@ def user_prompt(doc: dict[str, Any], found: list[str]) -> str:
 
 
 def default_resolve() -> Callable[[str, str], Description]:
-    from config import settings
-    if settings.mock_llm:
+    from config import get_settings
+    if get_settings().mock_llm:
         from llm import mock
         return lambda system, user: mock.describe(user)
     from llm.client import get_llm

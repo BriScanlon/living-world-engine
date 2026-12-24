@@ -73,3 +73,12 @@ def test_a_reply_that_loses_most_of_the_description_is_not_saved():
     out = describe(st, ["Greywater floods."], resolve=lambda s, u: Description(text="Greywater is wet, in short."),
                    workers=1)
     assert out["written"] == 0 and not st.saved
+
+
+def test_mock_mode_describes_without_a_model(monkeypatch):
+    from config import get_settings
+    from ingestion.describe import default_resolve
+    monkeypatch.setattr(get_settings(), "mock_llm", True, raising=False)
+    st = FakeStore([{"@id": "Location/greywater", "@type": "Location", "name": "Greywater"}])
+    out = describe(st, ["Greywater floods every spring, and the docks rot."], resolve=default_resolve(), workers=1)
+    assert out["written"] == 1
