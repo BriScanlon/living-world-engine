@@ -36,7 +36,8 @@ SYSTEM = """You write the description of ONE thing (a person, group, place, obje
 tabletop RPG campaign's notes, for the Dungeon Master. Use only what PASSAGES and NOW say; never invent. Say what it
 is, then what it looks like, its history, character or nature, who and what is there or tied to it, and what it
 wants or is known for, in one to four short paragraphs of plain prose, present tense for what is still true. Drop
-game statistics, page references and rules. Where PASSAGES disagree, prefer the later or more specific one. If they
+game statistics (bonuses such as +2, levels, hit points, armour class), page references and rules: name a
+magic item without its bonus. Where PASSAGES disagree, prefer the later or more specific one. If they
 say little, write little. NOW is its description so far: keep its facts unless PASSAGES contradict them."""
 
 
