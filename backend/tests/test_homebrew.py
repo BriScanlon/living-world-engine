@@ -1,4 +1,4 @@
-"""Homebrew: the DM's own creatures, peoples and items, layered over the SRD and used by the wizard."""
+"""Homebrew: the DM's own creatures, peoples, items and spells, layered over the SRD and used by the wizard."""
 import random
 import uuid
 
@@ -13,6 +13,9 @@ WIGHT = {"kind": "monster", "name": "Marsh Wight", "size": "Medium", "type": "Un
 MIREFOLK = {"kind": "species", "name": "Mirefolk", "size": "Small", "speed": "30 feet", "creature_type": "Humanoid",
             "traits": ["Hold Breath", "Reed Step"]}
 LANTERN = {"kind": "item", "name": "Drowned Lantern", "rarity": "Very Rare", "category": "Wondrous Item"}
+FROSTFLARE = {"kind": "spell", "name": "Frostflare", "level": "2", "school": "evocation", "casting_time": "1 action",
+              "range": "90 feet", "components": "V, S, M (a chip of ice)", "duration": "Instantaneous",
+              "classes": "sorcerer, wizard, Wizard", "description": "Shards of ice burst at a point.\n\nAt higher levels: +1d6."}
 RED_GOBLIN = {"kind": "monster", "name": "Red-cap Goblin", "ac": 15, "hp": 7, "cr": "1/4", "overrides": "srd:goblin-warrior"}
 
 
@@ -54,7 +57,7 @@ def test_entries_are_validated_and_started_from_the_srd():
     with pytest.raises(hb.HomebrewError, match="overrides"):
         hb.clean({**WIGHT, "overrides": "srd:not-a-thing"})
     with pytest.raises(hb.HomebrewError, match="kind"):
-        hb.clean({"kind": "spell", "name": "Fireball"})
+        hb.clean({"kind": "feat", "name": "Great Weapon Master"})
     assert hb.clean(RED_GOBLIN)["cr_value"] == 0.25
     if catalogue.monster("Goblin Warrior"):
         draft = hb.from_srd("srd:goblin-warrior")
@@ -124,3 +127,24 @@ def test_exit_test_a_homebrew_creature_and_people_turn_up_in_a_new_world(library
             assert catalogue.by_id("home:marsh-wight")["type"] == "Undead"
     finally:
         get_store().delete_campaign(res["campaign"])
+
+
+def test_spells_are_checked_and_found_by_name():
+    e = hb.clean(FROSTFLARE)
+    assert (e["level"], e["school"], e["classes"]) == (2, "Evocation", ["Sorcerer", "Wizard"])
+    assert e["concentration"] is False and e["ritual"] is False
+    for bad, match in (({"level": 10}, "level"), ({"level": "high"}, "level"), ({"school": "Pyromancy"}, "school")):
+        with pytest.raises(hb.HomebrewError, match=match):
+            hb.clean({**FROSTFLARE, **bad})
+    assert hb.clean({**FROSTFLARE, "level": 0})["level"] == 0  # a cantrip
+    from assistant.ask import spell
+    assert spell("frostflare") is None  # only inside a homebrew layer
+    with catalogue.homebrew(_entries(FROSTFLARE, WIGHT)):
+        assert catalogue.spell("frost")["name"] == "Frostflare"
+        assert catalogue.spell_line(catalogue.spell("Frostflare")) == "2nd-level evocation"
+        assert [h["name"] for h in catalogue.search("frost", "spell")] == ["Frostflare"]
+        a = spell("the spell Frostflare")
+        assert a["kind"] == "spell" and a["catalogue"] == "home:frostflare"
+        texts = [x["text"] for x in a["lines"]]
+        assert texts[0] == "2nd-level evocation" and "Range 90 feet" in texts[1] and texts[-1] == "At higher levels: +1d6."
+        assert spell("frost", exact=True) is None and spell("Frostflare", exact=True)
