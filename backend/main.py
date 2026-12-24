@@ -63,6 +63,7 @@ def _bootstrap() -> None:
         except Exception:  # noqa: BLE001 - the dashboard still works without a map
             log.exception("Sample atlas import failed")
     _warm_parchment(store)
+    _warm_travel()
     _world_blocks()
 
 
