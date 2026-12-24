@@ -36,6 +36,22 @@ def _tidy(d: dict[str, Any]) -> dict[str, Any]:
 NEWS_TYPES = ("Rumor", "EpistemicEdge")  # their start is when news arrives: it doesn't make "now"
 
 
+
+BRIEF_CHARS = 300  # of a known thing's description an agent's prompt sees (descriptions may run to pages now)
+SELF_CHARS = 1500  # of its own
+
+
+def clip(text: Any, n: int) -> Any:
+    """``text`` cut to about ``n`` characters at a sentence's end (else a word's), for prompts."""
+    if not isinstance(text, str) or len(text) <= n:
+        return text
+    cut = text[:n]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("\n"))
+    if end >= n // 3:
+        return cut[:end + 1].rstrip()
+    return cut.rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 class WorldView:
     def __init__(self, docs: Iterable[dict[str, Any]], day: int | None = None) -> None:
         self.day = day
@@ -270,7 +286,7 @@ class WorldView:
             out = {"id": i, "type": d["@type"], "name": d.get("name")}
             for k in ("description", "summary", "role", "location_type", "text", "status"):
                 if d.get(k):
-                    out[k] = d[k]
+                    out[k] = clip(d[k], BRIEF_CHARS) if k in ("description", "summary") else d[k]
             if d["@type"] == "Event":
                 out["day"] = d.get("in_world_start")
             if d.get("prosperity") is not None:
@@ -286,7 +302,8 @@ class WorldView:
             return out
 
         return {
-            "self": {k: v for k, v in (me or {}).items() if not k.startswith("@") or k == "@id"},
+            "self": {k: (clip(v, SELF_CHARS) if k == "description" else v)
+                     for k, v in (me or {}).items() if not k.startswith("@") or k == "@id"},
             "desires": [
                 {"kind": e["kind"], "target_id": e.get("target_id"), "target_name": self.name(e.get("target_id")),
                  "target_text": e.get("target_text"), "priority": e.get("priority")}

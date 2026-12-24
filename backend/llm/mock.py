@@ -578,3 +578,21 @@ def assistant(payload: dict[str, Any]):
         return AssistantTurn(reply="Mock mode (no AI model): I couldn't find anyone or anywhere by those names.")
     return AssistantTurn(reply="Mock mode (no AI model). I found: " + "; ".join(found) + ". Changes need a real "
                                                                                            "model.")
+
+
+def describe(user: str):
+    """Mock twin of descriptions from sources: the passages' sentences naming the thing (up to five), after what it
+    already says, so a mock run fills descriptions in deterministically."""
+    import json as _json
+    import re as _re
+
+    from ingestion.describe import Description, _pattern
+    data = _json.loads(user)
+    pat = _pattern([data.get("name") or "", *(data.get("also_called") or [])])
+    said = []
+    for p in data.get("PASSAGES", []):
+        for s in _re.split(r"(?<=[.!?])\s+", _re.sub(r"^\[[^\]]*\]\s*", "", p)):
+            if pat and pat.search(s) and s not in said and s not in (data.get("NOW") or ""):
+                said.append(s.strip())
+    text = " ".join(x for x in [data.get("NOW") or "", *said[:5]] if x)
+    return Description(text=text)
