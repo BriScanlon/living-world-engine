@@ -74,6 +74,18 @@ export interface WizardSpec {
   rolls: Record<string, string[]>;
 }
 
+/** The wizard's "From a picture of my map": a photo, the page's corners, the first guess at its ground (one byte per
+ * cell of `kinds`, base64), the DM's corrections, and the region made from them (an Azgaar upload). */
+export interface SketchUpload { id: string; width: number; height: number; corners: number[][] }
+export interface SketchReading { width: number; height: number; kinds: string[]; palette: string[]; grid: string; rivers: string }
+export interface SketchPlace { name: string; x: number; y: number; kind: string; realm: string | null }
+export interface SketchRealm { name: string; capital: string; color?: string | null }
+export interface SketchBuildBody {
+  width: number; height: number; grid: string; rivers: string; km_tall: number; places: SketchPlace[];
+  realms: SketchRealm[]; name: string; seed: number | null; climate: string; n_states: number; n_cultures: number;
+  culture_style: string | null;
+}
+export interface SketchMade { upload_id: string; name: string; seed: number; states: number; towns: number; cells: number }
 export type WizardAnswers = Record<string, any> & { approach: string; focus: string };
 
 export interface WizardJob {
@@ -949,6 +961,14 @@ export const api = {
     fd.append("file", file);
     return req<{ upload_id: string; name: string; states: number }>("/wizard/upload", { method: "POST", body: fd });
   },
+  sketchUpload: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<SketchUpload>("/wizard/sketch", { method: "POST", body: fd });
+  },
+  sketchRead: (id: string, corners: number[][]) => req<SketchReading>(`/wizard/sketch/${id}/read`, json({ corners })),
+  sketchBuild: (id: string, body: SketchBuildBody) => req<SketchMade>(`/wizard/sketch/${id}/build`, json(body)),
+  sketchFile: (id: string, name: "photo.jpg" | "flat.jpg" | "preview.png", v = 0) => `/api/wizard/sketch/${id}/${name}?v=${v}`,
   srdEntry: (id: string) => req<any>(`/srd/entry/${id}`),
   vttStatus: () => req<{ configured: boolean; reachable: boolean; url: string | null; error?: string }>("/vtt/status"),
   vttMaps: () => req<VttMap[]>("/vtt/maps"),

@@ -113,6 +113,10 @@ class Namer:
         return f"{self.word(culture, 2)} {self.word(culture, self.rng.choice([2, 3]))}"
 
 
+UPLOADED = ("azgaar", "sketch")  # map sources whose map is an Azgaar Full JSON in ``upload_dir``: an export, or a
+# map made from the DM's picture of their own map (``atlas.sketch``)
+
+
 def upload_dir() -> Path:
     p = atlas_root() / "uploads"
     p.mkdir(parents=True, exist_ok=True)
@@ -121,7 +125,7 @@ def upload_dir() -> Path:
 
 def _uploaded_map_name(world: dict[str, Any]) -> str | None:
     """An uploaded Azgaar map's own name, so an unnamed world is called what the DM called it in Azgaar."""
-    if world.get("source") != "azgaar" or not world.get("upload_id"):
+    if world.get("source") not in UPLOADED or not world.get("upload_id"):
         return None
     try:
         raw = json.loads((upload_dir() / f"{world['upload_id']}.json").read_text(encoding="utf-8"))
@@ -184,10 +188,11 @@ def _build_world(answers: dict[str, Any], emit: Callable[..., None] | None, hb_e
     for i in range(int(k["n_religions"])):
         pat, kind = S.RELIGION_PATTERNS[i % len(S.RELIGION_PATTERNS)]
         religions.append((pat.format(symbols[i % len(symbols)]), kind))
-    if a["world"].get("source") == "azgaar" and a["world"].get("upload_id"):
+    if a["world"].get("source") in UPLOADED and a["world"].get("upload_id"):
         src = upload_dir() / f"{a['world']['upload_id']}.json"
         if not src.exists():
-            raise ValueError("Uploaded Azgaar file not found; upload it again")
+            raise ValueError("Uploaded map not found; upload it again" if a["world"]["source"] == "azgaar"
+                             else "The map from your picture is gone; make it again")
     else:
         raw = generate(seed, name=name, **REGION_SIZES.get(a["world"]["size"], REGION_SIZES["medium"]),
                        n_states=int(k["n_states"]), land=a["continents"]["land"], climate=a["world"]["climate"],
