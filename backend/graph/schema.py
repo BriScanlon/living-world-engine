@@ -134,6 +134,7 @@ SCHEMA: list[dict[str, Any]] = [
         "tax_burden": _opt("xsd:string"),  # light | normal | heavy | war (economy.BURDENS)
         "other_income": _opt("xsd:integer"),  # gp a day besides taxes: mines, tribute, tolls
         "magic": _opt("xsd:string"),  # open | distrusted | shunned: magic in the places it holds (atlas.shops.MAGIC)
+        "building_style": _opt("xsd:string"),  # how its places are built on battle maps (edit.BUILDING_STYLES)
         "influence": _opt("xsd:integer"),
         "is_party": _opt("xsd:boolean"),
         "is_major": _opt("xsd:boolean"),

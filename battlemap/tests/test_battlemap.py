@@ -217,6 +217,23 @@ def test_a_culture_and_a_people_together():
     assert condition.buildings("temperate", "nobody", "nothing") is condition.BUILDINGS["temperate"]
 
 
+def test_elf_words_pick_the_right_elves():
+    """The Realms' "grey elf" is a moon elf; sun and gold elves are its high elves; an elven mages' tower is elven."""
+    assert [condition.people_from(t) for t in (
+        "a grey elf enclave", "Gray elves keep it", "silver elves", "the moon-elven vale", "eladrin court",
+        "sun elf palace", "gold elves", "high elven spires", "wood elves", "an elven village", "the elven mages' tower",
+        "a wizard's academy", "the volcanic citadel of Skyhold")] == [
+        "moon_elf", "moon_elf", "moon_elf", "moon_elf", "moon_elf", "high_elf", "high_elf", "high_elf", "wood_elf",
+        "wood_elf", "wood_elf", "arcane", "volcanic_citadel"]
+
+
+def test_a_volcanic_citadel_is_cut_stone_under_flat_roofs():
+    b = condition.buildings("cold", "volcanic_citadel")
+    assert max(b["town"], key=b["town"].get) in condition.FLAT_ROOFS and "thatch" not in b["town"]
+    assert set(b["walls"]) <= {"granite", "stone"} and condition.style(b)["paving"] == "basalt"
+    assert "hot spring" in b["say"] and "thatch" in b["avoid"]
+
+
 def test_districts_afford_the_dear_or_the_cheap():
     assert [condition.district_of(n) for n in ("Castle Hill", "Free Mire", "The Harbour", None)] ==         ["rich", "poor", "ordinary", "ordinary"]
     mix = {"slate": 1, "thatch": 1}

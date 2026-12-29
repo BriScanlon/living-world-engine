@@ -83,12 +83,19 @@ const FIELD_CHOICES: Record<string, [string, string][]> = {
     ["shunned", "Shunned: no magic shops in its places"]],
   tax_burden: [["light", "Light: half the taxes, its places prosper"], ["normal", "Normal"],
     ["heavy", "Heavy: 1.5x the taxes, its places slip"], ["war", "War footing: 2x the taxes, its places grow poor"]],
+  building_style: [["", "From its description"], ["volcanic_citadel", "Volcanic citadel: cut grey stone, terraces, hot springs"],
+    ["moon_elf", "Moon elves: stone carved as trees, set into the land"], ["high_elf", "High (sun) elves: marble, spires, pools"],
+    ["wood_elf", "Wood elves: tree houses and rope bridges"], ["dwarf", "Dwarves: granite and basalt halls"],
+    ["halfling", "Halflings: burrows and cottages"], ["gnome", "Gnomes: copper roofs and tinker towers"],
+    ["orc", "Orcs: hide tents and scrap shacks"], ["lizardfolk", "Lizardfolk: reed huts on stilts"],
+    ["necropolis", "Necropolis: tombs and mausoleums"], ["arcane", "Arcane: pale towers and glowing runes"]],
   produces: [["", "Nothing"], ...MATERIALS.map(([m, icon]) => [m, `${icon} ${m}`] as [string, string])],
 };
 const FIELD_HINTS: Record<string, string> = {
   treasury: "Gold pieces. Left empty, it's worked out from Resources.",
   resources: "Means, 0-100, a log scale of the treasury (prompts and battles read it). Set the treasury instead.",
   other_income: "gp a day besides taxes: mines, tribute, tolls, a patron.",
+  building_style: "How the places it holds look on battle maps. Left empty, it's read from their descriptions.",
   produces: "For a mine, quarry, lumber camp, fishery or farm: it adds 200 gp a day of this to its province (at its fortunes).",
   wage: "gp a trooper a day: 0.2 untrained (the default), 2 trained, more for an elite guard.",
 };

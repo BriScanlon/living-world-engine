@@ -406,7 +406,7 @@ class BattlemapRequest(BaseModel):
     condition: str | None = Field(default=None, pattern="^(pristine|kept|worn|overgrown)$")
     description: str | None = Field(default=None, max_length=4000)  # picks the condition when none is given
     climate: str | None = Field(default=None, pattern="^(dry|warm|temperate|wet|cold)$")  # what neglect looks like there
-    people: str | None = Field(default=None, pattern="^(dwarf|wood_elf|high_elf|halfling|orc|lizardfolk|gnome|necropolis|arcane)$")  # who builds (none: from the description)
+    people: str | None = Field(default=None, pattern="^(dwarf|wood_elf|high_elf|moon_elf|volcanic_citadel|halfling|orc|lizardfolk|gnome|necropolis|arcane)$")  # who builds (none: from the description)
     culture: str | None = Field(default=None, pattern="^(generic|naval|highland|river|lake|nomadic|hunting)$")  # what they live by
     district: str | None = Field(default=None, pattern="^(rich|ordinary|poor)$")  # none: from the plan
     title: str | None = Field(default=None, max_length=80)

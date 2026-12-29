@@ -184,6 +184,7 @@ def test_a_spot_in_a_town_on_the_globe_is_rendered_from_its_plan(world, vtt, mon
     assert sent["margin"] == tiles.MARGIN and sent["context"] == []  # nothing made next door yet
     assert sent["climate"] == climate_of(brief(world, *spot)["look"])
     assert "culture" in sent  # the town's culture type (None for an ordinary one)
+    assert "people" in sent  # who builds: its holder's building style (None: the worker reads the words)
     # only what the DM wrote picks the condition: the spot's generated brief ("these wilds") is left out
     assert brief(world, *spot)["description"] not in sent["description"]
     assert sent["subtitle"] == "Greywater" and sent["title"] == "Market Corner"
@@ -396,3 +397,34 @@ def test_a_town_canon_ends_or_turns_into_a_landmark_leaves_the_parchment(world):
     added.sync(world)
     feats = _json.loads((folder / "added.geojson").read_text(encoding="utf-8"))["features"]
     assert {f["properties"]["uid"] for f in feats if f["properties"].get("gone")} == {ruin}
+
+
+def test_who_builds_a_place_follows_its_holder_s_building_style(world):
+    from atlas.local import people_of
+    from graph.edit import BUILDING_STYLES, edit
+    from graph.world import WorldView
+    w = WorldView(world.all_documents("main"), 10)
+    town = w.get("Location/greywater")
+    holder = w.controller_of("Location/greywater") or w.controller_of(town.get("province") or "")
+    assert people_of(w, town) is None                                   # no style anywhere: words decide, as before
+    with pytest.raises(ValueError):
+        edit(world, holder, {"building_style": "elvish"}, "main", 10)
+    edit(world, holder, {"building_style": "volcanic_citadel"}, "main", 10)
+    w = WorldView(world.all_documents("main"), 10)
+    assert people_of(w, None, w.get("Location/greywater")) == "volcanic_citadel"
+    edit(world, holder, {"building_style": ""}, "main", 10)               # cleared: back to the words
+    assert people_of(WorldView(world.all_documents("main"), 10), town) is None
+    assert "volcanic_citadel" in BUILDING_STYLES
+
+
+def test_the_engine_s_building_styles_are_the_worker_s_peoples():
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    if not (root / "battlemap" / "condition.py").exists():
+        pytest.skip("the battle-map worker's code isn't beside the backend here")
+    sys.path.insert(0, str(root))
+    from battlemap import condition
+
+    from graph.edit import BUILDING_STYLES
+    assert set(BUILDING_STYLES) == set(condition.PEOPLES)

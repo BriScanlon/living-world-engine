@@ -1078,7 +1078,10 @@ changes it again: a description naming a people (dwarven, elven, high elf, halfl
 necropolis, a wizards' city) brings that people's own materials and shapes whatever the climate (basalt halls stepped up
 under stone slabs with glowing forge chimneys; round houses of bark and living leaves; marble and glazed tile with
 slender turrets; burrows under grassy mounds with round doors; hide tents and scrap shacks; reed huts on stilts;
-verdigris copper, round towers and brass pipes; black mausoleums under lead; glowing crystal spires); the town's culture
+verdigris copper, round towers and brass pipes; black mausoleums under lead; glowing crystal spires; moon elves'
+pale stone carved like trees and set into the land (the Realms' "grey elves"); a volcanic citadel of cut grey stone
+under flat basalt roofs with hot springs). A faction's **Building style** (edit sheet) sets it for every place it holds
+or is seated in, whatever the words say; the town's culture
 type (naval from a port, else highland, river, lake, nomadic or hunting from what the DM wrote) shifts the mix
 (weatherboard, stone slabs, reed and stilts, felt yurts, log cabins under bark); and the plan's district names make a
 quarter rich (dressed stone, tile, metal) or poor (straw, hide, scrap), with a hovel poorer and a mansion richer than its
