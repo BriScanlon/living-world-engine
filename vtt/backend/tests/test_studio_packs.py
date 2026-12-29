@@ -115,3 +115,20 @@ def test_patches_blend_without_seams(pack):
     rows = np.abs(np.diff(img, axis=0)).mean(axis=(1, 2))
     cols = np.abs(np.diff(img, axis=1)).mean(axis=(0, 2))
     assert rows.max() < 6 * np.median(rows) + 3 and cols.max() < 6 * np.median(cols) + 3  # no line stands out
+
+
+def test_the_volcanic_citadel_theme_paints_with_the_right_keys(client):
+    """Orelin's grey elves' citadel: its own floors, towers, bridges and lava; plants on magenta, the rest on green."""
+    t = packs.THEMES["volcanic_citadel"]
+    assert {"cut_stone", "basalt_paving", "ash", "lava", "hot_spring"} <= set(t["materials"])
+    assert {"spire", "gatehouse", "bridge.chasm"} <= set(t["objects"])
+    assert all(packs.ASSET.match(n) for n in [*t["materials"], *t["objects"], *t["decals"]])
+    assert packs.key_for("tree.mountain_pine", {"what": t["objects"]["tree.mountain_pine"][0]}) == "magenta"
+    assert packs.key_for("spire", {"what": t["objects"]["spire"][0]}) == "green"
+    assert "volcanic_citadel" in [th["id"] for th in client.get("/api/studio/themes").json()]
+    only = ["cut_stone", "spire", "decal.lava_crack"]
+    made = client.post("/api/studio/packs", json={"title": "Skyhold", "theme": "volcanic_citadel", "only": only,
+                                                   "variants": {"material": 1, "object": 1, "decal": 1}}).json()
+    assert _wait(client, made["job"]["id"])["status"] == "done"
+    m = client.get(f"/api/studio/packs/{made['pack']['id']}").json()
+    assert set(m["assets"]) == set(only) and m["assets"]["spire"]["kind"] == "object"
