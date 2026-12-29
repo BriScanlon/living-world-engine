@@ -158,6 +158,27 @@ PEOPLES = {
                         "bright blue glazed roof tiles, verdigris copper domes, reflecting pools and water channels, hanging gardens, "
                         "pale marble paving",
                  "avoid": "thatch, mud, shacks"},
+    # moon elves (the Realms' "grey elves"): Evereska's way, building into the land rather than over it
+    "moon_elf": {"town": {"stoneslate": 3, "marble": 3, "leaf": 3, "glazed": 1}, "village": {"leaf": 4, "stoneslate": 3, "bark": 2},
+                 "walls": ["marble", "stone", "bark"],
+                 "style": {**_PLAIN, "pitch": (40, 56), "eaves": 0.5, "height": (3.6, 6.0),
+                           "shapes": {"round": 4, "house": 4, "tree": 2}, "turret": 0.2, "paving": "marble",
+                           "pools": True, "temple": {"walls": "marble", "roof": "leaf", "crown": "spire"}},
+                 "say": "moon elven city hidden in a wooded vale, pale stone buildings carved like great trees grown "
+                        "together, flowing curved walls, houses set into green hillsides, leaf and moss roofs, "
+                        "silver-grey stone paths, still pools, drifting mist, tall old trees among the houses",
+                 "avoid": "castle, square blocks, thatch, shacks, mud"},
+    # a proud mountain people's citadel in volcanic peaks (Orelin's grey elves): severe cut stone, terraces, hot springs
+    "volcanic_citadel": {"town": {"basalt": 5, "stoneslate": 4, "lead": 1}, "village": {"basalt": 4, "stoneslate": 5},
+                         "walls": ["granite", "granite", "stone"],
+                         "style": {**_PLAIN, "pitch": (14, 22), "eaves": 0.1, "height": (4.0, 7.0), "tiers": 0.5,
+                                   "turret": 0.35, "forge": 0.15, "paving": "basalt", "pools": True,
+                                   "temple": {"walls": "granite", "roof": "basalt", "crown": "tiers"}},
+                         "say": "elven mountain citadel in volcanic peaks, severe pale grey cut stone buildings with "
+                                "flat stone roofs and stepped terraces, slender watch towers, high ring walls, black "
+                                "basalt paving, steaming hot spring pools, faint orange lava glow in rock fissures, "
+                                "grey volcanic ash and pumice ground, a few hardy pines",
+                         "avoid": "thatch, timber houses, wooden shacks, market clutter, flowers, lush green grass"},
     "halfling": {"town": {"turf": 6, "thatch": 3, "clay": 1}, "village": {"turf": 8, "thatch": 2},
                  "walls": ["plaster", "brick"],
                  "style": {**_PLAIN, "pitch": (34, 44), "eaves": 0.4, "height": (2.4, 3.2), "chimney": 0.8,
@@ -250,12 +271,16 @@ DISTRICT_WORDS = {
 }
 
 # words in a description that point to a people (the first that matches wins; none: the climate's own folk)
+# elves come before "arcane": "the elven mages' tower" is an elven place. Which elves: the Realms' "grey elf" is a moon
+# elf; sun (gold) elves are its high elves; a faction's own ``building_style`` overrides all of this
 PEOPLE_WORDS = {
     "necropolis": r"necropol|city of the dead|tomb city|mausole|undead",
+    "volcanic_citadel": r"volcanic citadel",
+    "moon_elf": r"(grey|gray|silver|moon)[- ]el(f|v)|eladrin",
+    "high_elf": r"(high|sun|gold)[- ]el(f|v)",
+    "wood_elf": r"wood[- ]elf|wood[- ]elv|sylvan|\belf|\belv",
     "arcane": r"arcane|wizard|mage|magus|sorcer|academy of magic",
     "dwarf": r"dwar(f|v)",
-    "high_elf": r"high[- ]elf|high[- ]elv|sun[- ]elf|moon[- ]elf",
-    "wood_elf": r"wood[- ]elf|wood[- ]elv|sylvan|\belf|\belv",
     "halfling": r"halfling|hobbit|burrow",
     "gnome": r"gnom",
     "orc": r"\borc|goblin|hobgoblin|\bogre|war ?camp",

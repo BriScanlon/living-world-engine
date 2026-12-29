@@ -420,6 +420,26 @@ def culture_of(town: dict[str, Any], words: str) -> str | None:
     return found or ("naval" if "port" in (town.get("tags") or []) else None)
 
 
+def people_of(w: WorldView, *places: dict[str, Any] | None) -> str | None:
+    """Who builds here, as the battle-map worker's people: the ``building_style`` of the faction holding the place
+    (the spot's own place, then its town, then the province), else of a faction seated there. None: the worker reads
+    it from the description, as before."""
+    def style(fid: str | None) -> str | None:
+        f = w.get(fid) if fid else None
+        return (f or {}).get("building_style") or None
+    docs = [p for p in places if p and p.get("@id")]
+    for p in docs:
+        if s := style(w.controller_of(p["@id"])):
+            return s
+    for p in docs:
+        prov = p.get("province")
+        if prov and (s := style(w.controller_of(prov))):
+            return s
+    seats = {p["@id"] for p in docs}
+    return next((f["building_style"] for f in w.of_type("Faction")
+                 if f.get("building_style") and f.get("headquarters") in seats), None)
+
+
 def climate_of(look_: dict[str, Any]) -> str:
     """The battle map's climate (dry, warm, temperate, wet or cold) from the biome underfoot and the latitude."""
     c = CLIMATE_OF_BIOME.get((look_.get("biome") or {}).get("index"), "temperate")
@@ -593,7 +613,8 @@ def render_here(store: GraphStore, lon: float, lat: float, *, branch: str = "mai
     context = tiles.neighbours(w.of_type("Map"), lon, lat) if tiled else []  # the maps next door, to paint up to
     job = client.render_battlemap(
         plan, at=f"lonlat:{lon},{lat}", land=_land_near(folder, lon, lat), description=words, condition=condition,
-        climate=climate_of(info["look"]), culture=culture_of(town, words), title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
+        climate=climate_of(info["look"]), culture=culture_of(town, words), people=people_of(w, place, town),
+        title=name or info["name"], subtitle=sub, tags=[*mb["tags"], f"lwe-at:{lon:.6f},{lat:.6f}"], size=size,
         margin=tiles.MARGIN if tiled else 0, context=context, push=push)
     return {"place": place_id, "name": name or info["name"], "job": job["id"], "brief": mb, "renderer": "plan",
             "tile": list(tiles.tile_of(lon, lat)) if tiled else None, "context": len(context)}

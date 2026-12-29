@@ -493,7 +493,10 @@ a plan there and `client.battlemap_health()["ok"]`) -> `local.render_here` (the 
 runs jobs in two lanes (render: prep + Blender; paint: paint + furnish; one lane when ComfyUI is local or
 `BATTLEMAP_LANES=1`), each one job at a time: `prep.prepare` (`at` = feature, `X,Y` m, or `lonlat:`), Blender subprocess, `grade`,
 `paint.paint` only if `paint.reachable(COMFY_URL)` (else `painted: false`), `furnish` if titled. No grid is ever
-drawn (the table draws its own). Condition words live in `condition.WORDS`, read only from DM-written text (the
+drawn (the table draws its own). Who builds: `Faction.building_style` (`edit.BUILDING_STYLES` = the worker's
+`condition.PEOPLES`, a test checks) of the place's, its town's or province's holder, else a faction seated there
+(`local.people_of`) goes as `people`; else the worker's `PEOPLE_WORDS` (elves before arcane; grey/silver/moon elf =
+`moon_elf`, sun/gold/high = `high_elf`). Condition words live in `condition.WORDS`, read only from DM-written text (the
 town's description, a non-spot place's, the request's: a spot's generated brief says "these wilds");
 `local.climate_of` maps the biome to `climate` (`CLIMATE_OF_BIOME`) and `condition.get(level, climate)` scales
 moss/ivy/weeds and adds `dust` (build.py `parched()` fades grass, tufts and bushes to straw, `bleached()` greys the

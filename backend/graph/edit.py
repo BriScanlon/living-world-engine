@@ -16,6 +16,9 @@ from graph.world import WorldView
 
 BURDENS = ("light", "normal", "heavy", "war")  # Faction.tax_burden: simulation.economy.BURDENS
 MAGIC = ("open", "distrusted", "shunned")  # Faction.magic: atlas.shops.MAGIC
+# Faction.building_style: how the places it holds are built on battle maps (the worker's battlemap.condition.PEOPLES)
+BUILDING_STYLES = ("dwarf", "wood_elf", "high_elf", "moon_elf", "volcanic_citadel", "halfling", "orc", "lizardfolk",
+                   "gnome", "necropolis", "arcane")
 
 TEXT, INT, FLOAT, BOOL, LIST = "text", "int", "float", "bool", "list"
 CATALOGUE = "catalogue"  # an SRD or homebrew entry id (``srd:goblin``, ``home:...``)
@@ -28,7 +31,7 @@ EDITABLE: dict[str, dict[str, Any]] = {
     "Company": {**COMMON, "company_kind": TEXT, "faction": ("Faction",), "leader": ("Character",), "troops": INT,
                 "srd_ref": CATALOGUE, "location": ("Location",), "trade_with": ("Location",),
                 "wage": FLOAT},
-    "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "magic": TEXT, "other_income": INT, "influence": INT,
+    "Faction": {**COMMON, "resources": INT, "treasury": INT, "tax_burden": TEXT, "magic": TEXT, "building_style": TEXT, "other_income": INT, "influence": INT,
                 "is_major": BOOL, "color": TEXT,
                 "headquarters": ("Location",)},
     "Location": {**COMMON, "location_type": TEXT, "population": INT, "prosperity": INT, "produces": TEXT, "parent": ("Location",),
@@ -62,6 +65,8 @@ def _value(field: str, kind: Any, value: Any, w: WorldView) -> Any:
             raise ValueError(f"A tax burden is one of: {', '.join(BURDENS)}")
         if field == "magic" and v not in MAGIC:
             raise ValueError(f"An attitude to magic is one of: {', '.join(MAGIC)}")
+        if field == "building_style" and v not in BUILDING_STYLES:
+            raise ValueError(f"A building style is one of: {', '.join(BUILDING_STYLES)}")
         if field == "produces" and v:
             from atlas.resources import MATERIALS
             v = v.lower()
