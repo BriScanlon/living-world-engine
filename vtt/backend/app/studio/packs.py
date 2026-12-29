@@ -155,6 +155,51 @@ THEMES: dict[str, dict[str, Any]] = {
             "decal.coins": ("a few scattered copper and silver coins", 0.4, True),
         },
     },
+    # a proud elven people's hidden citadel in volcanic peaks (Orelin's grey elves): severe cut grey stone, basalt,
+    # ash, hot springs and lava light; nothing humble or cluttered
+    "volcanic_citadel": {
+        "title": "Volcanic elven citadel",
+        "materials": {
+            "cut_stone": "large precisely cut pale grey stone paving slabs, tight hairline joints, smooth and clean",
+            "basalt_paving": "black hexagonal basalt paving stones, tightly fitted, faintly glossy",
+            "ash": "fine grey volcanic ash ground with small pumice pebbles and faint wind streaks",
+            "scoria": "rough reddish-black volcanic scoria rock, porous and jagged, with cracks",
+            "obsidian": "glassy black obsidian rock floor, sharp conchoidal fractures, dark reflections",
+            "lava": "glowing molten lava, bright orange and yellow cracks between dark cooling crust",
+            "hot_spring": "steaming turquoise hot spring water over pale mineral terraces, white crust at the edges",
+            "terrace_stone": "smooth pale grey stone terrace floor with a fine geometric elven inlay of silver lines",
+            "citadel_wall": "massive pale grey ashlar masonry, huge cut blocks, perfect joints, severe and clean",
+        },
+        "objects": {
+            "spire": ("a single slender pale grey stone elven tower, round, with a pointed silver-grey roof", 2.4, False),
+            "gatehouse": ("a single severe pale grey stone gatehouse with a closed bronze gate between two towers",
+                          4.0, False),
+            "bridge.chasm": ("a single narrow pale stone arch bridge with slim parapets, seen straight down", 6.0, False),
+            "brazier": ("a single tall bronze brazier with glowing coals", 0.8, True),
+            "statue.elf": ("a single tall statue of a proud elven noble on a square plinth, only the head, shoulders "
+                           "and plinth visible from above", 1.4, False),
+            "obelisk": ("a single pale grey stone obelisk with carved elven runes", 1.0, False),
+            "forge.lava": ("a single elven forge built over a lava vent, glowing orange, a stone anvil beside it",
+                           2.2, False),
+            "fountain.steam": ("a single round stone basin of steaming milky pale blue hot spring water", 2.0, False),
+            "tree.mountain_pine": ("a single gnarled mountain pine tree, windswept dark needled crown", 1.8, True),
+            "boulder.basalt": ("a single black basalt boulder with sharp edges", 1.2, True),
+            "rock.pumice": ("a few pale grey pumice rocks", 0.7, True),
+            "bench.stone": ("a single long pale stone bench with elegant carved ends", 2.0, False),
+            "lantern.crystal": ("a single standing lantern holding a glowing pale blue crystal", 0.6, True),
+            "banner": ("a single tall banner pole with a long grey and silver pennant lying in the wind", 1.2, True),
+            "planter": ("a single square stone planter with a small silver-leaved tree", 1.2, False),
+            "throne": ("a single high-backed pale stone throne inlaid with silver", 1.4, False),
+        },
+        "decals": {
+            "decal.ash": ("a drift of fine grey volcanic ash", 1.0, True),
+            "decal.steam_vent": ("a small steaming vent in cracked rock, wisps of white steam", 0.8, True),
+            "decal.lava_crack": ("a thin crack in dark rock glowing orange with lava", 1.2, True),
+            "decal.sulphur": ("a small yellow sulphur crust around a crack", 0.7, True),
+            "decal.runes": ("a circle of faintly glowing silver elven runes inlaid in stone", 1.2, True),
+            "decal.cinders": ("a scatter of black cinders and small pumice", 0.8, True),
+        },
+    },
 }
 DEFAULT_VARIANTS = {"material": 2, "object": 3, "decal": 3}
 
