@@ -339,7 +339,7 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     the parchment and ink looks the plan is inked, and the tiles under it have clear ground (no woods, no symbol).
   * **Our own plans** (`backend/atlas/citygen/`): **Draw our own plan** in a town's panel lays the town out where it
     stands on the atlas with our own generator, in a street layout the DM picks: *Grown* (old Rome, London),
-    *Planned* (a founded Roman colony) or *Grid* (Alexandria). The spec comes from the world (`citygen/world.py`):
+    *Planned* (a founded Roman colony), *Grid* (Alexandria) or *Ringed citadel* (below); by default, its people's own. The spec comes from the world (`citygen/world.py`):
     its population; walls for a capital, a city of 20,000 or more, or lore naming them; wharves for a coastal port
     (more for "a great port"); a forum and temple, a palace for a capital or a court in the lore, baths, an
     amphitheatre and a circus by size or lore; and the names of its districts, wards and quarters. It is generated
@@ -352,6 +352,16 @@ A MapLibre GL **globe** of the campaign planet that shows the simulation for any
     German, English; Latin by default): each road out of a gate is named after the nearest town that way (Via
     Ostiensis to Ostia, London Road) from the country to the forum, the great avenues and the street inside the walls
     have their own names. They are lettered along the streets on the plan and on the globe (from zoom 14.5).
+    **Ringed citadels** (`citygen/citadel.py`, layout `citadel`): a proud, secluded people's mountain hold (Orelin's
+    grey elves). Unless the DM picks a layout, a town whose holder (or province's holder, or a faction seated there)
+    has the building style *Volcanic citadel* gets one. The town is cut into 2 to 4 walled rings by size (under
+    3,000 people, under 15,000, more), each a step up in rank: close-set houses along terrace lanes in the lower ring,
+    fewer and larger houses with gardens higher up, and the citadel at the heart with its keep (named like a palace),
+    a temple and its court. Each ring's gate is turned from the one below, so the way up winds round; the outer wall
+    has one gate where the main road comes in (two for 20,000 or more). Outsiders stop at a small walled **Foreign
+    Quarter** with its market by the main gate, outside the walls. No sprawl at the gates, tombs or aqueduct. The
+    DM's district names go to the rings from the bottom up, then the citadel; each district carries its `level`
+    (0 = the foreign quarter, up to the citadel).
 * **The DM's own lore over the wizard's** (`backend/graph/lore.py`): **Replace the wizard's version of this
   place…** in a town's panel lists what the New World wizard invented there (its districts, notables, factions based
   there, their goals, rumors and links) and, on confirmation, ends it from the slider's day

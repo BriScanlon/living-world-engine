@@ -189,3 +189,66 @@ def test_the_worlds_great_buildings_keep_their_names(city):
     labels = [p.get("name") for _, p in layer(plan, "landmarks") if p.get("name")]
     assert "The Hall of Elders" in labels and "Amphitheatre" not in labels
     assert labels.count("The Temple of Law") == 1 and "Temple II" in labels   # only the first temple is the world's
+
+
+MOUNTAIN = Site(land=Point(0, 0).buffer(9000), roads=[0.3, 2.5], lon=40.0, lat=-20.0)
+
+
+@pytest.mark.parametrize("people", [1_500, 8_000, 22_000])
+def test_a_citadel_rises_in_walled_rings_with_its_foreign_quarter_outside(people):
+    from atlas.citygen import citadel
+    plan = generate(MOUNTAIN, Spec(population=people, layout="citadel", seed=5, name="Skyhold"))
+    values = next(f for f in plan["features"] if f.get("id") == "values")
+    n = citadel.ring_count(people)
+    assert values["layout"] == "citadel" and values["rings"] == n
+    districts = {p["name"]: (g, p["level"]) for g, p in layer(plan, "districts")}
+    assert districts["Foreign Quarter"][1] == 0 and districts["Citadel"][1] == n + 1
+    rings = sorted((lv, nm) for nm, (_, lv) in districts.items() if 0 < lv <= n)
+    assert [lv for lv, _ in rings] == list(range(1, n + 1)) and rings[0][1] == "Lower Ring"
+    town = unary_union_of(g for nm, (g, lv) in districts.items() if lv > 0)
+    fq = districts["Foreign Quarter"][0]
+    assert fq.intersection(town).area < 0.01 * fq.area          # the foreign quarter stands outside the walls
+    houses = layer(plan, "buildings")[0][0]
+    assert MOUNTAIN.land.buffer(1).contains(houses) and len(houses.geoms) > 40
+    # rank climbs: houses get bigger ring by ring
+    sizes = []
+    for lv, nm in rings:
+        g = districts[nm][0]
+        inside = [h.area for h in houses.geoms if g.contains(h.centroid)]
+        sizes.append(sum(inside) / len(inside))
+    assert sizes == sorted(sizes)
+    keep = [p for _, p in layer(plan, "landmarks")]
+    assert keep[0]["name"] == "Citadel" and keep[0]["kind"] == "palace"
+    assert districts["Citadel"][0].contains(layer(plan, "landmarks")[0][0].centroid)
+    assert len(layer(plan, "walls")) >= n + 2 and layer(plan, "towers")   # each ring walled, and the foreign quarter
+    assert not layer(plan, "aqueducts") and not layer(plan, "planks")
+    assert generate(MOUNTAIN, Spec(population=people, layout="citadel", seed=5, name="Skyhold")) == plan  # the same each time
+
+
+def unary_union_of(geoms):
+    from shapely.ops import unary_union
+    return unary_union(list(geoms))
+
+
+def test_a_volcanic_citadel_s_towns_get_rings_unless_the_dm_asks_otherwise():
+    from atlas.citygen.world import spec_for
+    from graph.world import WorldView
+    elves = {"@id": "Faction/grey-elves", "@type": "Faction", "name": "Grey Elves", "building_style": "volcanic_citadel",
+             "in_world_start": 0}
+    hold = {"@id": "Location/skyhold", "@type": "Location", "name": "Skyhold", "location_type": "city",
+            "population": 9000, "tags": [], "in_world_start": 0}
+    held = {"@id": "ControlEdge/x", "@type": "ControlEdge", "from_id": "Faction/grey-elves", "target_id": "Location/skyhold", "kind": "CONTROLS",
+            "in_world_start": 0}
+    w = WorldView([elves, hold, held], 0)
+    assert spec_for(w, "Location/skyhold").layout == "citadel"
+    assert spec_for(w, "Location/skyhold", layout="grown").layout == "grown"
+    plain = WorldView([{**elves, "building_style": None}, hold, held], 0)
+    assert spec_for(plain, "Location/skyhold").layout == "planned"
+
+
+def test_a_citadel_goes_on_the_globe_with_its_walls_and_keep():
+    plan = generate(MOUNTAIN, Spec(population=8_000, layout="citadel", seed=2, name="Skyhold"))
+    land_ll = prep(Polygon([MOUNTAIN.to_lonlat(x, y) for x, y in MOUNTAIN.land.exterior.coords]))
+    fc = townmap.build(plan, lon=MOUNTAIN.lon, lat=MOUNTAIN.lat, land=land_ll, turn=0.0)
+    layers = {f["properties"]["layer"] for f in fc["features"]}
+    assert {"buildings", "walls", "towers", "landmarks"} <= layers and fc["properties"]["on_land"] >= 0.99
