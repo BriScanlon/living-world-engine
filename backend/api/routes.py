@@ -183,6 +183,7 @@ def _merge(store, name: str, body: MergeBody) -> dict[str, Any]:
         if body.target == MAIN:
             from graph.clock import after_session
             res["today"] = after_session(store, run)
+            _sync_added()  # towns the forecast destroyed leave the parchment map
         if body.delete_after:
             store.delete_branch(name)
         return {"merged": name, "into": body.target, **res}
@@ -211,6 +212,7 @@ def _cherry_pick(store, name: str, body: CherryPickBody) -> dict[str, Any]:
         if body.target == MAIN:
             from graph.clock import after_session
             res["today"] = after_session(store, run)
+            _sync_added()
         if body.discard_rest:
             store.delete_branch(name)
         return {**res, "discarded": body.discard_rest}
@@ -279,6 +281,8 @@ def world_undo_edit(body: UndoEditBody) -> dict[str, Any]:
         out = store.revert(body.commit, body.branch, message=f"[dm] Undid: {at['message'][5:][:150]}")
     except GraphStoreError as e:
         raise HTTPException(409, str(e)) from e
+    if body.branch == MAIN:
+        _sync_added()
     return {"undone": at["message"], **out}
 
 
@@ -317,6 +321,7 @@ def canon_undo(body: UndoBody) -> dict[str, Any]:
     if not ids:
         return {**out, "restored": False}
     res = store.restore(body.commit, MAIN, message=f"[dm] Undo to: {at['message'][:120]}")
+    _sync_added()
     return {**out, **res}
 
 
@@ -791,7 +796,8 @@ def dungeon_table(uid: str, body: DungeonTable) -> dict[str, Any]:
         raise HTTPException(502, str(e)) from e
 
 def _sync_added() -> None:
-    """The DM's own towns, villages and castles onto the parchment map (atlas.added)."""
+    """The DM's own towns, villages and castles onto the parchment map, and the import's towns canon ended off it
+    (atlas.added)."""
     from atlas import added
     try:
         added.sync(_store())
@@ -2449,11 +2455,13 @@ def ingest_save(job_id: str, body: IngestReviewBody) -> dict[str, Any]:
     if not job:
         raise HTTPException(404, "Unknown job (previews are kept until the engine restarts)")
     try:
-        return commit_reviewed(_store(), job, body.model_dump(exclude={"force"}), force=body.force)
+        out = commit_reviewed(_store(), job, body.model_dump(exclude={"force"}), force=body.force)
     except LookupError as e:
         raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    _sync_added()  # a note may end a town or say it's a ruin or a landmark
+    return out
 
 
 @router.get("/ingest/jobs")
