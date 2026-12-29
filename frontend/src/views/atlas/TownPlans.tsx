@@ -102,6 +102,8 @@ export function TownPlanView({ plan, name, placeId, branch, day, dm, onSaved }: 
 }
 
 const LAYOUT_CHOICES: [string, string, string][] = [
+  ["", "Its people's own", "What its holder builds: rings of walls for a volcanic citadel's people, else a planned Roman colony"],
+  ["citadel", "Ringed citadel", "A proud people's mountain hold: walled rings rising in rank, staggered gates, the citadel at the heart, a walled foreign quarter outside"],
   ["grown", "Grown", "Old Rome or London: streets that grew over centuries, winding from the gates to the centre"],
   ["planned", "Planned", "A founded Roman colony: a regular grid at the core, each newer quarter turned a little"],
   ["grid", "Grid", "Alexandria: one grid for the whole city, two great avenues crossing at the centre"],
@@ -112,7 +114,7 @@ const LAYOUT_CHOICES: [string, string, string][] = [
 function OwnPlan({ placeId, name, branch, day, onSaved }: {
   placeId: string; name: string; branch: string; day: number | null; onSaved: () => void;
 }) {
-  const [layout, setLayout] = useState("planned");
+  const [layout, setLayout] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -130,7 +132,7 @@ function OwnPlan({ placeId, name, branch, day, onSaved }: {
         if (s.status === "failed") throw new Error(s.error ?? "The plan couldn't be drawn");
         if (s.status === "done") {
           const sp = s.spec;
-          setStatus(`Drawn and saved${push ? " and put on the table" : ""}${sp ? `: ${sp.population.toLocaleString()} people, ${sp.walls === "boundary" ? "walled" : "unwalled"}${sp.wharves ? `, ${sp.wharves} wharves` : ""}, ${sp.landmarks.join(", ")}` : ""}. Zoom in on the globe to walk its streets.`);
+          setStatus(`Drawn and saved${push ? " and put on the table" : ""}${sp ? `: ${sp.population.toLocaleString()} people, ${sp.layout === "citadel" ? "a ringed citadel, " : ""}${sp.walls === "boundary" ? "walled" : "unwalled"}${sp.wharves ? `, ${sp.wharves} wharves` : ""}, ${sp.landmarks.join(", ")}` : ""}. Zoom in on the globe to walk its streets.`);
           onSaved();
           return;
         }

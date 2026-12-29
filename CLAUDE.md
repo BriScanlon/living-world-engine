@@ -673,7 +673,11 @@ which run on through the gates and suburbs, so "on a road" alone put shops outsi
 (`atlas/citygen`) take district names from the town's `district` Locations (direct children only) by what they say
 (`plan.ROLE_WORDS`: harbour, forum/market, palace/noble, arena, baths, circus, slums furthest from the palace) and
 great buildings' names from places inside (`world.landmark_names`: Palace of the Sun, a hall described as an
-amphitheater, the first temple); streets and houses don't change with the names. Watabou's plan `size` = `SIZE_K` x people ^ `SIZE_EXP` (townplan.py,
+amphitheater, the first temple); streets and houses don't change with the names. Layout `citadel` (`citygen/citadel.py`,
+`plan.generate` hands over to it): `ring_count` walled rings (the outline scaled towards the centre: buffering inward
+lost a wobbly outline's narrow parts), staggered gates (`GATE_TURN`), houses along ring lanes by `RANKS`, keep +
+temple at the heart, a walled foreign quarter outside the main gate, districts with `level`; `world.spec_for` picks
+it when no layout is asked and `local.people_of` is in `CITADEL_LAYOUT` (`volcanic_citadel`). Watabou's plan `size` = `SIZE_K` x people ^ `SIZE_EXP` (townplan.py,
 fitted to ~6-7 people a building; Azgaar's formula gave 26), the first `SHOWN` with keeper and stock seeded by place (stock by `day // 7`), prices from the
 catalogue else `PRICES` x the band's `economy.PRICES`; `real` founds one via `graph.found.found` (a `shop` Location,
 keeper as ruler, workers, stock Items).

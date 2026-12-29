@@ -61,6 +61,8 @@ LAYOUTS = {
     "grown": {"cell": 64.0, "main_w": 10.0},
     "planned": {"block": BLOCK, "main_w": MAIN_W, "turn": 0.16},
     "grid": {"block": (96.0, 58.0), "main_w": 24.0},
+    # * "citadel": a proud people's walled mountain hold in rings (atlas.citygen.citadel), not a Roman city at all
+    "citadel": {"main_w": 8.0},
 }
 
 
@@ -594,6 +596,9 @@ def _names_by_role(names: list[str], roles: dict[str, str], merged: dict[str, An
 
 # ------------------------------------------------------------------------------------------- 9: outside, and all of it
 def generate(site: Site, spec: Spec) -> dict[str, Any]:
+    if spec.layout == "citadel":
+        from atlas.citygen import citadel
+        return citadel.generate(site, spec)
     rng = np.random.default_rng(spec.seed)
     fp, centre = footprint(site, spec, rng)
     a, sea = axis_angle(site, centre)

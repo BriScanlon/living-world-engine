@@ -9,6 +9,7 @@ from typing import Any
 from atlas.citygen.plan import LAYOUTS, Spec
 
 DISTRICT_KINDS = {"district", "ward", "quarter"}
+CITADEL_LAYOUT = {"volcanic_citadel": "citadel"}  # a faction's building style -> the layout its towns get by default
 PORT_WORDS = r"\b(port|harbou?r|wharf|wharves|docks?|quays?|anchorage|shipyards?|fleet)\b"
 BIG_PORT_WORDS = r"\b(big|great|large|busy|bustling|vast|major|grand) (port|harbou?r)|\bplenty of wharves|\bmany wharves"
 WALL_WORDS = r"\b(city walls?|town walls?|the walls|walled|ramparts|gatehouses?|city gates?)\b"
@@ -82,6 +83,9 @@ def spec_for(w, place_id: str, *, layout: str | None = None, world_seed: str = "
     setting = " ".join([lore, r.get("name") or "", r.get("description") or "",
                         place_lore(w, r["headquarters"]) if r.get("headquarters") else ""])
     from atlas.citygen.streets import style_for
-    return Spec(street_style=style_for(setting, "roman"), population=people, landmark_names=landmark_names(inside), layout=layout if layout in LAYOUTS else "planned",
+    if layout not in LAYOUTS:  # none asked for: its people's own (a volcanic citadel's holder builds in rings)
+        from atlas.local import people_of
+        layout = CITADEL_LAYOUT.get(people_of(w, d) or "", "planned")
+    return Spec(street_style=style_for(setting, "roman"), population=people, landmark_names=landmark_names(inside), layout=layout,
                 walls="boundary" if walled else "none", wharves=wharves, landmarks=marks,
                 district_names=districts, seed=_seed(world_seed, place_id, "citygen") % 2 ** 31, name=d.get("name") or "")

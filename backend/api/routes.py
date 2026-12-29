@@ -1591,7 +1591,7 @@ def place_save_town_plan(place_id: str, body: TownPlanBody) -> dict[str, Any]:
 class OwnPlanBody(BaseModel):
     branch: str = MAIN
     day: int | None = None
-    layout: str | None = None  # grown | planned | grid (atlas.citygen.plan.LAYOUTS)
+    layout: str | None = None  # grown | planned | grid | citadel (atlas.citygen.plan.LAYOUTS); none: its people's own
     push: bool = False
 
 
