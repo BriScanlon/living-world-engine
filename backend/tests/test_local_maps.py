@@ -365,3 +365,34 @@ def test_a_town_founded_whole_in_one_save(world, monkeypatch):
     log = world.log("main", 5)
     assert log[0]["message"].startswith("[dm] Founded Kestrel Ford (2 places, 4 people and creatures, 1 moved in)")
     assert len(log) >= before
+
+
+def test_a_town_canon_ends_or_turns_into_a_landmark_leaves_the_parchment(world):
+    import json as _json
+
+    from atlas import added, parchment
+    from atlas.local import _atlas_dir
+    from atlas.service import plan_slug
+    from graph.edit import edit
+    from graph.ending import end_doc
+    from graph.world import WorldView
+    w = WorldView(world.all_documents("main"), 10)
+    folder, slug = _atlas_dir(w), plan_slug(w)
+    burgs = _json.loads((folder / "burgs.geojson").read_text(encoding="utf-8"))["features"]
+    towns = [f["properties"]["uid"] for f in burgs
+             if f"Location/{f['properties'].get('uid')}" in w.docs and f["properties"]["uid"] != "greywater"]
+    ruin, tree, kept = towns[-1], towns[-2], towns[-3]
+    end_doc(world, f"Location/{ruin}", "destroyed", "main", 10)
+    edit(world, f"Location/{tree}", {"location_type": "landmark"}, "main", 10)
+    added.sync(world)
+    feats = _json.loads((folder / "added.geojson").read_text(encoding="utf-8"))["features"]
+    assert {f["properties"]["uid"] for f in feats if f["properties"].get("gone")} == {ruin, tree}
+    stamp = (folder / "land.geojson").stat().st_mtime + (folder / "added.geojson").stat().st_mtime
+    drawn = {p.get("uid") for _, p in parchment._region(slug, stamp)["burgs"]}
+    assert ruin not in drawn and tree not in drawn and kept in drawn            # the rest are drawn as before
+    assert not any(k is None for _, k in parchment._region(slug, stamp)["villages"])  # gone ones aren't villages
+
+    edit(world, f"Location/{tree}", {"location_type": "town"}, "main", 10)        # a town again: drawn again
+    added.sync(world)
+    feats = _json.loads((folder / "added.geojson").read_text(encoding="utf-8"))["features"]
+    assert {f["properties"]["uid"] for f in feats if f["properties"].get("gone")} == {ruin}

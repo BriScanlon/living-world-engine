@@ -542,9 +542,11 @@ a canvas by `addPlaceIcons`, since the bundled glyphs have none). `MovePin` edit
 settlements (`NOT_MOVED`) have no Move. Not done yet: a place's pin on the VTT town plan isn't worked out from its spot.
 Settlements and strongholds (`SETTLE_CHIPS`, `HELD_KINDS`): `graph.edit.add` takes `controller` for HOLDABLE types (a
 ControlEdge from the day; the holder knows of it with `locals_know`) and fills `population` from `edit.POPULATION`;
-`spot` also gives the province's `holder` and `coast_km`. `atlas/added.py` `sync` (called by the add/edit routes on
-main for Locations) writes `<atlas>/added.geojson`: settlements and strongholds with their own spot, no parent, not
-in `burgs` (by uid, or within `SAME_DEG` of a burg) and `parchment.forget_tiles` round what changed; `parchment._region`
+`spot` also gives the province's `holder` and `coast_km`. `atlas/added.py` `sync` (called by the add/edit/end routes on
+main for Locations, merges and cherry-picks into main, undos, ingest saves) writes `<atlas>/added.geojson`: settlements
+and strongholds with their own spot, no parent, not in `burgs` (by uid, or within `SAME_DEG` of a burg), plus `gone`
+features (`added.gone`: burgs whose `Location/<uid>` is ended or no longer a `DRAWN` kind, which `_region` leaves out)
+and `parchment.forget_tiles` round what changed; `parchment._region`
 (keyed by land + added mtimes) draws towns/cities/capitals with the burgs and villages, castles and towers
 (`STRONGHOLD_EMBLEM`) with the village dots. `local.STRONGHOLD_TYPES` makes a castle/fort/tower a battle-map
 stronghold by its kind. *More details…* (`FoundWizard`, 5 steps, portalled to the body) posts `/api/world/found`:

@@ -160,13 +160,18 @@ def _region(slug: str, stamp: float) -> dict[str, Any]:
     minx, miny, maxx, maxy = land.bounds if not land.is_empty else (0, 0, 0, 0)
     pad = 2.0
     provinces = {f["properties"].get("pid"): shape(f["geometry"]) for f in _layer(slug, "provinces")}
-    burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _layer(slug, "burgs")]
+    added = _layer(slug, "added")
+    gone = {f["properties"].get("uid") for f in added if f["properties"].get("gone")}  # ended in canon (atlas.added)
+    burgs = [(f["geometry"]["coordinates"], f["properties"]) for f in _layer(slug, "burgs")
+             if f["properties"].get("uid") not in gone]
     from atlas.villages import ensure_villages
     ensure_villages(atlas_path(slug), slug)  # older atlases: made from their layers the first time
     villages = [(f["geometry"]["coordinates"], f["properties"].get("kind")) for f in _layer(slug, "villages")]
     # the DM's own towns, villages and castles (atlas.added): towns are drawn with the import's, the rest as their kind
-    for f in _layer(slug, "added"):
+    for f in added:
         c, p = f["geometry"]["coordinates"], f["properties"]
+        if p.get("gone"):
+            continue
         if p.get("kind") in ("town", "city", "capital"):
             burgs.append((c, {**p, "added": True}))
         else:
